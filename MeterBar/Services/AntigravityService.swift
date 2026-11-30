@@ -214,16 +214,39 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
     private func classify(_ output: AntigravityProcessOutput) -> (error: ServiceError, note: String)? {
         let stderr = String(bytes: output.stderr, encoding: .utf8) ?? ""
         let stdout = String(bytes: output.stdout.prefix(4_096), encoding: .utf8) ?? ""
-        let text = (stderr + " " + stdout).lowercased()
-        let signInPhrases = ["not signed in", "sign in", "log in", "login", "unauthenticated", "authenticate", "401"]
-        if signInPhrases.contains(where: { text.contains($0) }) {
+        let words = Self.words(in: stderr + " " + stdout)
+        let signInPhrases = [
+            "not signed in", "sign in", "signed in", "log in", "login", "unauthenticated", "unauthorized",
+            "authenticate", "authenticated", "authentication", "401"
+        ]
+        if signInPhrases.contains(where: { Self.contains(phrase: $0, in: words) }) {
             return (.notAuthenticated, AntigravityCopy.notSignedIn)
         }
-        let versionPhrases = ["unknown flag", "unknown option", "unrecognized", "invalid flag", "unexpected argument"]
-        if versionPhrases.contains(where: { text.contains($0) }) {
+        let versionPhrases = [
+            "unknown flag", "unknown option", "unrecognized", "invalid flag", "unexpected argument"
+        ]
+        if versionPhrases.contains(where: { Self.contains(phrase: $0, in: words) }) {
             return (.apiError("Request failed"), AntigravityCopy.outdated)
         }
         return nil
+    }
+
+    /// Lowercased alphanumeric words, so a phrase only matches whole words:
+    /// "design input" is not "sign in" and port 4010 is not "401".
+    private static func words(in text: String) -> [String] {
+        text.lowercased()
+            .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+            .map(String.init)
+    }
+
+    private static func contains(phrase: String, in words: [String]) -> Bool {
+        let target = phrase.split(separator: " ").map(String.init)
+        guard !target.isEmpty, words.count >= target.count else { return false }
+        for start in 0...(words.count - target.count)
+        where Array(words[start..<(start + target.count)]) == target {
+            return true
+        }
+        return false
     }
 
     private func fail(_ error: ServiceError, note: String?, at sentAt: Date) throws -> Never {

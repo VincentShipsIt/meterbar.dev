@@ -1406,7 +1406,8 @@ public enum ProviderReadinessEvaluator {
                 data(
                     .fail,
                     "Usage could not be read. " + usageDetail,
-                    "Update `agy` to \(AntigravityCopy.minimumVersion) or later, then refresh."
+                    "Run `agy -p /usage --output-format json` in a terminal to see what it reports "
+                        + "(agy \(AntigravityCopy.minimumVersion) or later is required), then refresh."
                 )
             )
         }

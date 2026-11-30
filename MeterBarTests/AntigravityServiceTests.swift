@@ -182,6 +182,22 @@ final class AntigravityServiceTests: XCTestCase {
         XCTAssertEqual(harness.service.statusNote, AntigravityCopy.notSignedIn)
     }
 
+    func testIncidentalSubstringsAreNotSignInComplaints() async {
+        let harness = Harness(now: origin)
+        harness.enqueue(AntigravityProcessOutput(
+            termination: .exited(1),
+            stdout: Data(),
+            stderr: Data("connection failed on port 4010 while reading design input".utf8)
+        ))
+        do {
+            _ = try await harness.service.fetchUsageMetrics()
+            XCTFail("expected a failure")
+        } catch {
+            if case ServiceError.notAuthenticated = error { XCTFail("not a sign-in failure") }
+        }
+        XCTAssertNotEqual(harness.service.statusNote, AntigravityCopy.notSignedIn)
+    }
+
     func testReadableJSONInAnotherShapeIsDriftEvenWhenItMentionsLogin() async {
         let harness = Harness(now: origin)
         harness.enqueue(AntigravityProcessOutput(
