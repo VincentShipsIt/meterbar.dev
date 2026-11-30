@@ -156,12 +156,13 @@ nonisolated enum AntigravityUsageParser {
         return nil
     }
 
+    /// Whole-token match: `gemini-5h` is five-hour, `15h` and `17d` are not.
     private static func cadence(from text: String) -> AntigravityWindowReading.Cadence? {
-        let flat = text.replacingOccurrences(of: "_", with: "-").replacingOccurrences(of: " ", with: "-")
-        let fiveHourMarkers = ["5h", "5-h", "5-hour", "five-hour", "fivehour", "session"]
-        let weeklyMarkers = ["weekly", "7d", "7-day", "week"]
-        if fiveHourMarkers.contains(where: { flat.contains($0) }) { return .fiveHour }
-        if weeklyMarkers.contains(where: { flat.contains($0) }) { return .weekly }
+        let flat = "-" + text.replacingOccurrences(of: "_", with: "-").replacingOccurrences(of: " ", with: "-") + "-"
+        let fiveHourMarkers = ["5h", "5hr", "5-h", "5-hr", "5-hour", "5-hours", "five-hour", "fivehour", "session"]
+        let weeklyMarkers = ["weekly", "7d", "7-day", "7-days", "week"]
+        if fiveHourMarkers.contains(where: { flat.contains("-\($0)-") }) { return .fiveHour }
+        if weeklyMarkers.contains(where: { flat.contains("-\($0)-") }) { return .weekly }
         return nil
     }
 

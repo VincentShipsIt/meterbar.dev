@@ -50,12 +50,19 @@ struct AntigravitySettingsSection: View {
             }
 
             Button(String(localized: "settings.antigravity.refresh", defaultValue: "Refresh now")) {
+                probe = AntigravityService.currentProbe()
                 onChange()
             }
             .buttonStyle(.bordered)
             .padding(.vertical, MeterBarTheme.Spacing.sm)
         }
         .task { probe = AntigravityService.currentProbe() }
+        // Any refresh outcome (including the header refresh action) re-reads the
+        // file lookup, so a freshly installed `agy` flips the pill without
+        // reopening Settings. The lookup never launches the CLI.
+        .onReceive(service.objectWillChange) { _ in
+            probe = AntigravityService.currentProbe()
+        }
     }
 
     @ObservedObject private var service = AntigravityService.shared

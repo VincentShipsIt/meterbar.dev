@@ -22,7 +22,7 @@ final class AntigravityServiceTests: XCTestCase {
         XCTAssertEqual(metrics.weeklyLimit?.used ?? -1, 40, accuracy: 0.001)
         XCTAssertNil(harness.service.lastError)
         XCTAssertNil(harness.service.statusNote)
-        assertNoSecrets(in: [encoded(metrics)])
+        assertNoSecrets(in: [try encoded(metrics)])
     }
 
     func testDisabledProviderNeverResolvesOrLaunchesTheBinary() async {
@@ -329,18 +329,19 @@ private nonisolated final class Harness: @unchecked Sendable {
     }
 
     /// Breaks the init cycle: the dependencies need the harness, the harness
-    /// needs the service those dependencies build.
+    /// needs the service those dependencies build. The closures hold the box
+    /// strongly (it must outlive `init`); the box holds the harness weakly.
     private final class Box: @unchecked Sendable {
         weak var harness: Harness?
 
         var dependencies: AntigravityServiceDependencies {
             AntigravityServiceDependencies(
-                isEnabled: { [weak self] in self?.harness?.enabled ?? false },
-                resolveBinary: { [weak self] in self?.harness?.resolve() },
-                now: { [weak self] in self?.harness?.now ?? Date() },
+                isEnabled: { self.harness?.enabled ?? false },
+                resolveBinary: { self.harness?.resolve() },
+                now: { self.harness?.now ?? Date() },
                 minimumInterval: AntigravityService.minimumRequestInterval,
-                run: { [weak self] binary, arguments in
-                    self?.harness?.run(binary, arguments)
+                run: { binary, arguments in
+                    self.harness?.run(binary, arguments)
                         ?? AntigravityProcessOutput(termination: .launchFailed, stdout: Data(), stderr: Data())
                 }
             )

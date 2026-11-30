@@ -130,6 +130,9 @@ nonisolated public enum ProviderReadinessInspector {
                     ),
                     authProbe: grokAuthProbe
                 )
+            },
+            antigravityReport: { error, _ in
+                [antigravityReport(refreshError: error, hasUsage: metrics[.antigravity] != nil)]
             }
         )
         return decorate(
@@ -442,12 +445,14 @@ nonisolated public enum ProviderReadinessInspector {
 
     static func antigravityReport(
         refreshError: ServiceError? = nil,
+        hasUsage: Bool = false,
         probe: () -> AntigravityCLIProbe = { AntigravityService.currentProbe() }
     ) -> ProviderReadiness {
         ProviderReadinessEvaluator.antigravity(
             AntigravityReadinessInput(
                 probe: probe(),
-                refreshError: sanitize(refreshError)
+                refreshError: sanitize(refreshError),
+                hasUsage: hasUsage
             )
         )
     }

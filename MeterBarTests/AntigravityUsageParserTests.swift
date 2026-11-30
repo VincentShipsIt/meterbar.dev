@@ -139,6 +139,25 @@ final class AntigravityUsageParserTests: XCTestCase {
         XCTAssertNotNil(groups.first?.weekly)
     }
 
+    func testCadenceMarkersMatchWholeTokensOnly() throws {
+        let groups = try parse(#"""
+        {"groups":[{"displayName":"Gemini Models","buckets":[
+          {"bucketId":"gemini-15h","remaining":{"remainingFraction":0.5}},
+          {"bucketId":"gemini-17d","remaining":{"remainingFraction":0.5}},
+          {"bucketId":"gemini-5h","remaining":{"remainingFraction":0.8}},
+          {"bucketId":"gemini-7d","remaining":{"remainingFraction":0.9}}
+        ]}]}
+        """#)
+        XCTAssertEqual(groups.first?.fiveHour?.usedPercent ?? -1, 20, accuracy: 0.001)
+        XCTAssertEqual(groups.first?.weekly?.usedPercent ?? -1, 10, accuracy: 0.001)
+        XCTAssertThrowsError(try parse(#"""
+        {"groups":[{"displayName":"Gemini Models","buckets":[
+          {"bucketId":"gemini-15h","remaining":{"remainingFraction":0.5}},
+          {"bucketId":"gemini-17d","remaining":{"remainingFraction":0.5}}
+        ]}]}
+        """#))
+    }
+
     func testResetOnlyBucketIsNeverShownAsExhausted() throws {
         let groups = try parse(#"""
         {"groups":[{"displayName":"Gemini Models","buckets":[
