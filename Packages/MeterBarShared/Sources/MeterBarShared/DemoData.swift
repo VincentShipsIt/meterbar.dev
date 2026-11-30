@@ -169,7 +169,7 @@ public enum DemoData {
             weeklyLimit: UsageLimit(
                 used: 31,
                 total: 100,
-                resetTime: now.addingTimeInterval(4 * 24 * 3_600),
+                resetTime: now.addingTimeInterval(24 * 3_600),
                 windowSeconds: weeklyWindowSeconds,
                 periodKind: .weekly
             ),
@@ -224,7 +224,7 @@ public enum DemoData {
             weeklyLimit: UsageLimit(
                 used: 35,
                 total: 100,
-                resetTime: now.addingTimeInterval(4 * 24 * 3_600),
+                resetTime: now.addingTimeInterval(24 * 3_600),
                 windowSeconds: weeklyWindowSeconds,
                 periodKind: .weekly
             ),
@@ -240,7 +240,7 @@ public enum DemoData {
                 UsageLimit(
                     used: 41,
                     total: 100,
-                    resetTime: now.addingTimeInterval(5 * 24 * 3_600),
+                    resetTime: now.addingTimeInterval(24 * 3_600),
                     windowSeconds: weeklyWindowSeconds,
                     periodKind: .weekly,
                     label: AntigravityCopy.claudeGPTWeeklyLabel
