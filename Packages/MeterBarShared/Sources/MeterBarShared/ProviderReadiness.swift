@@ -1366,61 +1366,63 @@ public enum ProviderReadinessEvaluator {
     private static func antigravitySignInAndData(
         _ input: AntigravityReadinessInput
     ) -> (auth: ReadinessCheck, data: ReadinessCheck) {
-        let authTitle = "Sign-in"
-        let dataTitle = "Usage readable"
         let waiting = "Usage becomes readable once the Antigravity CLI is installed and signed in."
-        guard input.probe == .installed else {
-            return (
-                ReadinessCheck(
-                    id: ReadinessCheckID.auth, title: authTitle, level: .warn,
-                    detail: "Sign-in is checked once the Antigravity CLI is installed.", recovery: nil
-                ),
-                ReadinessCheck(id: ReadinessCheckID.data, title: dataTitle, level: .warn, detail: waiting)
+        let usageDetail = "Quota is read from `agy -p /usage --output-format json`, "
+            + "which needs agy \(AntigravityCopy.minimumVersion) or later."
+        func auth(_ level: ReadinessLevel, _ detail: String, _ recovery: String? = nil) -> ReadinessCheck {
+            ReadinessCheck(
+                id: ReadinessCheckID.auth,
+                title: "Sign-in",
+                level: level,
+                detail: detail,
+                recovery: recovery
             )
         }
-        let minimum = "which needs agy \(AntigravityCopy.minimumVersion) or later."
-        let usageDetail = "Quota is read from `agy -p /usage --output-format json`, " + minimum
+        func data(_ level: ReadinessLevel, _ detail: String, _ recovery: String? = nil) -> ReadinessCheck {
+            ReadinessCheck(
+                id: ReadinessCheckID.data,
+                title: "Usage readable",
+                level: level,
+                detail: detail,
+                recovery: recovery
+            )
+        }
+
+        guard input.probe == .installed else {
+            return (
+                auth(.warn, "Sign-in is checked once the Antigravity CLI is installed."),
+                data(.warn, waiting)
+            )
+        }
         if let error = input.refreshError, !error.isEmpty {
             if error.lowercased().contains("not authenticated") {
                 return (
-                    ReadinessCheck(
-                        id: ReadinessCheckID.auth, title: authTitle, level: .fail,
-                        detail: AntigravityCopy.notSignedIn,
-                        recovery: "Run `agy` once to sign in, then refresh."
-                    ),
-                    ReadinessCheck(id: ReadinessCheckID.data, title: dataTitle, level: .warn, detail: waiting)
+                    auth(.fail, AntigravityCopy.notSignedIn, "Run `agy` once to sign in, then refresh."),
+                    data(.warn, waiting)
                 )
             }
             return (
-                ReadinessCheck(
-                    id: ReadinessCheckID.auth, title: authTitle, level: .warn,
-                    detail: "Sign-in is not confirmed: the last `agy` run did not return usage.", recovery: nil
-                ),
-                ReadinessCheck(
-                    id: ReadinessCheckID.data, title: dataTitle, level: .fail,
-                    detail: "Usage could not be read. " + usageDetail,
-                    recovery: "Update `agy` to \(AntigravityCopy.minimumVersion) or later, then refresh."
+                auth(.warn, "Sign-in is not confirmed: the last `agy` run did not return usage."),
+                data(
+                    .fail,
+                    "Usage could not be read. " + usageDetail,
+                    "Update `agy` to \(AntigravityCopy.minimumVersion) or later, then refresh."
                 )
             )
         }
         guard input.hasUsage else {
             return (
-                ReadinessCheck(
-                    id: ReadinessCheckID.auth, title: authTitle, level: .warn,
-                    detail: "Sign-in is confirmed by the first successful refresh. "
-                        + "MeterBar never reads Antigravity credentials.",
-                    recovery: nil
+                auth(
+                    .warn,
+                    "Sign-in is confirmed by the first successful refresh. "
+                        + "MeterBar never reads Antigravity credentials."
                 ),
-                ReadinessCheck(id: ReadinessCheckID.data, title: dataTitle, level: .warn, detail: usageDetail)
+                data(.warn, usageDetail)
             )
         }
         return (
-            ReadinessCheck(
-                id: ReadinessCheckID.auth, title: authTitle, level: .pass,
-                detail: "MeterBar never reads Antigravity credentials. `agy` uses its own sign-in.",
-                recovery: nil
-            ),
-            ReadinessCheck(id: ReadinessCheckID.data, title: dataTitle, level: .pass, detail: usageDetail)
+            auth(.pass, "MeterBar never reads Antigravity credentials. `agy` uses its own sign-in."),
+            data(.pass, usageDetail)
         )
     }
 
