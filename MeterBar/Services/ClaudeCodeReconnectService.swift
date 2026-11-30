@@ -79,18 +79,18 @@ enum ClaudeCodeReconnectService {
         echo
         echo "Starting Claude login. Complete the browser flow when prompted."
         claude auth login
-        status=$?
+        login_status=$?
         echo
 
-        if [ $status -eq 0 ]; then
+        if [ $login_status -eq 0 ]; then
           echo "Reconnect complete. Return to MeterBar and refresh Claude Code."
         else
-          echo "Reconnect failed with exit code $status."
+          echo "Reconnect failed with exit code $login_status."
         fi
 
         echo
         read -r "?Press Return to close this window."
-        exit $status
+        exit $login_status
         """
     }
 

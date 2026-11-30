@@ -208,18 +208,18 @@ enum AccountSetup {
         fi
 
         \(provider.loginCommand)
-        status=$?
+        login_status=$?
         echo
 
-        if [ $status -eq 0 ]; then
+        if [ $login_status -eq 0 ]; then
           echo "Sign-in complete. Return to MeterBar and refresh \(provider.displayName)."
         else
-          echo "Sign-in failed with exit code $status. Use Check Again in MeterBar to retry."
+          echo "Sign-in failed with exit code $login_status. Use Check Again in MeterBar to retry."
         fi
 
         echo
         read -r "?Press Return to close this window."
-        exit $status
+        exit $login_status
         """
     }
 
