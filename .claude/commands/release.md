@@ -18,7 +18,7 @@ plain git where possible. `R=repos/VincentShipsIt/meterbar.dev`.
    - The latest Nightly must be green: `gh api "$R/actions/workflows/nightly.yml/runs?per_page=1" -q '.workflow_runs[0] | [.status, .conclusion, .html_url] | @tsv'`. The nightly does a full signed and notarized build, so it is the dry run for this release. It failed for two weeks in November 2026 when the Apple Developer agreement had expired: a red "Import signing assets" step means fix the Apple account first, do not tag.
 
 2. **Pick the version from the latest tag, not the project file.**
-   - `LATEST=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)`
+   - `LATEST=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)`
    - Ask the user: patch or minor? Patch bumps `Z` (`v1.9.5` → `v1.9.6`); minor bumps `Y` and resets `Z` (`v1.9.5` → `v1.10.0`).
    - `TAG="vX.Y.Z"` and validate it: `scripts/validate-release-tag.sh "$TAG"` (canonical stable SemVer only). Do **not** bump `MARKETING_VERSION`; it is only a build default and the signed build overrides it from the tag.
 
@@ -31,7 +31,7 @@ plain git where possible. `R=repos/VincentShipsIt/meterbar.dev`.
    - Fires `.github/workflows/release.yml`: `version` (validates the tag and ancestry) → `build` (Developer ID signed, notarized, stapled, Sparkle-signed; publishes the GitHub Release) → `update-homebrew` (bumps `version` + `sha256` in the tap's `Casks/meterbar.rb`).
 
 5. **Watch the three jobs land.**
-   - `RUN=$(gh api "$R/actions/workflows/release.yml/runs?event=push&per_page=1" -q '.workflow_runs[0].id')`, then poll `gh api "$R/actions/runs/$RUN/jobs" -q '.jobs[] | [.name, .status, .conclusion] | @tsv'` until done.
+   - `RUN=$(gh api "$R/actions/workflows/release.yml/runs?event=push&per_page=20" -q "[.workflow_runs[] | select(.head_branch == \"$TAG\")][0].id")` (for a tag push `head_branch` is the tag name; repeat until it returns an id, since the run takes a few seconds to appear), then poll `gh api "$R/actions/runs/$RUN/jobs" -q '.jobs[] | [.name, .status, .conclusion] | @tsv'` until done.
    - Confirm `version`, `build` AND `update-homebrew` all succeed.
    - Verify the assets: `gh api "$R/releases/tags/$TAG" -q '.assets[].name'` lists `MeterBar-$TAG.zip`, its `.sha256`, and `appcast.xml`.
    - Verify the cask bumped: `gh api repos/VincentShipsIt/homebrew-tap/contents/Casks/meterbar.rb -q .content | base64 -d | grep -E 'version|sha256'`.
