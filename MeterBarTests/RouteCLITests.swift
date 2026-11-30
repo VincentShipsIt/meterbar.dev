@@ -12,10 +12,11 @@ final class RouteCLITests: XCTestCase {
     func testEveryProviderIdentifierUsesTheSharedCanonicalMapping() {
         let services: [ServiceType] = [
             .claudeCode, .codexCli, .xai, .openRouter, .kimiCode, .zaiCodingPlan, .githubCopilot,
-            .museCode, .claudePlatform,
+            .museCode, .claudePlatform, .antigravity,
         ]
         let tokens = [
             "claude", "codex", "xai", "openrouter", "kimi", "zai", "copilot", "muse-code", "claude-platform",
+            "antigravity",
         ]
         XCTAssertEqual(services.map(\.cliIdentifier), tokens)
         XCTAssertEqual(ServiceType.cliIdentifiers, tokens.joined(separator: ", "))
@@ -31,7 +32,7 @@ final class RouteCLITests: XCTestCase {
     }
 
     func testNewProviderCachesCannotOptInWithoutAuthoritativeVisibility() {
-        let services: [ServiceType] = [.kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform]
+        let services: [ServiceType] = [.kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform, .antigravity]
         let metrics = Dictionary(uniqueKeysWithValues: services.map {
             ($0, Fixtures.metrics($0, session: Fixtures.limit(used: 0)))
         })
@@ -71,7 +72,7 @@ final class RouteCLITests: XCTestCase {
     }
 
     func testEnabledNewProvidersStayAccountlessAndUnsupportedInCLIOutput() throws {
-        let services: [ServiceType] = [.kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform]
+        let services: [ServiceType] = [.kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform, .antigravity]
         let metrics = Dictionary(uniqueKeysWithValues: services.map {
             ($0, Fixtures.metrics($0, session: Fixtures.limit(used: 0)))
         })

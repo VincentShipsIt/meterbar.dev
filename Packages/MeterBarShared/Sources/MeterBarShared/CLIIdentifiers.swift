@@ -18,6 +18,7 @@ public extension ServiceType {
         case .githubCopilot: "copilot"
         case .museCode: "muse-code"
         case .claudePlatform: "claude-platform"
+        case .antigravity: "antigravity"
         }
     }
 

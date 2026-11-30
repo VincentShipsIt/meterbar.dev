@@ -376,6 +376,7 @@ final class UsageRefreshCLIFactoryTests: XCTestCase {
                 .githubCopilot: unused,
                 .museCode: unused,
                 .claudePlatform: unused,
+                .antigravity: unused,
             ],
             openRouter: provider,
             grok: unused,

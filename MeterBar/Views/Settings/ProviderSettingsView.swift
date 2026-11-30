@@ -355,6 +355,10 @@ struct ProviderSettingsView: View {
             ClaudePlatformSettingsSection {
                 Task { await dataManager.refresh(service: .claudePlatform) }
             }
+        case .antigravity:
+            AntigravitySettingsSection {
+                Task { await dataManager.refresh(service: .antigravity) }
+            }
         }
     }
 
@@ -393,7 +397,8 @@ struct ProviderSettingsView: View {
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
-             .claudePlatform:
+             .claudePlatform,
+             .antigravity:
             // Kimi's booster wallet is shown inside its own panel; the Z.ai plan has none.
             EmptyView()
         }
@@ -1055,7 +1060,8 @@ struct ProviderSettingsView: View {
                      .zaiCodingPlan,
                      .githubCopilot,
                      .museCode,
-                     .claudePlatform:
+                     .claudePlatform,
+                     .antigravity:
                     break
                 case .xai:
                     cursor.checkAccess(forceRescan: true)

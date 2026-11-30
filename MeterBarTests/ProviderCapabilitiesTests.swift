@@ -180,6 +180,30 @@ final class ProviderCapabilitiesTests: XCTestCase {
         XCTAssertTrue(QuotaEventSnapshotCatalog.flatProviders.contains(.claudePlatform))
     }
 
+    func testAntigravityIsASingleAccountOptInProviderWithoutAStatusPage() {
+        XCTAssertEqual(
+            ServiceType.antigravity.capabilities,
+            ProviderCapabilities(
+                isMultiAccount: false,
+                supportsExtraUsage: false,
+                supportsResetRedemption: false,
+                supportsGuardConfigDirectory: false,
+                supportsSessionWake: false,
+                hasAccountScopedNotifications: false,
+                hasAccountScopedQuotaEvents: false
+            )
+        )
+        XCTAssertFalse(ServiceType.antigravity.writesLocalTokenLogs)
+        XCTAssertTrue(ServiceType.antigravity.isOptInByDefault)
+        XCTAssertFalse(ServiceType.antigravity.hasStatusPage)
+        XCTAssertNil(ServiceType.antigravity.statusPageURL)
+        XCTAssertFalse(ServiceType.antigravity.supportsWorkloadRouting)
+        XCTAssertEqual(ServiceType.antigravity.cliIdentifier, "antigravity")
+        XCTAssertFalse(ServiceType.antigravity.assetName.isEmpty)
+        XCTAssertTrue(UsageNotificationCoordinator.flatNotificationServices.contains(.antigravity))
+        XCTAssertTrue(QuotaEventSnapshotCatalog.flatProviders.contains(.antigravity))
+    }
+
     func testSessionWakeIsAnExplicitExceptionForGrok() {
         XCTAssertTrue(ServiceType.xai.isMultiAccount)
         XCTAssertTrue(ServiceType.xai.writesLocalTokenLogs)
@@ -467,7 +491,8 @@ final class ProviderCapabilitiesTests: XCTestCase {
             zaiCodingPlanError: .apiError("zai"),
             githubCopilotError: .apiError("copilot"),
             museCodeError: .apiError("muse"),
-            claudePlatformError: .apiError("claude-platform")
+            claudePlatformError: .apiError("claude-platform"),
+            antigravityError: .apiError("antigravity")
         )
         XCTAssertEqual(Set(errors.keys), Set(ServiceType.allCases))
     }

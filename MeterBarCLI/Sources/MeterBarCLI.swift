@@ -87,7 +87,7 @@ struct Usage: ParsableCommand {
         name: .shortAndLong,
         help: """
         Filter by provider \
-        (claude, codex, cursor, openrouter, grok, kimi, zai, copilot, muse-code, claude-platform)
+        (claude, codex, cursor, openrouter, grok, kimi, zai, copilot, muse-code, claude-platform, antigravity)
         """
     )
     var provider: String?
@@ -397,7 +397,7 @@ struct Doctor: ParsableCommand {
         name: .shortAndLong,
         help: """
         Filter by provider \
-        (claude, codex, cursor, openrouter, grok, kimi, zai, copilot, muse-code, claude-platform)
+        (claude, codex, cursor, openrouter, grok, kimi, zai, copilot, muse-code, claude-platform, antigravity)
         """
     )
     var provider: String?

@@ -50,7 +50,8 @@ public enum DemoData {
             .zaiCodingPlan: zaiCodingPlan(now: now),
             .githubCopilot: githubCopilot(now: now),
             .museCode: museCode(now: now),
-            .claudePlatform: claudePlatform(now: now)
+            .claudePlatform: claudePlatform(now: now),
+            .antigravity: antigravity(now: now)
         ]
     }
 
@@ -204,6 +205,47 @@ public enum DemoData {
                 windowSeconds: weeklyWindowSeconds,
                 periodKind: .weekly
             ),
+            lastUpdated: now
+        )
+    }
+
+    /// Antigravity: the Gemini group's 5-hour and weekly windows, plus the
+    /// Claude and GPT group's two windows as labelled additional rows.
+    private static func antigravity(now: Date) -> UsageMetrics {
+        UsageMetrics(
+            service: .antigravity,
+            sessionLimit: UsageLimit(
+                used: 18,
+                total: 100,
+                resetTime: now.addingTimeInterval(2 * 3_600),
+                windowSeconds: sessionWindowSeconds,
+                periodKind: .session
+            ),
+            weeklyLimit: UsageLimit(
+                used: 35,
+                total: 100,
+                resetTime: now.addingTimeInterval(4 * 24 * 3_600),
+                windowSeconds: weeklyWindowSeconds,
+                periodKind: .weekly
+            ),
+            additionalLimits: [
+                UsageLimit(
+                    used: 12,
+                    total: 100,
+                    resetTime: now.addingTimeInterval(3 * 3_600),
+                    windowSeconds: sessionWindowSeconds,
+                    periodKind: .session,
+                    label: AntigravityCopy.claudeGPTSessionLabel
+                ),
+                UsageLimit(
+                    used: 41,
+                    total: 100,
+                    resetTime: now.addingTimeInterval(5 * 24 * 3_600),
+                    windowSeconds: weeklyWindowSeconds,
+                    periodKind: .weekly,
+                    label: AntigravityCopy.claudeGPTWeeklyLabel
+                )
+            ],
             lastUpdated: now
         )
     }

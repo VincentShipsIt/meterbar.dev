@@ -59,7 +59,8 @@ enum WidgetSettingsAccountProjection {
                  .zaiCodingPlan,
                  .githubCopilot,
                  .museCode,
-                 .claudePlatform:
+                 .claudePlatform,
+                 .antigravity:
                 return [
                     WidgetSettingsAccountOption(
                         id: .provider(service),
@@ -142,7 +143,8 @@ struct WidgetSettingsPreviewData {
                  .zaiCodingPlan,
                  .githubCopilot,
                  .museCode,
-                 .claudePlatform:
+                 .claudePlatform,
+                 .antigravity:
                 accountMetrics = nil
             }
             guard optionIDs.contains(option.id), let accountMetrics, accountMetrics.hasData else {

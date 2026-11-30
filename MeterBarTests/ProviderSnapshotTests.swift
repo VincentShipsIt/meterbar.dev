@@ -535,7 +535,8 @@ final class ProviderSnapshotTests: XCTestCase {
                  .zaiCodingPlan,
                  .githubCopilot,
                  .museCode,
-                 .claudePlatform: return .session
+                 .claudePlatform,
+                 .antigravity: return .session
             }
         case .weekly:
             switch service {
@@ -546,7 +547,8 @@ final class ProviderSnapshotTests: XCTestCase {
                  .kimiCode,
                  .zaiCodingPlan,
                  .githubCopilot,
-                 .museCode: return .weekly
+                 .museCode,
+                 .antigravity: return .weekly
             }
         case .codeReview:
             switch service {
@@ -558,7 +560,8 @@ final class ProviderSnapshotTests: XCTestCase {
                  .zaiCodingPlan,
                  .githubCopilot,
                  .museCode,
-                 .claudePlatform: return .codeReview
+                 .claudePlatform,
+                 .antigravity: return .codeReview
             }
         case .additional:
             return .quota

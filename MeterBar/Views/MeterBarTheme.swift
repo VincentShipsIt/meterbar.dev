@@ -188,6 +188,7 @@ enum MeterBarTheme {
     static let githubCopilot = NSColor(srgbRed: 196 / 255, green: 203 / 255, blue: 226 / 255, alpha: 1)
     static let museCode = NSColor(srgbRed: 168 / 255, green: 176 / 255, blue: 255 / 255, alpha: 1)
     static let claudePlatform = NSColor(srgbRed: 226 / 255, green: 172 / 255, blue: 96 / 255, alpha: 1)
+    static let antigravity = NSColor(srgbRed: 120 / 255, green: 190 / 255, blue: 255 / 255, alpha: 1)
   }
 
   static let codexAccent = Color.adaptive(
@@ -229,6 +230,10 @@ enum MeterBarTheme {
   static let claudePlatformAccent = Color.adaptive(
     light: NSColor(srgbRed: 150 / 255, green: 96 / 255, blue: 24 / 255, alpha: 1),
     dark: BrandAccentDark.claudePlatform
+  )
+  static let antigravityAccent = Color.adaptive(
+    light: NSColor(srgbRed: 28 / 255, green: 100 / 255, blue: 190 / 255, alpha: 1),
+    dark: BrandAccentDark.antigravity
   )
 
   /// The app's own accent. Follows the user's system accent color.
@@ -314,6 +319,8 @@ enum MeterBarTheme {
       return museCodeAccent
     case .claudePlatform:
       return claudePlatformAccent
+    case .antigravity:
+      return antigravityAccent
     }
   }
 

@@ -75,6 +75,8 @@ struct ProviderSettingsFacts {
             "Muse CLI sign-in + api.meta.ai account endpoint"
         case .claudePlatform:
             "Claude Console billing endpoints (platform.claude.com session)"
+        case .antigravity:
+            "agy -p /usage --output-format json (Antigravity CLI)"
         }
     }
 
@@ -110,6 +112,8 @@ struct ProviderSettingsFacts {
             // The tier name is provider data and stays as given.
             return subscriptionType?.nilIfEmpty
         case .claudePlatform:
+            return nil
+        case .antigravity:
             return nil
         }
     }

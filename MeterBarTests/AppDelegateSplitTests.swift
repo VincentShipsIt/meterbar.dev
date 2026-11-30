@@ -603,7 +603,7 @@ final class AppDelegateSplitTests: XCTestCase {
         XCTAssertFalse(services.contains(.codexCli))
         XCTAssertFalse(services.contains(.xai))
         XCTAssertFalse(services.contains(.openRouter))
-        XCTAssertEqual(services, [.kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform])
+        XCTAssertEqual(services, [.kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform, .antigravity])
         XCTAssertEqual(
             services.count,
             ServiceType.allCases.filter { !$0.hasAccountScopedNotifications }.count

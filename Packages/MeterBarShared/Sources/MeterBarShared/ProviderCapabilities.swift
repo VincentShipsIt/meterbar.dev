@@ -134,6 +134,18 @@ public struct ProviderCapabilities: Equatable, Sendable {
                 hasAccountScopedNotifications: false,
                 hasAccountScopedQuotaEvents: false
             )
+        case .antigravity:
+            // One `agy` sign-in and one account. The CLI reports quota windows
+            // only: no overage wallet, banked resets, or per-account home.
+            return ProviderCapabilities(
+                isMultiAccount: false,
+                supportsExtraUsage: false,
+                supportsResetRedemption: false,
+                supportsGuardConfigDirectory: false,
+                supportsSessionWake: false,
+                hasAccountScopedNotifications: false,
+                hasAccountScopedQuotaEvents: false
+            )
         case .openRouter:
             // Multi-key: each managed API key is an account. Extra usage, reset
             // redemption, guard config directories, and Session Wake have no

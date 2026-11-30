@@ -150,7 +150,8 @@ nonisolated enum QuotaEventSnapshotCatalog {
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
-             .claudePlatform:
+             .claudePlatform,
+             .antigravity:
             return nil
         }
     }
