@@ -100,6 +100,18 @@ nonisolated enum UsageRefreshConfigurationStore {
         )
     }
 
+    /// Just the visibility projection, for a provider's own enablement check.
+    /// Lighter and more tolerant than `load`: the account files are not needed,
+    /// and a token this build does not know (written by a newer app) is skipped
+    /// rather than failing the read. A missing or undecodable file is nil.
+    static func loadHiddenServices(directory: URL?) -> Set<ServiceType>? {
+        guard let directory,
+              let hiddenRaw: [String] = read(fileName: visibilityFileName, directory: directory) else {
+            return nil
+        }
+        return Set(hiddenRaw.compactMap(ServiceType.init(rawValue:)))
+    }
+
     private static func write<T: Encodable>(_ value: T, fileName: String, directory: URL?) {
         guard let directory,
               let data = try? JSONEncoder().encode(value) else {
