@@ -178,7 +178,6 @@ final class AccountSetupTests: XCTestCase {
         let result = try runLoginScript(stubExitCode: 0)
 
         XCTAssertTrue(result.output.contains("Sign-in complete."), result.output)
-        XCTAssertTrue(result.output.contains("Press Return to close this window."), result.output)
         XCTAssertEqual(result.status, 0)
     }
 
@@ -186,7 +185,6 @@ final class AccountSetupTests: XCTestCase {
         let result = try runLoginScript(stubExitCode: 3)
 
         XCTAssertTrue(result.output.contains("Sign-in failed with exit code 3."), result.output)
-        XCTAssertTrue(result.output.contains("Press Return to close this window."), result.output)
         XCTAssertEqual(result.status, 3)
     }
 
@@ -309,6 +307,7 @@ final class AccountSetupTests: XCTestCase {
 
     /// Runs the generated Codex login script under `/bin/zsh` with a stub
     /// `codex` first on PATH. The script only appends to PATH, so the stub wins.
+    /// The "Press Return" prompt is not asserted: zsh prints it only on a TTY.
     private func runLoginScript(stubExitCode: Int) throws -> (output: String, status: Int32) {
         let fileManager = FileManager.default
         let stubDirectory = root.appendingPathComponent("stub-bin", isDirectory: true)
@@ -331,7 +330,7 @@ final class AccountSetupTests: XCTestCase {
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        process.arguments = [scriptURL.path]
+        process.arguments = ["-f", scriptURL.path]
         process.environment = ["PATH": "\(stubDirectory.path):/usr/bin:/bin"]
         process.standardInput = FileHandle.nullDevice
         let pipe = Pipe()

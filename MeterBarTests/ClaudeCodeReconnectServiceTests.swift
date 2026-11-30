@@ -83,7 +83,6 @@ final class ClaudeCodeReconnectServiceTests: XCTestCase {
         let result = try runReconnectScript(stubExitCode: 0)
 
         XCTAssertTrue(result.output.contains("Reconnect complete."), result.output)
-        XCTAssertTrue(result.output.contains("Press Return to close this window."), result.output)
         XCTAssertEqual(result.status, 0)
     }
 
@@ -91,7 +90,6 @@ final class ClaudeCodeReconnectServiceTests: XCTestCase {
         let result = try runReconnectScript(stubExitCode: 3)
 
         XCTAssertTrue(result.output.contains("Reconnect failed with exit code 3."), result.output)
-        XCTAssertTrue(result.output.contains("Press Return to close this window."), result.output)
         XCTAssertEqual(result.status, 3)
     }
 
@@ -198,6 +196,7 @@ final class ClaudeCodeReconnectServiceTests: XCTestCase {
 
     /// Runs the generated script under `/bin/zsh` with a stub `claude` first on
     /// PATH. The script only appends to PATH, so the stub wins.
+    /// The "Press Return" prompt is not asserted: zsh prints it only on a TTY.
     private func runReconnectScript(stubExitCode: Int) throws -> (output: String, status: Int32) {
         let fileManager = FileManager.default
         let stubDirectory = tempDirectory.appendingPathComponent("stub-bin", isDirectory: true)
@@ -219,7 +218,7 @@ final class ClaudeCodeReconnectServiceTests: XCTestCase {
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        process.arguments = [scriptURL.path]
+        process.arguments = ["-f", scriptURL.path]
         process.environment = ["PATH": "\(stubDirectory.path):/usr/bin:/bin"]
         process.standardInput = FileHandle.nullDevice
         let pipe = Pipe()
