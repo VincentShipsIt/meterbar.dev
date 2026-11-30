@@ -301,7 +301,8 @@ meterbar usage
 # JSON output for scripts
 meterbar usage --json
 
-# Filter by provider (claude, codex, cursor, openrouter, grok, kimi, zai, copilot, muse-code, claude-platform)
+# Filter by provider (claude, codex, xai, openrouter, kimi, zai, copilot, muse-code, claude-platform;
+# grok and cursor are still accepted as aliases of xai)
 meterbar usage --provider claude
 
 # Show token costs from the app's last local scan
