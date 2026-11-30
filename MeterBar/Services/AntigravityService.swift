@@ -216,11 +216,11 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
         let stdout = String(bytes: output.stdout.prefix(4_096), encoding: .utf8) ?? ""
         let text = (stderr + " " + stdout).lowercased()
         let signInPhrases = ["not signed in", "sign in", "log in", "login", "unauthenticated", "authenticate", "401"]
-        if signInPhrases.contains { text.contains($0) } {
+        if signInPhrases.contains(where: { text.contains($0) }) {
             return (.notAuthenticated, AntigravityCopy.notSignedIn)
         }
         let versionPhrases = ["unknown flag", "unknown option", "unrecognized", "invalid flag", "unexpected argument"]
-        if versionPhrases.contains { text.contains($0) } {
+        if versionPhrases.contains(where: { text.contains($0) }) {
             return (.apiError("Request failed"), AntigravityCopy.outdated)
         }
         return nil
