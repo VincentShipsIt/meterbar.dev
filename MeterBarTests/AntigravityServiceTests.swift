@@ -237,6 +237,94 @@ final class AntigravityServiceTests: XCTestCase {
         XCTAssertNil(harness.service.lastError)
     }
 
+    func testSigningInIsNoticedByTheNextRefreshInsideTheInterval() async throws {
+        let harness = Harness(now: origin)
+        harness.enqueue(AntigravityProcessOutput(
+            termination: .exited(1),
+            stdout: Data(),
+            stderr: Data("Error: not signed in.".utf8)
+        ))
+        _ = try? await harness.service.fetchUsageMetrics()
+        XCTAssertEqual(harness.service.statusNote, AntigravityCopy.notSignedIn)
+
+        harness.now = origin.addingTimeInterval(10)
+        harness.enqueue(harness.quota())
+        let recovered = try await harness.service.fetchUsageMetrics()
+
+        XCTAssertEqual(harness.calls.count, 2)
+        XCTAssertNotNil(recovered.sessionLimit)
+        XCTAssertNil(harness.service.statusNote)
+        XCTAssertNil(harness.service.lastError)
+    }
+
+    func testAnUpgradeIsNoticedInsideTheInterval() async throws {
+        let harness = Harness(now: origin)
+        harness.versionAnswer = Harness.version("1.1.2\n")
+        harness.enqueue(harness.quota())
+        await assertRefusedAsOutdated(harness, "1.1.2")
+
+        harness.versionAnswer = Harness.version("1.1.11\n")
+        harness.modificationDate = Date(timeIntervalSince1970: 1_700_000_001)
+        harness.now = origin.addingTimeInterval(10)
+        _ = try await harness.service.fetchUsageMetrics()
+
+        XCTAssertEqual(harness.calls.count, 1)
+        XCTAssertNil(harness.service.statusNote)
+    }
+
+    func testAnUnchangedOldBinaryIsRefusedAgainWithoutAnotherVersionRun() async {
+        let harness = Harness(now: origin)
+        harness.versionAnswer = Harness.version("1.1.2\n")
+        await assertRefusedAsOutdated(harness, "first")
+
+        harness.now = origin.addingTimeInterval(10)
+        await assertRefusedAsOutdated(harness, "second")
+
+        XCTAssertEqual(harness.versionCalls.count, 1)
+    }
+
+    func testALaunchFailureIsNotReplayed() async throws {
+        let launchFailed = AntigravityProcessOutput(termination: .launchFailed, stdout: Data(), stderr: Data())
+        for failsOnVersion in [true, false] {
+            let harness = Harness(now: origin)
+            if failsOnVersion {
+                harness.versionAnswer = launchFailed
+            } else {
+                harness.enqueue(launchFailed)
+            }
+            _ = try? await harness.service.fetchUsageMetrics()
+            XCTAssertEqual(harness.service.statusNote, AntigravityCopy.notInstalled)
+
+            harness.versionAnswer = Harness.version("1.1.11\n")
+            harness.now = origin.addingTimeInterval(10)
+            harness.enqueue(harness.quota())
+            let recovered = try await harness.service.fetchUsageMetrics()
+
+            XCTAssertNotNil(recovered.sessionLimit, "failsOnVersion: \(failsOnVersion)")
+        }
+    }
+
+    func testUnreadableAndGenericFailuresAreStillReplayed() async {
+        let outputs = [
+            AntigravityProcessOutput(termination: .exited(0), stdout: Data("nonsense".utf8), stderr: Data()),
+            AntigravityProcessOutput(termination: .exited(3), stdout: Data(), stderr: Data("boom".utf8))
+        ]
+        for output in outputs {
+            let harness = Harness(now: origin)
+            harness.enqueue(output)
+            _ = try? await harness.service.fetchUsageMetrics()
+
+            harness.now = origin.addingTimeInterval(10)
+            harness.enqueue(harness.quota())
+            do {
+                _ = try await harness.service.fetchUsageMetrics()
+                XCTFail("the failure should replay")
+            } catch {
+                XCTAssertEqual(harness.calls.count, 1)
+            }
+        }
+    }
+
     /// `/bin/sh` and `/bin/echo` stand in for `agy`: no Antigravity install.
     func testTheLiveRunnerCapturesOutputAndTermination() async {
         let echoed = await AntigravityLiveProcess.run(binaryPath: "/bin/echo", arguments: ["1.1.11"])

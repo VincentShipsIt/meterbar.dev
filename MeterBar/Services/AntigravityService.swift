@@ -109,8 +109,9 @@ nonisolated enum AntigravityLiveProcess {
 /// calls a Google endpoint. `agy` owns its sign-in; the poll only runs the
 /// installed CLI the way a user would. The output is not a published schema,
 /// so `AntigravityUsageParser` treats any other shape as drift. Refreshes
-/// coalesce and wait at least two minutes, and a disabled provider never
-/// resolves or launches the binary.
+/// coalesce and wait at least two minutes, except after a failure the user can
+/// fix (not signed in, outdated, not launchable), so the next refresh sees the
+/// fix. A disabled provider never resolves or launches the binary.
 final class AntigravityService: ObservableObject, SimpleUsageProviding {
     nonisolated static let shared = AntigravityService()
     static let minimumRequestInterval: TimeInterval = 120
@@ -318,10 +319,21 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
         return false
     }
 
+    /// Notes for failures the user can clear. Replaying one would hide the fix.
+    private static let userFixableNotes: Set<String> = [
+        AntigravityCopy.notSignedIn,
+        AntigravityCopy.outdated,
+        AntigravityCopy.notInstalled
+    ]
+
     private func fail(_ error: ServiceError, note: String?, at sentAt: Date) throws -> Never {
         statusNote = note
         lastError = error
-        remember(at: sentAt, metrics: nil, error: error)
+        if let note, Self.userFixableNotes.contains(note) {
+            replay = nil
+        } else {
+            remember(at: sentAt, metrics: nil, error: error)
+        }
         throw error
     }
 
