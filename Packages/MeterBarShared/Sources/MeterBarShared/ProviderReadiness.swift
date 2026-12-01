@@ -1401,8 +1401,16 @@ public enum ProviderReadinessEvaluator {
                     data(.warn, waiting)
                 )
             }
+            let unconfirmed = auth(.warn, "Sign-in is not confirmed: the last `agy` run did not return usage.")
+            // A slow run is retried, not set up again.
+            if error.lowercased().contains("timed out") {
+                return (
+                    unconfirmed,
+                    data(.warn, "The last `agy` run timed out. MeterBar will retry on the next refresh.")
+                )
+            }
             return (
-                auth(.warn, "Sign-in is not confirmed: the last `agy` run did not return usage."),
+                unconfirmed,
                 data(
                     .fail,
                     "Usage could not be read. " + usageDetail,

@@ -73,4 +73,26 @@ final class AntigravityReadinessTests: XCTestCase {
         XCTAssertNotEqual(report.checks.first { $0.id == ReadinessCheckID.auth }?.level, .pass)
         XCTAssertTrue(report.needsSetup)
     }
+
+    func testATimedOutRefreshIsNotASetupProblem() {
+        for hasUsage in [true, false] {
+            let report = ProviderReadinessEvaluator.antigravity(
+                AntigravityReadinessInput(probe: .installed, refreshError: "Request timed out", hasUsage: hasUsage)
+            )
+            let data = report.checks.first { $0.id == ReadinessCheckID.data }
+            XCTAssertEqual(data?.level, .warn)
+            XCTAssertEqual(data?.detail, "The last `agy` run timed out. MeterBar will retry on the next refresh.")
+            XCTAssertEqual(report.checks.first { $0.id == ReadinessCheckID.auth }?.level, .warn)
+            XCTAssertEqual(report.checks.first { $0.id == ReadinessCheckID.refresh }?.level, .fail)
+            XCTAssertFalse(report.needsSetup)
+        }
+    }
+
+    func testUnreadableOutputStillNeedsSetup() {
+        let report = ProviderReadinessEvaluator.antigravity(
+            AntigravityReadinessInput(probe: .installed, refreshError: "Could not parse the provider response")
+        )
+        XCTAssertEqual(report.checks.first { $0.id == ReadinessCheckID.data }?.level, .fail)
+        XCTAssertTrue(report.needsSetup)
+    }
 }
