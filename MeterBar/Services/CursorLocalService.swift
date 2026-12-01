@@ -32,6 +32,15 @@ class CursorLocalService: ObservableObject {
     /// Codex #328).
     private let fetchData: @Sendable (URLRequest) async throws -> Data
 
+    /// Replaces the on-disk credential read in tests. nil reads Cursor's own
+    /// database and Keychain item.
+    private let credentialReader: CredentialReader?
+
+    typealias CredentialReader = @Sendable (
+        _ forceRescan: Bool,
+        _ mode: ClaudeKeychainAccessMode
+    ) -> CursorCredentialReader.Result
+
     @Published private(set) var hasAccess: Bool = false
     @Published private(set) var subscriptionType: String?
     @Published private(set) var lastError: ServiceError?
@@ -45,10 +54,20 @@ class CursorLocalService: ObservableObject {
     /// only way Cursor can appear in a dated series. See `ProviderUsageLedger`.
     private(set) var latestUsageObservation: ProviderUsageObservation?
 
-    init(fetchData: (@Sendable (URLRequest) async throws -> Data)? = nil) {
+    /// The access check started at construction, awaited by `prepareAccess()`.
+    private var initialAccessCheck: Task<Void, Never>?
+
+    init(
+        fetchData: (@Sendable (URLRequest) async throws -> Data)? = nil,
+        credentialReader: CredentialReader? = nil
+    ) {
         self.fetchData = fetchData ?? ServiceSupport.fetchValidatedData
+        self.credentialReader = credentialReader
         // Defer I/O off main thread; only @Published mutations land on main actor
-        Task.detached(priority: .utility) { [weak self] in self?.checkAccess(forceRescan: false) }
+        initialAccessCheck = Task.detached(priority: .utility) { [weak self] in
+            guard let result = self?.readCredentials(forceRescan: false) else { return }
+            await self?.publishAccess(result)
+        }
     }
 
     // MARK: - Database Access (cursor-stats approach)
@@ -116,7 +135,8 @@ class CursorLocalService: ObservableObject {
         forceRescan: Bool = false,
         mode: ClaudeKeychainAccessMode = .background
     ) -> CursorCredentialReader.Result {
-        CursorCredentialReader.read(
+        if let credentialReader { return credentialReader(forceRescan, mode) }
+        return CursorCredentialReader.read(
             databasePath: getCursorDatabasePath(forceRescan: forceRescan), mode: mode
         )
     }
@@ -166,12 +186,20 @@ class CursorLocalService: ObservableObject {
     ) -> Bool {
         let result = readCredentials(forceRescan: forceRescan, mode: mode)
         ServiceSupport.applyOnMain { [weak self] in
-            guard let self else { return }
-            self.hasAccess = result.probe == .tokenPresent
-            self.credentialProbe = result.probe
-            if !self.hasAccess { self.subscriptionType = nil }
+            self?.publishAccess(result)
         }
         return result.probe == .tokenPresent
+    }
+
+    /// Waits until the construction-time access check has been published.
+    func prepareAccess() async {
+        await initialAccessCheck?.value
+    }
+
+    private func publishAccess(_ result: CursorCredentialReader.Result) {
+        hasAccess = result.probe == .tokenPresent
+        credentialProbe = result.probe
+        if !hasAccess { subscriptionType = nil }
     }
 
     // MARK: - Usage Fetching

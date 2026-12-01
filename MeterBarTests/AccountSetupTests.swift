@@ -159,6 +159,35 @@ final class AccountSetupTests: XCTestCase {
         XCTAssertTrue(script.contains(#"export CODEX_HOME='/tmp/it'\''s here'"#))
     }
 
+    /// zsh's `status` is a read-only alias of `$?`; assigning it aborts the
+    /// script right after the vendor login returns.
+    func testLoginScriptDoesNotAssignZshReadOnlyStatus() {
+        for provider in [AccountLoginProvider.codex, .grok] {
+            let script = AccountSetup.loginScript(
+                for: provider,
+                profileName: "Work",
+                directory: "/Users/tester/.profile",
+                realHomeDirectory: "/Users/tester"
+            )
+            XCTAssertFalse(script.contains("\nstatus="), "\(provider) script assigns zsh's read-only status")
+            XCTAssertFalse(script.contains("$status"), "\(provider) script reads the bare status")
+        }
+    }
+
+    func testLoginScriptReportsSuccessAndExitsZeroWhenTheLoginSucceeds() throws {
+        let result = try runLoginScript(stubExitCode: 0)
+
+        XCTAssertTrue(result.output.contains("Sign-in complete."), result.output)
+        XCTAssertEqual(result.status, 0)
+    }
+
+    func testLoginScriptReportsFailureAndPropagatesTheExitCode() throws {
+        let result = try runLoginScript(stubExitCode: 3)
+
+        XCTAssertTrue(result.output.contains("Sign-in failed with exit code 3."), result.output)
+        XCTAssertEqual(result.status, 3)
+    }
+
     func testWriteLoginScriptCreatesAnOwnerOnlyExecutable() throws {
         let url = try AccountSetup.writeLoginScript(
             for: .grok,
@@ -275,6 +304,43 @@ final class AccountSetupTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    /// Runs the generated Codex login script under `/bin/zsh` with a stub
+    /// `codex` first on PATH. The script only appends to PATH, so the stub wins.
+    /// The "Press Return" prompt is not asserted: zsh prints it only on a TTY.
+    private func runLoginScript(stubExitCode: Int) throws -> (output: String, status: Int32) {
+        let fileManager = FileManager.default
+        let stubDirectory = root.appendingPathComponent("stub-bin", isDirectory: true)
+        let homeDirectory = root.appendingPathComponent("home", isDirectory: true)
+        try fileManager.createDirectory(at: stubDirectory, withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: homeDirectory, withIntermediateDirectories: true)
+
+        let stub = stubDirectory.appendingPathComponent("codex")
+        try Data("#!/bin/sh\nexit \(stubExitCode)\n".utf8).write(to: stub)
+        try fileManager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+
+        let script = AccountSetup.loginScript(
+            for: .codex,
+            profileName: "Work",
+            directory: root.appendingPathComponent("codex-home").path,
+            realHomeDirectory: homeDirectory.path
+        )
+        let scriptURL = root.appendingPathComponent("login.sh")
+        try Data(script.utf8).write(to: scriptURL)
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        process.arguments = ["-f", scriptURL.path]
+        process.environment = ["PATH": "\(stubDirectory.path):/usr/bin:/bin"]
+        process.standardInput = FileHandle.nullDevice
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        try process.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (String(decoding: data, as: UTF8.self), process.terminationStatus)
+    }
 
     private func permissions(atPath path: String) throws -> Int {
         let attributes = try FileManager.default.attributesOfItem(atPath: path)

@@ -114,6 +114,27 @@ final class MuseCodeUsageParserTests: XCTestCase {
         XCTAssertEqual(weekly?.used, 4)
     }
 
+    /// `Double(Int.max)` is 2^63, one past `Int.max`; the server controls this value.
+    func testPercentAtTwoToThe63DropsTheWindowWithoutTrapping() throws {
+        guard case let .quota(_, session, weekly) = try MuseCodeUsageParser.parse(Data(
+            #"{"is_subs_active":true,"require_payment":false,"subs_usage":{"window":{"used_percent":9223372036854775808},"weekly":{"used_percent":4}}}"#.utf8
+        )) else {
+            return XCTFail("expected weekly quota")
+        }
+        XCTAssertNil(session)
+        XCTAssertEqual(weekly?.used, 4)
+    }
+
+    func testDurationAtTwoToThe63DropsOnlyTheWindowLength() throws {
+        guard case let .quota(_, session, _) = try MuseCodeUsageParser.parse(Data(
+            #"{"is_subs_active":true,"require_payment":false,"subs_usage":{"window":{"used_percent":5,"window_duration_mins":9223372036854775808}}}"#.utf8
+        )) else {
+            return XCTFail("expected quota")
+        }
+        XCTAssertEqual(session?.used, 5)
+        XCTAssertNil(session?.windowSeconds)
+    }
+
     func testUnknownExtraFieldsAreIgnored() throws {
         guard case let .quota(plan, session, _) = try MuseCodeUsageParser.parse(Data(syntheticComplete.utf8)) else {
             return XCTFail("expected quota")

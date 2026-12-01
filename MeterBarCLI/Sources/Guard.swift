@@ -25,7 +25,8 @@ struct Guard: AsyncParsableCommand {
         name: .shortAndLong,
         help: """
         Provider to check \
-        (claude, codex, cursor, openrouter, grok, kimi, zai, copilot, muse-code, claude-platform).
+        (claude, codex, xai, openrouter, kimi, zai, copilot, muse-code, claude-platform; \
+        grok and cursor are still accepted as aliases of xai).
         """
     )
     var provider: String = QuotaGuardCLI.defaultProvider

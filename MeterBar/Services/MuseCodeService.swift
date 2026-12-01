@@ -25,7 +25,7 @@ struct MuseCodeServiceDependencies: Sendable {
 
     static let live = MuseCodeServiceDependencies(
         isEnabled: {
-            UserDefaults.standard.bool(forKey: StorageKeys.museCodeProviderEnabled)
+            ProviderEnablement.isEnabled(.museCode, preferenceKey: StorageKeys.museCodeProviderEnabled)
         },
         environment: ProcessInfo.processInfo.environment,
         realHomeDirectory: ServiceSupport.realHomeDirectory(),
@@ -92,7 +92,10 @@ final class MuseCodeService: ObservableObject, SimpleUsageProviding {
     /// No-UI sign-in outcome for readiness. Does not mint a key and does not
     /// use a test double.
     nonisolated static func currentProbe() -> MuseCodeCredentialProbe {
-        let enabled = UserDefaults.standard.bool(forKey: StorageKeys.museCodeProviderEnabled)
+        let enabled = ProviderEnablement.isEnabled(
+            .museCode,
+            preferenceKey: StorageKeys.museCodeProviderEnabled
+        )
         return MuseCodeCredentialReader.read(
             MuseCodeCredentialReader.Context(
                 enabled: enabled,

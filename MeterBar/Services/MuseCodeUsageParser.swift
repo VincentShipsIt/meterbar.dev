@@ -121,12 +121,12 @@ nonisolated enum MuseCodeUsageParser {
     /// A non-negative integer, as a JSON number or an integer string.
     /// Fractional, negative, boolean, and non-finite values are unreadable.
     private static func integer(_ value: Any?) -> Int? {
-        guard let number = finiteNumber(value), number >= 0, number <= Double(Int.max) else {
-            return nil
-        }
+        guard let number = finiteNumber(value), number >= 0 else { return nil }
         let integral = number.rounded(.towardZero)
         guard number == integral else { return nil }
-        return Int(integral)
+        // `Double(Int.max)` rounds up to 2^63, so a range check on the double
+        // lets 2^63 through to a trapping `Int(_:)`. `exactly:` is the check.
+        return Int(exactly: integral)
     }
 
     private static func finiteNumber(_ value: Any?) -> Double? {

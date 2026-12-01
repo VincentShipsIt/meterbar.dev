@@ -58,6 +58,64 @@ final class UsageRefreshEngineTests: XCTestCase {
         XCTAssertEqual(response.outcome.exitCode, 13)
     }
 
+    func testCacheWriteFailureTurnsSuccessIntoRefreshFailed() async {
+        let report = makeReport([
+            ProviderRefreshOutcome(provider: .codexCli, state: .refreshed),
+        ])
+        let engine = makeEngine(refresh: { report }, cacheWriteFailure: { "NSPOSIXErrorDomain 1" })
+
+        let response = await engine.run().response
+
+        XCTAssertEqual(response.outcome, .refreshFailed)
+        XCTAssertEqual(response.outcome.exitCode, 13)
+        XCTAssertEqual(
+            response.message,
+            "The providers answered, but the shared cache could not be written (NSPOSIXErrorDomain 1); "
+                + "the app, widgets and `meterbar usage` show the last data that was written successfully."
+        )
+    }
+
+    func testCacheWriteFailureKeepsThePartialFailureDetail() async throws {
+        let report = makeReport([
+            ProviderRefreshOutcome(provider: .codexCli, state: .refreshed),
+            ProviderRefreshOutcome(provider: .xai, state: .failed, reason: "Unavailable"),
+        ])
+        let engine = makeEngine(refresh: { report }, cacheWriteFailure: { "NSPOSIXErrorDomain 1" })
+
+        let response = await engine.run().response
+
+        XCTAssertEqual(response.outcome, .refreshFailed)
+        let message = try XCTUnwrap(response.message)
+        XCTAssertTrue(message.contains("shared cache could not be written"), message)
+        XCTAssertTrue(message.contains("1 provider(s) failed to refresh"), message)
+    }
+
+    func testCacheWriteFailureDoesNotClaimAnAnswerWhenNothingWasRefreshed() async throws {
+        let report = makeReport([])
+        let engine = makeEngine(refresh: { report }, cacheWriteFailure: { "NSPOSIXErrorDomain 1" })
+
+        let response = await engine.run().response
+
+        XCTAssertEqual(response.outcome, .refreshFailed)
+        let message = try XCTUnwrap(response.message)
+        XCTAssertTrue(message.hasPrefix("The shared cache could not be written"), message)
+    }
+
+    func testCacheWriteFailureKeepsBothMessagesWhenEveryProviderFailed() async throws {
+        let report = makeReport([
+            ProviderRefreshOutcome(provider: .codexCli, state: .failed, reason: "Unavailable"),
+            ProviderRefreshOutcome(provider: .xai, state: .failed, reason: "Unavailable"),
+        ])
+        let engine = makeEngine(refresh: { report }, cacheWriteFailure: { "NSPOSIXErrorDomain 1" })
+
+        let response = await engine.run().response
+
+        XCTAssertEqual(response.outcome, .refreshFailed)
+        let message = try XCTUnwrap(response.message)
+        XCTAssertTrue(message.hasPrefix("The shared cache could not be written"), message)
+        XCTAssertTrue(message.contains("2 provider(s) failed to refresh"), message)
+    }
+
     func testTimeoutReturnsBeforeUncooperativeRefreshAndKeepsLockHeld() async throws {
         let suspended = SuspendedRefresh()
         let lockURL = tempDirectory.appendingPathComponent("refresh.lock")
@@ -189,6 +247,7 @@ final class UsageRefreshEngineTests: XCTestCase {
         timeout: TimeInterval = 1,
         refresh: @escaping UsageRefreshEngine.RefreshOperation,
         cache: [ServiceType: UsageMetrics] = [:],
+        cacheWriteFailure: @escaping UsageRefreshEngine.CacheWriteFailure = { nil },
         shouldCancel: @escaping @Sendable () -> Bool = { false }
     ) -> UsageRefreshEngine {
         UsageRefreshEngine(
@@ -200,6 +259,7 @@ final class UsageRefreshEngineTests: XCTestCase {
             timeout: timeout,
             refresh: refresh,
             cacheSnapshot: { cache },
+            cacheWriteFailure: cacheWriteFailure,
             shouldCancel: shouldCancel
         )
     }
