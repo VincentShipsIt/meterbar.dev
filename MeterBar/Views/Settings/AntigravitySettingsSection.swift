@@ -29,7 +29,19 @@ struct AntigravitySettingsSection: View {
             SettingsRowView(
                 title: String(localized: "settings.antigravity.connection", defaultValue: "Antigravity CLI")
             ) {
-                StatusPill(title: connectionTitle, isConnected: probe == .installed)
+                AntigravityConnectionAccessory(probe: probe, title: connectionTitle, onInstall: install)
+            }
+
+            if let installError {
+                EmptyStateCard(
+                    systemImage: "exclamationmark.triangle.fill",
+                    title: String(
+                        localized: "settings.antigravity.install_error_title",
+                        defaultValue: "Could not start the install"
+                    ),
+                    message: installError,
+                    tone: .warning
+                )
             }
 
             if let statusNote = service.statusNote {
@@ -68,6 +80,16 @@ struct AntigravitySettingsSection: View {
 
     @ObservedObject private var service = AntigravityService.shared
     @State private var probe: AntigravityCLIProbe?
+    @State private var installError: String?
+
+    private func install() {
+        installError = nil
+        do {
+            try AntigravityCLIInstaller.openInstallTerminal()
+        } catch {
+            installError = error.localizedDescription
+        }
+    }
 
     private var connectionTitle: String {
         switch probe {
@@ -78,5 +100,31 @@ struct AntigravitySettingsSection: View {
         case .disabled, nil:
             return String(localized: "settings.antigravity.not_connected", defaultValue: "Not connected")
         }
+    }
+}
+
+/// The "Antigravity CLI" row's trailing content: connection state, plus an
+/// Install button while `agy` is missing.
+struct AntigravityConnectionAccessory: View {
+    let probe: AntigravityCLIProbe?
+    let title: String
+    let onInstall: () -> Void
+
+    var body: some View {
+        HStack(spacing: MeterBarTheme.Spacing.sm) {
+            StatusPill(title: title, isConnected: probe == .installed)
+            if probe == .notInstalled {
+                Button(String(localized: "settings.antigravity.install", defaultValue: "Install"), action: onInstall)
+                    .buttonStyle(.bordered)
+                    .help(installHelp)
+            }
+        }
+    }
+
+    private var installHelp: String {
+        String(
+            localized: "settings.antigravity.install_help",
+            defaultValue: "Opens Terminal to run Google's agy installer. Nothing runs until you press Return there."
+        )
     }
 }

@@ -1434,6 +1434,36 @@
         }
       }
     },
+    "settings.antigravity.install": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install"
+          }
+        }
+      }
+    },
+    "settings.antigravity.install_help": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens Terminal to run Google's agy installer. Nothing runs until you press Return there."
+          }
+        }
+      }
+    },
+    "settings.antigravity.install_error_title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not start the install"
+          }
+        }
+      }
+    },
     "settings.antigravity.status": {
       "localizations": {
         "en": {
