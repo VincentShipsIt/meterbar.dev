@@ -237,6 +237,26 @@ final class AntigravityServiceTests: XCTestCase {
         XCTAssertNil(harness.service.lastError)
     }
 
+    /// `/bin/sh` and `/bin/echo` stand in for `agy`: no Antigravity install.
+    func testTheLiveRunnerCapturesOutputAndTermination() async {
+        let echoed = await AntigravityLiveProcess.run(binaryPath: "/bin/echo", arguments: ["1.1.11"])
+        XCTAssertEqual(echoed.termination, .exited(0))
+        XCTAssertEqual(String(bytes: echoed.stdout, encoding: .utf8), "1.1.11\n")
+
+        let failed = await AntigravityLiveProcess.run(
+            binaryPath: "/bin/sh",
+            arguments: ["-c", "echo nope >&2; exit 3"]
+        )
+        XCTAssertEqual(failed.termination, .exited(3))
+        XCTAssertEqual(String(bytes: failed.stderr, encoding: .utf8), "nope\n")
+
+        let signalled = await AntigravityLiveProcess.run(binaryPath: "/bin/sh", arguments: ["-c", "kill -TERM $$"])
+        XCTAssertEqual(signalled.termination, .exited(-1))
+
+        let missing = await AntigravityLiveProcess.run(binaryPath: "/nonexistent/agy", arguments: [])
+        XCTAssertEqual(missing.termination, .launchFailed)
+    }
+
     func testLiveEnvironmentAugmentsPathAndSuppressesAutoUpdate() {
         let environment = AntigravityLiveProcess.environment(base: ["PATH": "/usr/bin", "HOME": "/Users/x"])
         XCTAssertEqual(environment["AGY_CLI_DISABLE_AUTO_UPDATE"], "true")
