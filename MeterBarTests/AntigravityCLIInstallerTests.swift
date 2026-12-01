@@ -93,7 +93,8 @@ final class AntigravityCLIInstallerTests: XCTestCase {
         XCTAssertEqual(result.curlInvocations, ["-fsSL https://antigravity.google/cli/install.sh"])
         XCTAssertEqual(result.agyInvocations, ["--version"], result.output)
         XCTAssertTrue(result.output.contains("9.9.9-stub"), result.output)
-        XCTAssertTrue(result.output.contains("press Refresh now"), result.output)
+        XCTAssertTrue(result.output.contains("agy is installed."), result.output)
+        try assertRefreshHint(in: result.output, follows: "You can sign in later")
         XCTAssertEqual(result.status, 0, result.output)
     }
 
@@ -101,6 +102,8 @@ final class AntigravityCLIInstallerTests: XCTestCase {
         let result = try runInstallScript(input: "\n\n")
 
         XCTAssertEqual(result.agyInvocations, ["--version", ""], result.output)
+        // The stub prints its version on the sign-in run too.
+        try assertRefreshHint(in: result.output, follows: "9.9.9-stub")
         XCTAssertEqual(result.status, 0, result.output)
     }
 
@@ -108,7 +111,22 @@ final class AntigravityCLIInstallerTests: XCTestCase {
         let result = try runInstallScript(input: "\n")
 
         XCTAssertEqual(result.agyInvocations, ["--version"], result.output)
+        try assertRefreshHint(in: result.output, follows: "Start agy now to sign in?")
         XCTAssertEqual(result.status, 0, result.output)
+    }
+
+    /// Refreshing before the sign-in step would only report "not signed in".
+    private func assertRefreshHint(
+        in output: String,
+        follows marker: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
+        let hint = "Return to MeterBar and press Refresh now."
+        XCTAssertEqual(output.components(separatedBy: hint).count, 2, output, file: file, line: line)
+        let step = try XCTUnwrap(output.range(of: marker, options: .backwards), output, file: file, line: line)
+        let shown = try XCTUnwrap(output.range(of: hint), output, file: file, line: line)
+        XCTAssertLessThanOrEqual(step.upperBound, shown.lowerBound, output, file: file, line: line)
     }
 
     func testWithoutConfirmationNothingIsDownloaded() throws {

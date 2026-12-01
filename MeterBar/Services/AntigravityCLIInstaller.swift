@@ -71,7 +71,7 @@ enum AntigravityCLIInstaller {
         fi
 
         echo
-        echo "agy is installed. Return to MeterBar and press Refresh now."
+        echo "agy is installed."
         echo "Start agy now to sign in? [Y/n]"
         if read -r answer; then
           case "$answer" in
@@ -79,6 +79,8 @@ enum AntigravityCLIInstaller {
             *) "$INSTALLED_AGY" ;;
           esac
         fi
+        echo
+        echo "Return to MeterBar and press Refresh now."
         finish 0
         """
     }
