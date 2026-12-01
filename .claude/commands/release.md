@@ -15,10 +15,10 @@ plain git where possible. `R=repos/VincentShipsIt/meterbar.dev`.
    - Current branch must be `master` and `git status` clean. If not, stop and tell the user.
    - Local `master` must equal `origin/master` (fast-forward if behind; stop if diverged). The release commit must be on `origin/master` (`scripts/verify-release-ancestry.sh` enforces it in CI).
    - `SHA=$(git rev-parse HEAD)`. CI on that commit must be green: `gh api "$R/actions/workflows/ci.yml/runs?head_sha=$SHA" -q '.workflow_runs[] | [.status, .conclusion] | @tsv'`. Stop if missing, running, or failed.
-   - The latest Nightly must be green: `gh api "$R/actions/workflows/nightly.yml/runs?per_page=1" -q '.workflow_runs[0] | [.status, .conclusion, .html_url] | @tsv'`. The nightly does a full signed and notarized build, so it is the dry run for this release. It failed for two weeks in November 2026 when the Apple Developer agreement had expired: a red "Import signing assets" step means fix the Apple account first, do not tag.
+   - The latest Nightly must be green **for this commit**: `gh api "$R/actions/workflows/nightly.yml/runs?per_page=1" -q '.workflow_runs[0] | [.head_sha, .status, .conclusion, .html_url] | @tsv'`. Require `head_sha` equal to `$SHA` and `conclusion` `success`. If the latest green Nightly is for another commit, dispatch one on master (`gh api -X POST "$R/actions/workflows/nightly.yml/dispatches" -f ref=master`) and wait for it to pass. The nightly does a full signed and notarized build, so it is the dry run for this release. It failed for two weeks in November 2026 when the Apple Developer agreement had expired: a red "Import signing assets" step means fix the Apple account first, do not tag.
 
 2. **Pick the version from the latest tag, not the project file.**
-   - `LATEST=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)`
+   - `LATEST=$(git ls-remote --tags --refs origin 'v*' | sed 's|.*refs/tags/||' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)` (origin's tags, so a local-only tag cannot set the version)
    - Ask the user: patch or minor? Patch bumps `Z` (`v1.9.5` → `v1.9.6`); minor bumps `Y` and resets `Z` (`v1.9.5` → `v1.10.0`).
    - `TAG="vX.Y.Z"` and validate it: `scripts/validate-release-tag.sh "$TAG"` (canonical stable SemVer only). Do **not** bump `MARKETING_VERSION`; it is only a build default and the signed build overrides it from the tag.
 

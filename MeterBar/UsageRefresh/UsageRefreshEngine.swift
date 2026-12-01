@@ -125,11 +125,11 @@ nonisolated struct UsageRefreshEngine {
     private func completed(_ report: UsageRefreshReport, writeFailure: String?) -> RunOutcome {
         var outcome = outcome(for: report)
         var message = message(for: report)
-        if let writeFailure, outcome != .refreshFailed {
+        if let writeFailure {
             let refreshedAll = report.count(of: .refreshed) > 0 && report.count(of: .failed) == 0
             let lead = refreshedAll ? "The providers answered, but the shared cache" : "The shared cache"
             let cacheMessage = "\(lead) could not be written (\(writeFailure)); "
-                + "the app, widgets and `meterbar usage` still show older data."
+                + "the app, widgets and `meterbar usage` show the last data that was written successfully."
             let providerMessage = report.count(of: .failed) > 0 ? message : nil
             message = [cacheMessage, providerMessage].compactMap { $0 }.joined(separator: " ")
             outcome = .refreshFailed
