@@ -1114,11 +1114,13 @@ struct ProviderSettingsView: View {
     private func startLogin(_ provider: AccountLoginProvider, name: String, directory: String) throws {
         switch provider {
         case .claude:
-            // The existing reconnect flow: `claude auth login` under
-            // CLAUDE_CONFIG_DIR. A transient account carries the folder; the
+            // The reconnect script without its logout: `claude auth login`
+            // under CLAUDE_CONFIG_DIR, which must not sign out a folder that is
+            // already signed in. A transient account carries the folder; the
             // stored one is identical apart from its id.
             try ClaudeCodeReconnectService.openReconnectTerminal(
-                for: ClaudeCodeAccount(id: UUID(), name: name, configDirectory: directory)
+                for: ClaudeCodeAccount(id: UUID(), name: name, configDirectory: directory),
+                logsOutFirst: false
             )
         case .codex, .grok:
             try AccountSetup.openLoginTerminal(for: provider, profileName: name, directory: directory)

@@ -93,6 +93,72 @@ final class ClaudeCodeReconnectServiceTests: XCTestCase {
         XCTAssertEqual(result.status, 3)
     }
 
+    // MARK: - Add-account sign-in
+
+    /// Adding a folder that is already signed in must not log it out: the
+    /// add-account script has no logout step and does not call itself a reconnect.
+    func testSignInScriptHasNoLogoutStepAndIsNotCalledAReconnect() {
+        let script = ClaudeCodeReconnectService.reconnectScript(
+            for: .defaultAccount,
+            environment: [:],
+            realHomeDirectory: "/Users/tester",
+            logsOutFirst: false
+        )
+
+        XCTAssertFalse(script.contains("auth logout"), script)
+        XCTAssertFalse(script.contains("Logging out"), script)
+        XCTAssertFalse(script.contains("Reconnect"), script)
+        XCTAssertTrue(script.contains("echo \"Sign in to Claude Code profile: $PROFILE_NAME\""), script)
+        XCTAssertTrue(script.contains("claude auth login"), script)
+    }
+
+    func testReconnectScriptLogsOutBeforeLoggingInByDefault() throws {
+        let script = ClaudeCodeReconnectService.reconnectScript(
+            for: .defaultAccount,
+            environment: [:],
+            realHomeDirectory: "/Users/tester"
+        )
+
+        let logout = try XCTUnwrap(script.range(of: "claude auth logout || true"))
+        let login = try XCTUnwrap(script.range(of: "claude auth login"))
+        XCTAssertLessThan(logout.lowerBound, login.lowerBound)
+        XCTAssertTrue(script.contains("echo \"Reconnect Claude Code profile: $PROFILE_NAME\""), script)
+    }
+
+    func testExecutedReconnectScriptCallsLogoutThenLogin() throws {
+        let result = try runReconnectScript(stubExitCode: 0)
+
+        XCTAssertEqual(result.invocations, ["auth logout", "auth login"])
+    }
+
+    func testExecutedSignInScriptNeverCallsLogout() throws {
+        let result = try runReconnectScript(stubExitCode: 0, logsOutFirst: false)
+
+        XCTAssertEqual(result.invocations, ["auth login"])
+        XCTAssertTrue(result.output.contains("Sign-in complete."), result.output)
+        XCTAssertEqual(result.status, 0)
+    }
+
+    func testExecutedSignInScriptPropagatesALoginFailure() throws {
+        let result = try runReconnectScript(stubExitCode: 3, logsOutFirst: false)
+
+        XCTAssertTrue(result.output.contains("Sign-in failed with exit code 3."), result.output)
+        XCTAssertEqual(result.status, 3)
+    }
+
+    func testWriteReconnectScriptWithoutLogoutStagesTheSignInScript() throws {
+        let url = try ClaudeCodeReconnectService.writeReconnectScript(
+            for: .defaultAccount,
+            logsOutFirst: false,
+            in: tempDirectory
+        )
+
+        let contents = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertFalse(contents.contains("auth logout"), contents)
+        XCTAssertTrue(contents.contains("claude auth login"), contents)
+        XCTAssertEqual(try permissions(of: url), 0o700)
+    }
+
     // MARK: - Script file
 
     /// The script is handed to `open -a Terminal` and executed, so any window
@@ -197,7 +263,11 @@ final class ClaudeCodeReconnectServiceTests: XCTestCase {
     /// Runs the generated script under `/bin/zsh` with a stub `claude` first on
     /// PATH. The script only appends to PATH, so the stub wins.
     /// The "Press Return" prompt is not asserted: zsh prints it only on a TTY.
-    private func runReconnectScript(stubExitCode: Int) throws -> (output: String, status: Int32) {
+    /// `invocations` is the argument list of every stub call, in order.
+    private func runReconnectScript(
+        stubExitCode: Int,
+        logsOutFirst: Bool = true
+    ) throws -> (output: String, status: Int32, invocations: [String]) {
         let fileManager = FileManager.default
         let stubDirectory = tempDirectory.appendingPathComponent("stub-bin", isDirectory: true)
         let homeDirectory = tempDirectory.appendingPathComponent("home", isDirectory: true)
@@ -205,13 +275,16 @@ final class ClaudeCodeReconnectServiceTests: XCTestCase {
         try fileManager.createDirectory(at: homeDirectory, withIntermediateDirectories: true)
 
         let stub = stubDirectory.appendingPathComponent("claude")
-        try Data("#!/bin/sh\nexit \(stubExitCode)\n".utf8).write(to: stub)
+        let log = tempDirectory.appendingPathComponent("invocations.log")
+        let stubBody = "#!/bin/sh\necho \"$*\" >> '\(log.path)'\nexit \(stubExitCode)\n"
+        try Data(stubBody.utf8).write(to: stub)
         try fileManager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
 
         let script = ClaudeCodeReconnectService.reconnectScript(
             for: .defaultAccount,
             environment: [:],
-            realHomeDirectory: homeDirectory.path
+            realHomeDirectory: homeDirectory.path,
+            logsOutFirst: logsOutFirst
         )
         let scriptURL = tempDirectory.appendingPathComponent("reconnect.sh")
         try Data(script.utf8).write(to: scriptURL)
@@ -227,7 +300,10 @@ final class ClaudeCodeReconnectServiceTests: XCTestCase {
         try process.run()
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        return (String(decoding: data, as: UTF8.self), process.terminationStatus)
+        let invocations = (try? String(contentsOf: log, encoding: .utf8))?
+            .split(separator: "\n")
+            .map(String.init) ?? []
+        return (String(decoding: data, as: UTF8.self), process.terminationStatus, invocations)
     }
 
     private func permissions(of url: URL) throws -> Int {

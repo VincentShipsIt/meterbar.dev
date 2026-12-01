@@ -9,8 +9,10 @@ enum ClaudeCodeReconnectService {
     /// not accumulate for the life of the machine.
     static let scriptRetention: TimeInterval = 24 * 60 * 60
 
-    static func openReconnectTerminal(for account: ClaudeCodeAccount) throws {
-        try openInTerminal(writeReconnectScript(for: account))
+    /// `logsOutFirst` is false when the account was just added: its folder may
+    /// already be signed in, and a reconnect-style logout would sign it out.
+    static func openReconnectTerminal(for account: ClaudeCodeAccount, logsOutFirst: Bool = true) throws {
+        try openInTerminal(writeReconnectScript(for: account, logsOutFirst: logsOutFirst))
     }
 
     /// Hands an already-staged script to Terminal. Shared with the add-account
@@ -30,7 +32,8 @@ enum ClaudeCodeReconnectService {
     static func reconnectScript(
         for account: ClaudeCodeAccount,
         environment: [String: String] = ProcessInfo.processInfo.environment,
-        realHomeDirectory: String = ServiceSupport.realHomeDirectory()
+        realHomeDirectory: String = ServiceSupport.realHomeDirectory(),
+        logsOutFirst: Bool = true
     ) -> String {
         let homeDirectory = shellQuoted(realHomeDirectory)
         let profileName = shellQuoted(account.name)
@@ -47,6 +50,16 @@ enum ClaudeCodeReconnectService {
         } else {
             "unset CLAUDE_CONFIG_DIR"
         }
+        let heading = logsOutFirst ? "Reconnect Claude Code profile" : "Sign in to Claude Code profile"
+        let outcomeName = logsOutFirst ? "Reconnect" : "Sign-in"
+        let logoutStep = logsOutFirst
+            ? """
+            echo "Logging out existing auth for this profile..."
+            claude auth logout || true
+            echo
+
+            """
+            : ""
 
         return """
         #!/bin/zsh
@@ -58,7 +71,7 @@ enum ClaudeCodeReconnectService {
         PROFILE_NAME=\(profileName)
         \(configExport)
 
-        echo "Reconnect Claude Code profile: $PROFILE_NAME"
+        echo "\(heading): $PROFILE_NAME"
         if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then
           echo "Using CLAUDE_CONFIG_DIR=$CLAUDE_CONFIG_DIR"
         else
@@ -74,18 +87,15 @@ enum ClaudeCodeReconnectService {
           exit 127
         fi
 
-        echo "Logging out existing auth for this profile..."
-        claude auth logout || true
-        echo
-        echo "Starting Claude login. Complete the browser flow when prompted."
+        \(logoutStep)echo "Starting Claude login. Complete the browser flow when prompted."
         claude auth login
         login_status=$?
         echo
 
         if [ $login_status -eq 0 ]; then
-          echo "Reconnect complete. Return to MeterBar and refresh Claude Code."
+          echo "\(outcomeName) complete. Return to MeterBar and refresh Claude Code."
         else
-          echo "Reconnect failed with exit code $login_status."
+          echo "\(outcomeName) failed with exit code $login_status."
         fi
 
         echo
@@ -128,6 +138,7 @@ enum ClaudeCodeReconnectService {
 
     static func writeReconnectScript(
         for account: ClaudeCodeAccount,
+        logsOutFirst: Bool = true,
         in directory: URL = scriptsDirectory()
     ) throws -> URL {
         // Owner-only, and tightened even when an older build already created it
@@ -140,7 +151,7 @@ enum ClaudeCodeReconnectService {
         // anyone else — not even for the instant a write-then-chmod would leave
         // it at the umask default.
         try SecureFileWriter.write(
-            reconnectScript(for: account),
+            reconnectScript(for: account, logsOutFirst: logsOutFirst),
             to: scriptURL,
             permissions: SecureFileWriter.privateExecutable
         )
