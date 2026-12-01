@@ -54,6 +54,44 @@ final class SharedDataStoreTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: expected.path))
     }
 
+    func testSuccessfulSavesRecordNoWriteFailure() {
+        let store = SharedDataStore(directoryOverride: tempDirectory) {}
+
+        store.saveMetrics([.claudeCode: MetricsFixtures.claudeCode()])
+        store.saveAccountMetrics([])
+
+        XCTAssertNil(store.consumeWriteFailure())
+    }
+
+    func testFailedMetricsSaveIsRememberedUntilConsumed() throws {
+        let store = SharedDataStore(directoryOverride: try makeUnwritableDirectory()) {
+            XCTFail("A failed write must not report success")
+        }
+
+        store.saveMetrics([.claudeCode: MetricsFixtures.claudeCode()])
+
+        let failure = try XCTUnwrap(store.consumeWriteFailure())
+        XCTAssertFalse(failure.isEmpty)
+        XCTAssertFalse(failure.contains(tempDirectory.path), "the description must not carry paths")
+        XCTAssertNil(store.consumeWriteFailure(), "each failure is reported once")
+    }
+
+    func testFailedAccountMetricsSaveIsRemembered() throws {
+        let store = SharedDataStore(directoryOverride: try makeUnwritableDirectory()) {}
+
+        store.saveAccountMetrics([])
+
+        XCTAssertNotNil(store.consumeWriteFailure())
+    }
+
+    /// A "directory" that is really a file, so every write beneath it fails
+    /// whatever permissions the writer would otherwise repair.
+    private func makeUnwritableDirectory() throws -> URL {
+        let file = tempDirectory.appendingPathComponent("not-a-directory")
+        try Data().write(to: file)
+        return file
+    }
+
     func testLoadReturnsEmptyWhenNoFileWritten() {
         let store = SharedDataStore(directoryOverride: tempDirectory) {}
         XCTAssertTrue(store.loadMetrics().isEmpty)

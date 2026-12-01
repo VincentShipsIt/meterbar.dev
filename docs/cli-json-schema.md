@@ -487,6 +487,11 @@ Exit codes are stable for scripting: `0` success, `10` already running, `11` tim
 `12` partial provider failure, `13` complete/configuration failure, and `130` cancellation.
 Non-success JSON remains on standard output; optional human diagnostics use standard error.
 
+A pass whose results cannot be written to the shared cache also reports `refreshFailed` (exit
+`13`), even though the providers answered: the app, widgets and `meterbar usage` still show the
+older data. `providers` keeps each provider's own `state`, `cache` describes what is on disk, and
+`message` says the write failed.
+
 A rejected `--timeout` adds an `error` object with a stable `code`, plus the `flag` and `value`
 that were rejected, and reports `refreshFailed` (exit `13`). It is a refresh document like any
 other, so a script parses one shape whether the input or the provider was at fault:

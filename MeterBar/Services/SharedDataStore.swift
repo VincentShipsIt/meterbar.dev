@@ -8,8 +8,9 @@ import WidgetKit
 /// Shared data store using App Groups for Widget extension access.
 /// Public so the meterbar CLI reads the same file through the same code path
 /// instead of maintaining its own copy of the location and decode logic.
-/// `@unchecked Sendable`: all stored properties are immutable and disk writes
-/// are serialized on `ioQueue`, so instances are safe to use from any actor.
+/// `@unchecked Sendable`: the stored properties are immutable except
+/// `writeFailure`, which is only touched on `ioQueue`, where disk writes are
+/// serialized too, so instances are safe to use from any actor.
 nonisolated public final class SharedDataStore: @unchecked Sendable {
     public static let shared = SharedDataStore()
 
@@ -26,6 +27,10 @@ nonisolated public final class SharedDataStore: @unchecked Sendable {
     /// Invoked after a successful write. Defaults to reloading the widget
     /// timelines; tests inject a spy to assert the write completed.
     private let didWrite: () -> Void
+
+    /// Description of a save that failed since `consumeWriteFailure()` last ran.
+    /// Only read or written on `ioQueue`.
+    private var writeFailure: String?
 
     /// Location (app-group id + file name) is single-sourced in MeterBarShared
     /// so the widget and CLI readers can't drift from this writer.
@@ -53,11 +58,13 @@ nonisolated public final class SharedDataStore: @unchecked Sendable {
     func saveMetrics(_ metrics: [ServiceType: UsageMetrics]) {
         guard let fileURL = metricsFileURL else {
             AppLog.storage.error("App Group container unavailable; enable App Groups for the app and widget targets.")
+            recordWriteFailure("App Group container unavailable")
             return
         }
 
         guard let data = MetricsCodec.encode(metrics) else {
             AppLog.storage.error("Failed to encode shared metrics")
+            recordWriteFailure("metrics could not be encoded")
             return
         }
 
@@ -68,12 +75,9 @@ nonisolated public final class SharedDataStore: @unchecked Sendable {
                 try SecureFileWriter.write(data, to: fileURL)
                 self?.didWrite()
             } catch {
-                AppLog.storage.error(
-                    """
-                    Failed to save shared metrics: \
-                    \(SecureFileWriterError.logDescription(for: error), privacy: .public)
-                    """
-                )
+                let reason = SecureFileWriterError.logDescription(for: error)
+                self?.writeFailure = reason
+                AppLog.storage.error("Failed to save shared metrics: \(reason, privacy: .public)")
             }
         }
     }
@@ -82,6 +86,7 @@ nonisolated public final class SharedDataStore: @unchecked Sendable {
         guard let fileURL = accountMetricsFileURL,
               let data = MetricsCodec.encodeAccounts(snapshots) else {
             AppLog.storage.error("Failed to prepare shared account metrics")
+            recordWriteFailure("account metrics could not be prepared")
             return
         }
 
@@ -90,13 +95,20 @@ nonisolated public final class SharedDataStore: @unchecked Sendable {
                 try SecureFileWriter.write(data, to: fileURL)
                 self?.didWrite()
             } catch {
-                AppLog.storage.error(
-                    """
-                    Failed to save shared account metrics: \
-                    \(SecureFileWriterError.logDescription(for: error), privacy: .public)
-                    """
-                )
+                let reason = SecureFileWriterError.logDescription(for: error)
+                self?.writeFailure = reason
+                AppLog.storage.error("Failed to save shared account metrics: \(reason, privacy: .public)")
             }
+        }
+    }
+
+    /// Why a metrics save made since the previous call did not reach disk, or
+    /// nil when every one did. Waits for pending writes, and carries no
+    /// paths. The app only logs these failures; the one-shot CLI reports them.
+    func consumeWriteFailure() -> String? {
+        ioQueue.sync {
+            defer { writeFailure = nil }
+            return writeFailure
         }
     }
 
@@ -125,6 +137,10 @@ nonisolated public final class SharedDataStore: @unchecked Sendable {
     /// test observe the on-disk result of `saveMetrics` deterministically.
     func flushPendingWrites() {
         ioQueue.sync {}
+    }
+
+    private func recordWriteFailure(_ reason: String) {
+        ioQueue.async { [weak self] in self?.writeFailure = reason }
     }
 
     private static func reloadWidgetTimelines() {

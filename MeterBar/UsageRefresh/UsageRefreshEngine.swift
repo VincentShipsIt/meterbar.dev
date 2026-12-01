@@ -5,11 +5,14 @@ import MeterBarShared
 nonisolated struct UsageRefreshEngine {
     typealias RefreshOperation = @Sendable () async -> UsageRefreshReport
     typealias CacheSnapshot = @Sendable () -> [ServiceType: UsageMetrics]
+    /// Why the finished refresh could not be saved to the shared cache, or nil.
+    typealias CacheWriteFailure = @Sendable () -> String?
 
     private let lock: WakeLock
     private let timeout: TimeInterval
     private let refresh: RefreshOperation
     private let cacheSnapshot: CacheSnapshot
+    private let cacheWriteFailure: CacheWriteFailure
     private let shouldCancel: @Sendable () -> Bool
 
     init(
@@ -17,12 +20,14 @@ nonisolated struct UsageRefreshEngine {
         timeout: TimeInterval,
         refresh: @escaping RefreshOperation,
         cacheSnapshot: @escaping CacheSnapshot,
+        cacheWriteFailure: @escaping CacheWriteFailure = { nil },
         shouldCancel: @escaping @Sendable () -> Bool = { false }
     ) {
         self.lock = lock
         self.timeout = timeout
         self.refresh = refresh
         self.cacheSnapshot = cacheSnapshot
+        self.cacheWriteFailure = cacheWriteFailure
         self.shouldCancel = shouldCancel
     }
 
@@ -81,13 +86,10 @@ nonisolated struct UsageRefreshEngine {
         switch race {
         case let .completed(report):
             completionObserver.cancel()
+            // Read before the lock is released, so a failure is this run's own.
+            let writeFailure = cacheWriteFailure()
             lock.release()
-            return settled(
-                outcome: outcome(for: report),
-                duration: report.duration,
-                outcomes: report.outcomes,
-                message: message(for: report)
-            )
+            return completed(report, writeFailure: writeFailure)
         case .timedOut, .cancelled:
             completionObserver.cancel()
             refreshTask.cancel()
@@ -116,6 +118,23 @@ nonisolated struct UsageRefreshEngine {
                 pendingCleanup: cleanup
             )
         }
+    }
+
+    /// Providers answering is not success if nothing else can read the answer:
+    /// a failed cache write turns the run into `refreshFailed`.
+    private func completed(_ report: UsageRefreshReport, writeFailure: String?) -> RunOutcome {
+        var outcome = outcome(for: report)
+        var message = message(for: report)
+        if let writeFailure, outcome != .refreshFailed {
+            let refreshedAll = report.count(of: .refreshed) > 0 && report.count(of: .failed) == 0
+            let lead = refreshedAll ? "The providers answered, but the shared cache" : "The shared cache"
+            let cacheMessage = "\(lead) could not be written (\(writeFailure)); "
+                + "the app, widgets and `meterbar usage` still show older data."
+            let providerMessage = report.count(of: .failed) > 0 ? message : nil
+            message = [cacheMessage, providerMessage].compactMap { $0 }.joined(separator: " ")
+            outcome = .refreshFailed
+        }
+        return settled(outcome: outcome, duration: report.duration, outcomes: report.outcomes, message: message)
     }
 
     private func outcome(for report: UsageRefreshReport) -> RefreshCLIOutcome {

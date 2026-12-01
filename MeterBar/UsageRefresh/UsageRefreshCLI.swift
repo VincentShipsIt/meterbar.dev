@@ -125,18 +125,35 @@ public enum UsageRefreshCLI {
             ))
         }
         let manager = makeManager(sharedStore: sharedStore, configuration: configuration)
-        let engine = UsageRefreshEngine(
+        let engine = makeEngine(
+            manager: manager,
+            sharedStore: sharedStore,
             lock: makeLock(),
+            timeout: timeout,
+            shouldCancel: request.shouldCancel
+        )
+        let outcome = await engine.run()
+        return result(from: outcome.response, pendingCleanup: outcome.pendingCleanup)
+    }
+
+    static func makeEngine(
+        manager: UsageDataManager,
+        sharedStore: SharedDataStore,
+        lock: WakeLock,
+        timeout: TimeInterval,
+        shouldCancel: @escaping @Sendable () -> Bool = { false }
+    ) -> UsageRefreshEngine {
+        UsageRefreshEngine(
+            lock: lock,
             timeout: timeout,
             refresh: { await manager.refreshAll(trigger: .userInitiated) },
             cacheSnapshot: {
                 sharedStore.flushPendingWrites()
                 return sharedStore.loadMetrics()
             },
-            shouldCancel: request.shouldCancel
+            cacheWriteFailure: { sharedStore.consumeWriteFailure() },
+            shouldCancel: shouldCancel
         )
-        let outcome = await engine.run()
-        return result(from: outcome.response, pendingCleanup: outcome.pendingCleanup)
     }
 
     static func makeLock() -> WakeLock {
