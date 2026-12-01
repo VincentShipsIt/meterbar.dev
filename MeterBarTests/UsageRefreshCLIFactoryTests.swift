@@ -117,6 +117,40 @@ final class UsageRefreshCLIFactoryTests: XCTestCase {
         XCTAssertNotNil(fixture.store.loadMetrics()[.claudePlatform])
     }
 
+    /// The CLI refreshes as soon as it has built the manager, before Cursor's
+    /// construction-time access check has landed.
+    func testImmediateRefreshWaitsForTheInitialCursorAccessCheck() async throws {
+        let usageRequests = LockedCounter()
+        let fixture = try makeFixture(
+            accounts: [],
+            enabledSimpleProvider: .xai,
+            cursor: makeSlowStartingCursor(usageRequests: usageRequests)
+        )
+
+        await fixture.manager.refreshAll()
+        fixture.store.flushPendingWrites()
+
+        XCTAssertEqual(usageRequests.value, 1, "The Cursor leg must be fetched, not skipped as signed out")
+        XCTAssertNotNil(fixture.manager.metrics[.xai])
+        XCTAssertNotNil(fixture.store.loadMetrics()[.xai])
+    }
+
+    func testImmediateSingleProviderRefreshWaitsForTheInitialCursorAccessCheck() async throws {
+        let usageRequests = LockedCounter()
+        let fixture = try makeFixture(
+            accounts: [],
+            enabledSimpleProvider: .xai,
+            cursor: makeSlowStartingCursor(usageRequests: usageRequests)
+        )
+
+        await fixture.manager.refresh(service: .xai)
+        fixture.store.flushPendingWrites()
+
+        XCTAssertEqual(usageRequests.value, 1, "The Cursor leg must be fetched, not skipped as signed out")
+        XCTAssertNotNil(fixture.manager.metrics[.xai])
+        XCTAssertNotNil(fixture.store.loadMetrics()[.xai])
+    }
+
     func testFactoryRefreshesOnlyConfiguredEnabledKeysInProjectedOrder() async throws {
         let first = OpenRouterAccount(id: UUID(), name: "First key")
         let second = OpenRouterAccount(id: UUID(), name: "Second key")
@@ -350,7 +384,8 @@ final class UsageRefreshCLIFactoryTests: XCTestCase {
     private func makeFixture(
         accounts: [OpenRouterAccount],
         additionalSimpleProviders: [ServiceType: SimpleUsageProviding]? = nil,
-        enabledSimpleProvider: ServiceType? = nil
+        enabledSimpleProvider: ServiceType? = nil,
+        cursor: SimpleUsageProviding? = nil
     ) throws -> Fixture {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("UsageRefreshCLIFactoryTests-\(UUID().uuidString)", isDirectory: true)
@@ -369,7 +404,7 @@ final class UsageRefreshCLIFactoryTests: XCTestCase {
         )
         let dependencies = UsageRefreshCLI.ManagerDependencies(
             codex: unused,
-            cursor: unused,
+            cursor: cursor ?? unused,
             additionalSimpleProviders: additionalSimpleProviders ?? [
                 .kimiCode: unused,
                 .zaiCodingPlan: unused,
@@ -399,6 +434,25 @@ final class UsageRefreshCLIFactoryTests: XCTestCase {
             dependencies: dependencies
         )
         return Fixture(manager: manager, store: store, provider: provider)
+    }
+
+    /// A real Cursor service whose credential read resolves later than the
+    /// refresh path reaches its access gates. Both percentage fields are set so
+    /// the payload yields no counter observation, which would write the
+    /// production usage ledger.
+    private func makeSlowStartingCursor(usageRequests: LockedCounter) -> CursorLocalService {
+        CursorLocalService(
+            fetchData: { request in
+                if request.url?.path == "/api/usage-summary" { usageRequests.increment() }
+                return Data(
+                    #"{"individualUsage":{"plan":{"used":60,"limit":750,"autoPercentUsed":8,"apiPercentUsed":4}}}"#.utf8
+                )
+            },
+            credentialReader: { _, _ in
+                Thread.sleep(forTimeInterval: 0.3)
+                return .credentials(userID: "fixture-user", token: "fixture-token")
+            }
+        )
     }
 
     private func makeDefaults() throws -> UserDefaults {

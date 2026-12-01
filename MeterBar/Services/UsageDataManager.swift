@@ -11,6 +11,12 @@ import os
 /// of this seam.
 protocol SimpleUsageProviding: AnyObject {
     var hasAccess: Bool { get }
+
+    /// Returns once `hasAccess` is meaningful. A provider that checks access
+    /// asynchronously at construction waits for that first check here, so the
+    /// refresh gates do not read its initial `false` as "signed out".
+    func prepareAccess() async
+
     func fetchUsageMetrics() async throws -> UsageMetrics
 
     /// The running counter this provider reported on its last successful poll,
@@ -26,8 +32,11 @@ protocol SimpleUsageProviding: AnyObject {
 }
 
 /// Defaulted so stub providers in tests, which have no counter to publish,
-/// keep conforming without restating this.
+/// keep conforming without restating this. Providers whose `hasAccess` is
+/// computed on demand have nothing to prepare.
 extension SimpleUsageProviding {
+    func prepareAccess() async {}
+
     var latestUsageObservation: ProviderUsageObservation? { nil }
 }
 
@@ -734,14 +743,16 @@ class UsageDataManager: ObservableObject {
         var states: [ServiceType: (state: ProviderRefreshState, reason: String?)] = [:]
         var pending: [ServiceType] = []
 
-        // Visibility and access are synchronous, so resolve them up front and
-        // fan out only the legs that will actually reach a provider.
+        // Resolve visibility and access up front and fan out only the legs
+        // that will actually reach a provider. Access is read synchronously
+        // once the provider has finished any first check of its own.
         // OpenRouter left this path for the account-aware fetcher.
         for service in simpleServices {
             guard providerVisibilityStore.isEnabled(service) else {
                 states[service] = (.skipped, Self.disabledReason)
                 continue
             }
+            await simpleProviders[service]?.prepareAccess()
             guard hasProviderAccess(service) else {
                 states[service] = (.skipped, Self.notSignedInReason)
                 continue
@@ -882,6 +893,8 @@ class UsageDataManager: ObservableObject {
             publishMetrics()
             return
         }
+
+        await simpleProviders[service]?.prepareAccess()
 
         // Every account-aware provider with zero enabled accounts has nothing
         // to fetch; xAI counts its Cursor source and the single-account providers never take this early-out.
