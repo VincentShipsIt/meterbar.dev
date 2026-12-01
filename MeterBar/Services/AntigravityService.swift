@@ -4,7 +4,7 @@ import MeterBarShared
 
 /// What one `agy` run produced. The captured text is classified immediately
 /// and never stored, logged or copied into an error.
-struct AntigravityProcessOutput: Sendable, Equatable {
+nonisolated struct AntigravityProcessOutput: Sendable, Equatable {
     enum Termination: Sendable, Equatable {
         case exited(Int32)
         case timedOut
@@ -21,15 +21,17 @@ struct AntigravityProcessOutput: Sendable, Equatable {
 struct AntigravityServiceDependencies: Sendable {
     var isEnabled: @Sendable () -> Bool
     var resolveBinary: @Sendable () -> String?
+    /// When the resolved binary last changed, so a version answer is reused
+    /// only for the same file. Nil means "unknown, ask again".
+    var binaryModificationDate: @Sendable (_ binaryPath: String) -> Date?
     var now: @Sendable () -> Date
     var minimumInterval: TimeInterval
     var run: @Sendable (_ binaryPath: String, _ arguments: [String]) async -> AntigravityProcessOutput
 
     static let live = AntigravityServiceDependencies(
-        isEnabled: {
-            UserDefaults.standard.bool(forKey: StorageKeys.antigravityProviderEnabled)
-        },
+        isEnabled: { AntigravityService.isEnabled() },
         resolveBinary: { AntigravityService.resolveBinary() },
+        binaryModificationDate: { AntigravityService.modificationDate(ofBinaryAt: $0) },
         now: { Date() },
         minimumInterval: AntigravityService.minimumRequestInterval,
         run: AntigravityLiveProcess.run
@@ -100,6 +102,9 @@ nonisolated enum AntigravityLiveProcess {
 /// Reads Antigravity quota from the CLI's own print mode:
 /// `agy -p /usage --output-format json` (agy 1.1.11 or later).
 ///
+/// `agy --version` is asked first, once per binary file, and an older or
+/// unreadable answer stops the refresh before `/usage` is sent.
+///
 /// MeterBar never reads an Antigravity credential, never signs in, and never
 /// calls a Google endpoint. `agy` owns its sign-in; the poll only runs the
 /// installed CLI the way a user would. The output is not a published schema,
@@ -110,6 +115,7 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
     nonisolated static let shared = AntigravityService()
     static let minimumRequestInterval: TimeInterval = 120
     nonisolated static let usageArguments = ["-p", "/usage", "--output-format", "json"]
+    nonisolated static let versionArguments = ["--version"]
 
     @Published private(set) var lastError: ServiceError?
     /// Authored state copy for an empty card and the Settings row.
@@ -118,6 +124,7 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
     private let dependencies: AntigravityServiceDependencies
     private var replay: Replay?
     private var inFlight: Task<UsageMetrics, Error>?
+    private var versionCheck: VersionCheck?
 
     init(dependencies: AntigravityServiceDependencies = .live) {
         self.dependencies = dependencies
@@ -127,9 +134,33 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
         CLIBinaryLocator.resolve(command: "agy", overrideEnvVar: "ANTIGRAVITY_CLI_PATH")
     }
 
+    /// Of the file behind any symlink, so an upgrade that repoints a link or
+    /// rewrites its target is seen.
+    nonisolated static func modificationDate(ofBinaryAt path: String) -> Date? {
+        let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        let attributes = try? FileManager.default.attributesOfItem(atPath: resolved)
+        return attributes?[.modificationDate] as? Date
+    }
+
+    /// The opt-in, read from the shared projection outside the app process:
+    /// the CLI has no access to the app's preferences.
+    nonisolated static func isEnabled(
+        userDefaults: UserDefaults = .standard,
+        sharedDirectory: @autoclosure () -> URL? = SharedMetricsStore.containerURL,
+        isAppProcess: Bool = ProviderEnablement.isAppProcess
+    ) -> Bool {
+        ProviderEnablement.isEnabled(
+            .antigravity,
+            preferenceKey: StorageKeys.antigravityProviderEnabled,
+            userDefaults: userDefaults,
+            sharedDirectory: sharedDirectory(),
+            isAppProcess: isAppProcess
+        )
+    }
+
     /// Whether the CLI exists. Never launches it.
     nonisolated static func currentProbe() -> AntigravityCLIProbe {
-        guard UserDefaults.standard.bool(forKey: StorageKeys.antigravityProviderEnabled) else {
+        guard isEnabled() else {
             return .disabled
         }
         return resolveBinary() == nil ? .notInstalled : .installed
@@ -167,9 +198,40 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
             throw ServiceError.notAuthenticated
         }
         let sentAt = dependencies.now()
+        try await requireSupportedVersion(of: binaryPath, at: sentAt)
         let run = dependencies.run
         let output = await run(binaryPath, Self.usageArguments)
         return try interpret(output, sentAt: sentAt)
+    }
+
+    /// Throws unless this binary is new enough to be asked for usage. Only a
+    /// clean answer about a file with a known date is remembered.
+    private func requireSupportedVersion(of binaryPath: String, at sentAt: Date) async throws {
+        let modifiedAt = dependencies.binaryModificationDate(binaryPath)
+        let isSupported: Bool
+        if let versionCheck, versionCheck.binaryPath == binaryPath, versionCheck.modifiedAt == modifiedAt {
+            isSupported = versionCheck.isSupported
+        } else {
+            let run = dependencies.run
+            let output = await run(binaryPath, Self.versionArguments)
+            switch output.termination {
+            case .launchFailed:
+                try fail(.apiError("Request failed"), note: AntigravityCopy.notInstalled, at: sentAt)
+            case .timedOut:
+                try fail(.apiError("Request timed out"), note: nil, at: sentAt)
+            case .exited:
+                break
+            }
+            isSupported = AntigravityCLIVersion.isSupported(output)
+            if output.termination == .exited(0), let modifiedAt {
+                versionCheck = VersionCheck(binaryPath: binaryPath, modifiedAt: modifiedAt, isSupported: isSupported)
+            } else {
+                versionCheck = nil
+            }
+        }
+        guard isSupported else {
+            try fail(.apiError("Request failed"), note: AntigravityCopy.outdated, at: sentAt)
+        }
     }
 
     private func interpret(_ output: AntigravityProcessOutput, sentAt: Date) throws -> UsageMetrics {
@@ -194,7 +256,7 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
             // A zero exit with plain text (not JSON) can still be a sign-in or
             // version complaint printed to stdout. Readable JSON that is not
             // the quota shape is drift, whatever words it happens to contain.
-            if (try? JSONSerialization.jsonObject(with: output.stdout)) == nil,
+            if AntigravityUsageParser.jsonDocuments(in: output.stdout).isEmpty,
                let classified = classify(output) {
                 try fail(classified.error, note: classified.note, at: sentAt)
             }
@@ -215,11 +277,7 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
         let stderr = String(bytes: output.stderr, encoding: .utf8) ?? ""
         let stdout = String(bytes: output.stdout.prefix(4_096), encoding: .utf8) ?? ""
         let words = Self.words(in: stderr + " " + stdout)
-        let signInPhrases = [
-            "not signed in", "sign in", "signed in", "log in", "login", "unauthenticated", "unauthorized",
-            "authenticate", "authenticated", "authentication", "401"
-        ]
-        if signInPhrases.contains(where: { Self.contains(phrase: $0, in: words) }) {
+        if Self.signInPhrases.contains(where: { Self.contains(phrase: $0, in: words) }) {
             return (.notAuthenticated, AntigravityCopy.notSignedIn)
         }
         let versionPhrases = [
@@ -230,6 +288,17 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
         }
         return nil
     }
+
+    /// Complaints only. "Signed in" or "authentication service" on its own also
+    /// appears in output that failed for some other reason.
+    private static let signInPhrases = [
+        "not signed in", "not logged in", "not authenticated", "unauthenticated", "unauthorized", "401",
+        "please sign in", "please log in", "please login", "please authenticate",
+        "to sign in", "to log in", "sign in to continue", "log in to continue",
+        "sign in again", "log in again", "sign in required", "log in required", "login required",
+        "must sign in", "must log in", "need to sign in", "need to log in",
+        "authentication required", "authentication failed", "failed to authenticate"
+    ]
 
     /// Lowercased alphanumeric words, so a phrase only matches whole words:
     /// "design input" is not "sign in" and port 4010 is not "401".
@@ -274,6 +343,13 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
             throw error
         }
         return replay.metrics ?? UsageMetrics(service: .antigravity)
+    }
+
+    /// One `--version` answer, valid while the same file stays in place.
+    private struct VersionCheck {
+        let binaryPath: String
+        let modifiedAt: Date
+        let isSupported: Bool
     }
 
     /// Interval replay. One CLI, one account, one clock.

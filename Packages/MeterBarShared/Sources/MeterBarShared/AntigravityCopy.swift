@@ -13,7 +13,7 @@ public enum AntigravityCopy {
         "Antigravity CLI (`agy`) was not found. Install it, then sign in."
     public static let notSignedIn = "Not signed in. Run `agy` and sign in."
     public static let outdated =
-        "This `agy` version cannot print usage. Update it to \(minimumVersion) or later."
+        "Needs `agy` \(minimumVersion) or newer. Update `agy`, then refresh."
     public static let unreadable =
         "`agy` answered in a shape MeterBar could not read. Update MeterBar or `agy`."
     public static let noQuota = "Antigravity reported no quota windows for this account."

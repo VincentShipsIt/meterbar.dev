@@ -246,7 +246,323 @@ final class AntigravityServiceTests: XCTestCase {
         XCTAssertEqual(environment["HOME"], "/Users/x")
     }
 
+    // MARK: Version gate
+
+    func testAsksForTheVersionBeforeTheFirstUsagePrompt() async throws {
+        let harness = Harness(now: origin)
+        harness.enqueue(harness.quota())
+
+        _ = try await harness.service.fetchUsageMetrics()
+
+        XCTAssertEqual(harness.allArguments, [["--version"], AntigravityService.usageArguments])
+        XCTAssertEqual(harness.versionCalls.first?.binary, Harness.binary)
+    }
+
+    func testAnOldCLINeverReceivesTheUsagePrompt() async {
+        for version in ["1.1.10", "1.1.9", "1.0.99", "0.9.0", "agy 1.1.2 (go1.22.1, darwin/arm64)"] {
+            let harness = Harness(now: origin)
+            harness.versionAnswer = Harness.version(version + "\n")
+            harness.enqueue(harness.quota())
+
+            await assertRefusedAsOutdated(harness, version)
+        }
+    }
+
+    func testAnUnreadableVersionAnswerRefusesTheUsagePrompt() async {
+        let answers = [
+            Harness.version(""),
+            Harness.version("agy: unknown flag --version\n"),
+            Harness.version("1.1\n"),
+            Harness.version("1.1.11\n", termination: .exited(1)),
+            Harness.version("", stderr: "error: unrecognized argument\n", termination: .exited(2)),
+            Harness.version("Update available: 1.2.0\n")
+        ]
+        for answer in answers {
+            let harness = Harness(now: origin)
+            harness.versionAnswer = answer
+            harness.enqueue(harness.quota())
+
+            await assertRefusedAsOutdated(harness, String(bytes: answer.stdout, encoding: .utf8) ?? "")
+        }
+    }
+
+    func testSupportedVersionSpellingsAreAccepted() async throws {
+        let answers = [
+            Harness.version("1.1.11"),
+            Harness.version("1.1.12\n"),
+            Harness.version("1.2.0\n"),
+            Harness.version("10.0.0\n"),
+            Harness.version("agy 2.0.0\n"),
+            Harness.version("agy version 1.1.11\n"),
+            Harness.version("Antigravity CLI v1.1.11\n"),
+            Harness.version("v1.1.11\n"),
+            Harness.version("agy 1.1.11 (go1.22.1, darwin/arm64)\n"),
+            Harness.version("1.1.11+build.4\r\n"),
+            Harness.version("", stderr: "agy 1.1.11\n")
+        ]
+        for answer in answers {
+            let harness = Harness(now: origin)
+            harness.versionAnswer = answer
+            harness.enqueue(harness.quota())
+
+            let metrics = try await harness.service.fetchUsageMetrics()
+
+            XCTAssertNotNil(metrics.sessionLimit)
+            XCTAssertEqual(harness.calls.count, 1)
+        }
+    }
+
+    func testAnUpdateNoticeDoesNotMakeAnOldCLILookNew() async {
+        for version in ["agy 1.1.2\nUpdate available: 1.2.0\n", "agy 1.2.0\nagy 1.1.2\n"] {
+            let harness = Harness(now: origin)
+            harness.versionAnswer = Harness.version(version)
+            harness.enqueue(harness.quota())
+
+            await assertRefusedAsOutdated(harness, version)
+        }
+    }
+
+    func testTheVersionAnswerIsReusedUntilTheBinaryChanges() async throws {
+        let harness = Harness(now: origin)
+        for _ in 0..<4 { harness.enqueue(harness.quota()) }
+        func refresh() async throws {
+            harness.now = harness.now.addingTimeInterval(121)
+            _ = try await harness.service.fetchUsageMetrics()
+        }
+
+        try await refresh()
+        try await refresh()
+        XCTAssertEqual(harness.versionCalls.count, 1)
+
+        harness.modificationDate = Date(timeIntervalSince1970: 1_700_000_001)
+        try await refresh()
+        XCTAssertEqual(harness.versionCalls.count, 2)
+
+        harness.binary = "/opt/other/bin/agy"
+        try await refresh()
+        XCTAssertEqual(harness.versionCalls.count, 3)
+        XCTAssertEqual(harness.versionCalls.last?.binary, "/opt/other/bin/agy")
+    }
+
+    func testAnUpgradeIsNoticedAfterARefusal() async throws {
+        let harness = Harness(now: origin)
+        harness.versionAnswer = Harness.version("1.1.2\n")
+        harness.enqueue(harness.quota())
+        await assertRefusedAsOutdated(harness, "1.1.2")
+
+        harness.versionAnswer = Harness.version("1.1.11\n")
+        harness.modificationDate = Date(timeIntervalSince1970: 1_700_000_001)
+        harness.now = origin.addingTimeInterval(121)
+        _ = try await harness.service.fetchUsageMetrics()
+
+        XCTAssertEqual(harness.calls.count, 1)
+        XCTAssertNil(harness.service.statusNote)
+    }
+
+    func testAnUnknownModificationDateIsNeverCached() async throws {
+        let harness = Harness(now: origin)
+        harness.modificationDate = nil
+        harness.enqueue(harness.quota())
+        harness.enqueue(harness.quota())
+
+        _ = try await harness.service.fetchUsageMetrics()
+        harness.now = origin.addingTimeInterval(121)
+        _ = try await harness.service.fetchUsageMetrics()
+
+        XCTAssertEqual(harness.versionCalls.count, 2)
+    }
+
+    func testAVersionTimeoutOrLaunchFailureIsReportedAndNotCached() async throws {
+        let cases: [(AntigravityProcessOutput.Termination, String, String?)] = [
+            (.timedOut, "Request timed out", nil),
+            (.launchFailed, "Request failed", AntigravityCopy.notInstalled)
+        ]
+        for (termination, message, note) in cases {
+            let harness = Harness(now: origin)
+            harness.versionAnswer = Harness.version("", termination: termination)
+            harness.enqueue(harness.quota())
+
+            do {
+                _ = try await harness.service.fetchUsageMetrics()
+                XCTFail("expected a failure")
+            } catch {
+                assertAPIError(error, message)
+            }
+            XCTAssertEqual(harness.service.statusNote, note)
+            XCTAssertEqual(harness.calls.count, 0)
+
+            harness.versionAnswer = Harness.version("1.1.11\n")
+            harness.now = origin.addingTimeInterval(121)
+            _ = try await harness.service.fetchUsageMetrics()
+            XCTAssertEqual(harness.versionCalls.count, 2)
+            XCTAssertEqual(harness.calls.count, 1)
+        }
+    }
+
+    func testTheModificationDateFollowsASymlinkToTheBinary() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AntigravityBinary-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let target = directory.appendingPathComponent("agy-real")
+        let link = directory.appendingPathComponent("agy")
+        try Data("x".utf8).write(to: target)
+        let stamp = Date(timeIntervalSince1970: 1_600_000_000)
+        try FileManager.default.setAttributes([.modificationDate: stamp], ofItemAtPath: target.path)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+
+        let date = try XCTUnwrap(AntigravityService.modificationDate(ofBinaryAt: link.path))
+
+        XCTAssertEqual(date.timeIntervalSince1970, stamp.timeIntervalSince1970, accuracy: 1)
+        XCTAssertNil(AntigravityService.modificationDate(ofBinaryAt: directory.path + "/missing"))
+    }
+
+    // MARK: Opt-in outside the app process
+
+    func testTheCLIReadsTheOptInFromTheSharedProjection() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AntigravityEnablement-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let suite = "AntigravityEnablement-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        func enabled(isAppProcess: Bool) -> Bool {
+            AntigravityService.isEnabled(
+                userDefaults: defaults,
+                sharedDirectory: directory,
+                isAppProcess: isAppProcess
+            )
+        }
+
+        XCTAssertFalse(enabled(isAppProcess: false), "no projection yet")
+
+        UsageRefreshConfigurationStore.saveVisibility([], directory: directory)
+        XCTAssertTrue(enabled(isAppProcess: false))
+        XCTAssertFalse(enabled(isAppProcess: true), "the app reads its own opt-in")
+
+        defaults.set(true, forKey: StorageKeys.antigravityProviderEnabled)
+        UsageRefreshConfigurationStore.saveVisibility([.antigravity], directory: directory)
+        XCTAssertFalse(enabled(isAppProcess: false))
+        XCTAssertTrue(enabled(isAppProcess: true))
+    }
+
+    // MARK: Output around the JSON and sign-in wording
+
+    func testBannerLinesBeforeTheJSONStillMapTheWindows() async throws {
+        let harness = Harness(now: origin)
+        let quota = harness.quota()
+        var stdout = Data("Update available: agy 1.2.0\n[info] loading {profile}\n".utf8)
+        stdout.append(quota.stdout)
+        harness.enqueue(AntigravityProcessOutput(termination: .exited(0), stdout: stdout, stderr: Data()))
+
+        let metrics = try await harness.service.fetchUsageMetrics()
+
+        XCTAssertEqual(metrics.sessionLimit?.used ?? -1, 25, accuracy: 0.001)
+        XCTAssertNil(harness.service.statusNote)
+    }
+
+    func testJSONAfterASignInBannerIsDriftNotASignInComplaint() async {
+        let harness = Harness(now: origin)
+        harness.enqueue(AntigravityProcessOutput(
+            termination: .exited(0),
+            stdout: Data("Please sign in for more quota.\n{\"hello\":1}\n".utf8),
+            stderr: Data()
+        ))
+
+        do {
+            _ = try await harness.service.fetchUsageMetrics()
+            XCTFail("expected a parsing error")
+        } catch {
+            guard case ServiceError.parsingError = error else { return XCTFail("\(error)") }
+        }
+        XCTAssertEqual(harness.service.statusNote, AntigravityCopy.unreadable)
+    }
+
+    func testMentioningASignedInSessionIsNotASignInComplaint() async {
+        let messages = [
+            "Signed in. error: quota backend unavailable",
+            "Authenticated session established; request failed",
+            "error: could not write the login keychain cache",
+            "authentication service latency is high"
+        ]
+        for message in messages {
+            let failed = Harness(now: origin)
+            failed.enqueue(AntigravityProcessOutput(
+                termination: .exited(1),
+                stdout: Data(),
+                stderr: Data(message.utf8)
+            ))
+            do {
+                _ = try await failed.service.fetchUsageMetrics()
+                XCTFail("expected a failure")
+            } catch {
+                assertAPIError(error, "Request failed")
+            }
+            XCTAssertNil(failed.service.statusNote, message)
+
+            let plain = Harness(now: origin)
+            plain.enqueue(AntigravityProcessOutput(
+                termination: .exited(0),
+                stdout: Data(message.utf8),
+                stderr: Data()
+            ))
+            do {
+                _ = try await plain.service.fetchUsageMetrics()
+                XCTFail("expected a parsing error")
+            } catch {
+                guard case ServiceError.parsingError = error else { return XCTFail("\(error)") }
+            }
+            XCTAssertEqual(plain.service.statusNote, AntigravityCopy.unreadable, message)
+        }
+    }
+
+    func testRealSignInComplaintsAreStillRecognized() async {
+        let messages = [
+            "Error: not signed in.",
+            "You are not logged in.",
+            "Please sign in to continue.",
+            "Run `agy` to log in.",
+            "Please login first",
+            "error: authentication required",
+            "Authentication failed",
+            "request failed: 401 Unauthorized",
+            "UNAUTHENTICATED"
+        ]
+        for message in messages {
+            let harness = Harness(now: origin)
+            harness.enqueue(AntigravityProcessOutput(
+                termination: .exited(1),
+                stdout: Data(),
+                stderr: Data(message.utf8)
+            ))
+            do {
+                _ = try await harness.service.fetchUsageMetrics()
+                XCTFail("expected notAuthenticated")
+            } catch {
+                guard case ServiceError.notAuthenticated = error else {
+                    XCTFail("\(message): \(error)")
+                    continue
+                }
+            }
+            XCTAssertEqual(harness.service.statusNote, AntigravityCopy.notSignedIn, message)
+        }
+    }
+
     // MARK: Helpers
+
+    private func assertRefusedAsOutdated(_ harness: Harness, _ context: String, line: UInt = #line) async {
+        do {
+            _ = try await harness.service.fetchUsageMetrics()
+            XCTFail("an old agy must not be asked for usage: \(context)", line: line)
+        } catch {
+            assertAPIError(error, "Request failed", line: line)
+        }
+        XCTAssertEqual(harness.calls.count, 0, context, line: line)
+        XCTAssertEqual(harness.service.statusNote, AntigravityCopy.outdated, context, line: line)
+    }
 
     private func assertAPIError(_ error: Error, _ expected: String, line: UInt = #line) {
         guard case let ServiceError.apiError(message) = error else {
@@ -283,6 +599,10 @@ private nonisolated final class Harness: @unchecked Sendable {
     private var binaryPath: String?
     private var lookups = 0
     private var storedCalls: [Call] = []
+    private var storedVersionCalls: [Call] = []
+    private var storedArguments: [[String]] = []
+    private var storedVersionAnswer = Harness.version("1.1.11")
+    private var modified: Date? = Date(timeIntervalSince1970: 1_700_000_000)
     private var queued: [AntigravityProcessOutput] = []
 
     init(now: Date, binary: String? = Harness.binary) {
@@ -303,11 +623,41 @@ private nonisolated final class Harness: @unchecked Sendable {
         set { locked { isEnabled = newValue } }
     }
 
+    var binary: String? {
+        get { locked { binaryPath } }
+        set { locked { binaryPath = newValue } }
+    }
+
+    var modificationDate: Date? {
+        get { locked { modified } }
+        set { locked { modified = newValue } }
+    }
+
+    var versionAnswer: AntigravityProcessOutput {
+        get { locked { storedVersionAnswer } }
+        set { locked { storedVersionAnswer = newValue } }
+    }
+
+    /// Usage runs only. `--version` runs are in `versionCalls`.
     var calls: [Call] { locked { storedCalls } }
+    var versionCalls: [Call] { locked { storedVersionCalls } }
+    var allArguments: [[String]] { locked { storedArguments } }
     var binaryLookups: Int { locked { lookups } }
 
     func enqueue(_ output: AntigravityProcessOutput) {
         locked { queued.append(output) }
+    }
+
+    static func version(
+        _ stdout: String,
+        stderr: String = "",
+        termination: AntigravityProcessOutput.Termination = .exited(0)
+    ) -> AntigravityProcessOutput {
+        AntigravityProcessOutput(
+            termination: termination,
+            stdout: Data(stdout.utf8),
+            stderr: Data(stderr.utf8)
+        )
     }
 
     func quota(sessionRemaining: Double = 0.75) -> AntigravityProcessOutput {
@@ -331,6 +681,11 @@ private nonisolated final class Harness: @unchecked Sendable {
 
     fileprivate func run(_ binary: String, _ arguments: [String]) -> AntigravityProcessOutput {
         locked {
+            storedArguments.append(arguments)
+            if arguments == AntigravityService.versionArguments {
+                storedVersionCalls.append(Call(binary: binary, arguments: arguments))
+                return storedVersionAnswer
+            }
             storedCalls.append(Call(binary: binary, arguments: arguments))
             return queued.isEmpty
                 ? AntigravityProcessOutput(termination: .launchFailed, stdout: Data(), stderr: Data())
@@ -354,6 +709,7 @@ private nonisolated final class Harness: @unchecked Sendable {
             AntigravityServiceDependencies(
                 isEnabled: { self.harness?.enabled ?? false },
                 resolveBinary: { self.harness?.resolve() },
+                binaryModificationDate: { _ in self.harness?.modificationDate },
                 now: { self.harness?.now ?? Date() },
                 minimumInterval: AntigravityService.minimumRequestInterval,
                 run: { binary, arguments in

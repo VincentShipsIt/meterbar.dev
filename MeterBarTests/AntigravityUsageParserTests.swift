@@ -237,6 +237,29 @@ final class AntigravityUsageParserTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(metrics.weeklyLimit).used, 10, accuracy: 0.001)
     }
 
+    func testSkipsBannerAndLogLinesAroundTheJSON() throws {
+        let json = #"{"groups":[{"displayName":"Gemini {beta} Models","buckets":["#
+            + #"{"bucketId":"gemini-5h","remaining":{"remainingFraction":0.5}}]}]}"#
+        let wrapped = [
+            "Update available: agy 1.2.0\n" + json,
+            "[info] loading {profile}\n" + json,
+            "warning: unmatched { in config\n" + json,
+            "a quote \" then {x\n" + json,
+            #"{"level":"info","msg":"starting"}"# + "\n" + json,
+            json + "\nDone in 1.2s {ok}\n"
+        ]
+        for output in wrapped {
+            let groups = try parse(output)
+            XCTAssertEqual(groups.map(\.name), ["Gemini {beta} Models"], output)
+            XCTAssertEqual(groups.first?.fiveHour?.usedPercent ?? -1, 50, accuracy: 0.001, output)
+        }
+    }
+
+    func testManyUnbalancedBracesStayBounded() {
+        let noise = String(repeating: "{ ", count: 20_000)
+        XCTAssertThrowsError(try parse(noise))
+    }
+
     func testDriftedShapesThrowAParsingError() {
         let drifted = [
             "",
@@ -245,6 +268,7 @@ final class AntigravityUsageParserTests: XCTestCase {
             "{}",
             #"{"groups":"unrecognized-shape"}"#,
             #"{"groups":[]}"#,
+            "banner\n{\"groups\":[]}",
             #"{"groups":[{"displayName":"Gemini Models"}]}"#,
             #"{"groups":[{"displayName":"Gemini Models","buckets":[]}]}"#,
             #"{"groups":[{"displayName":"Gemini Models","buckets":[{"bucketId":"opaque","remaining":{"remainingFraction":0.5}}]}]}"#,

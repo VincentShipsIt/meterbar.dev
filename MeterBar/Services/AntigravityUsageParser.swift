@@ -54,21 +54,72 @@ nonisolated enum AntigravityUsageParser {
     static let maximumEnvelopeDepth = 4
     /// Larger than any real reset and still an exact integer in a `Double`.
     static let maximumResetSeconds: Double = 64_092_211_200
+    /// Opening braces tried when the output is not one JSON document, so noise
+    /// cannot make the scan quadratic.
+    static let maximumScanCandidates = 64
 
     private static let envelopeKeys = ["response", "result", "data", "quota", "usage"]
 
     static func parse(_ data: Data) throws -> [AntigravityGroupReading] {
-        guard let root = try? JSONSerialization.jsonObject(with: data) else {
-            throw ServiceError.parsingError(nil)
+        for document in jsonDocuments(in: data) {
+            guard let rawGroups = findGroups(in: document, depth: 0) else { continue }
+            let groups = rawGroups.compactMap(group(from:))
+            if !groups.isEmpty { return groups }
         }
-        guard let rawGroups = findGroups(in: root, depth: 0) else {
-            throw ServiceError.parsingError(nil)
+        throw ServiceError.parsingError(nil)
+    }
+
+    // MARK: - Documents
+
+    /// The whole output when it is JSON, otherwise every top-level object found
+    /// between banner or log lines.
+    static func jsonDocuments(in data: Data) -> [Any] {
+        if let root = try? JSONSerialization.jsonObject(with: data) { return [root] }
+        let bytes = [UInt8](data)
+        var documents: [Any] = []
+        var candidates = 0
+        var index = 0
+        while index < bytes.count, candidates < maximumScanCandidates {
+            guard bytes[index] == UInt8(ascii: "{") else {
+                index += 1
+                continue
+            }
+            candidates += 1
+            if let end = closingBrace(from: index, in: bytes),
+               let object = try? JSONSerialization.jsonObject(with: Data(bytes[index...end])) {
+                documents.append(object)
+                index = end + 1
+            } else {
+                index += 1
+            }
         }
-        let groups = rawGroups.compactMap(group(from:))
-        guard !groups.isEmpty else {
-            throw ServiceError.parsingError(nil)
+        return documents
+    }
+
+    /// The brace closing the one at `start`, ignoring braces inside strings.
+    private static func closingBrace(from start: Int, in bytes: [UInt8]) -> Int? {
+        var depth = 0
+        var inString = false
+        var index = start
+        while index < bytes.count {
+            let byte = bytes[index]
+            if inString {
+                if byte == UInt8(ascii: "\\") {
+                    index += 1
+                } else if byte == UInt8(ascii: "\"") {
+                    inString = false
+                }
+            } else if byte == UInt8(ascii: "\"") {
+                inString = true
+            } else if byte == UInt8(ascii: "{") {
+                depth += 1
+            } else if byte == UInt8(ascii: "}") {
+                depth -= 1
+                if depth == 0 { return index }
+            }
+            index += 1
         }
-        return groups
+        return nil
     }
 
     /// Reads the groups into shared metrics. The Gemini group (or, failing
