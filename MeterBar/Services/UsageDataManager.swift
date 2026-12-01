@@ -255,6 +255,7 @@ class UsageDataManager: ObservableObject {
             .githubCopilot: GitHubCopilotService.shared,
             .museCode: MuseCodeService.shared,
             .claudePlatform: ClaudePlatformService.shared,
+            .antigravity: AntigravityService.shared,
         ]
         self.simpleProviders = additionalSimpleProviders.merging([.xai: cursorService]) { _, explicit in explicit }
         self.openRouterService = openRouterService
@@ -848,7 +849,8 @@ class UsageDataManager: ObservableObject {
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
-             .claudePlatform:
+             .claudePlatform,
+             .antigravity:
             break
         }
     }
@@ -872,7 +874,8 @@ class UsageDataManager: ObservableObject {
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
-             .claudePlatform:
+             .claudePlatform,
+             .antigravity:
             return nil
         }
     }
@@ -1028,7 +1031,8 @@ class UsageDataManager: ObservableObject {
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
-             .claudePlatform:
+             .claudePlatform,
+             .antigravity:
             return try await refreshedSimpleMetrics(for: service)
         case .xai:
             return try await refreshedXAIMetrics()
@@ -1127,7 +1131,8 @@ class UsageDataManager: ObservableObject {
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
-             .claudePlatform:
+             .claudePlatform,
+             .antigravity:
             preconditionFailure("Single-account providers use refreshedSimpleMetrics")
         }
 
@@ -1840,7 +1845,8 @@ class UsageDataManager: ObservableObject {
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
-             .claudePlatform:
+             .claudePlatform,
+             .antigravity:
             // xAI's simple leg is the Cursor dashboard; Grok accounts are
             // gated separately by their own store.
             return simpleProviders[service]?.hasAccess ?? false
@@ -1863,7 +1869,8 @@ class UsageDataManager: ObservableObject {
                  .zaiCodingPlan,
                  .githubCopilot,
                  .museCode,
-                 .claudePlatform:
+                 .claudePlatform,
+                 .antigravity:
                 guard let provider = simpleProviders[service] else { throw ServiceError.notAuthenticated }
                 result = try await provider.fetchUsageMetrics()
             case .claudeCode, .codexCli, .openRouter:

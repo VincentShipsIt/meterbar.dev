@@ -445,7 +445,7 @@ nonisolated extension ServiceType {
         case .openRouter,
              .githubCopilot: return .utc
         case .claudeCode, .codexCli, .xai, .kimiCode, .zaiCodingPlan, .museCode,
-             .claudePlatform: return .local
+             .claudePlatform, .antigravity: return .local
         }
     }
 }

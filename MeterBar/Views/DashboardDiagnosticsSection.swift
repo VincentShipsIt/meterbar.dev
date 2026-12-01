@@ -137,7 +137,8 @@ struct DashboardDiagnosticsSection: View {
             zaiCodingPlanError: ZaiCodingPlanService.shared.lastError,
             githubCopilotError: GitHubCopilotService.shared.lastError,
             museCodeError: MuseCodeService.shared.lastError,
-            claudePlatformError: ClaudePlatformService.shared.lastError
+            claudePlatformError: ClaudePlatformService.shared.lastError,
+            antigravityError: AntigravityService.shared.lastError
         )
         let accountErrors = DiagnosticsRunner.accountRefreshErrors(
             claudeAccountErrors: Dictionary(

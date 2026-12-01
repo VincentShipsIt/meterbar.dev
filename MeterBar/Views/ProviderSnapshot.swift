@@ -499,6 +499,7 @@ enum ProviderSnapshotBuilder {
             var githubCopilotService: GitHubCopilotService = .shared
             var museCodeService: MuseCodeService = .shared
             var claudePlatformService: ClaudePlatformService = .shared
+            var antigravityService: AntigravityService = .shared
         }
 
         /// Builds Input here so lastError / parse health / Grok access cannot
@@ -539,12 +540,14 @@ enum ProviderSnapshotBuilder {
                     .zaiCodingPlan: stores.zaiCodingPlanService.hasAccess,
                     .githubCopilot: stores.githubCopilotService.hasAccess,
                     .museCode: stores.museCodeService.hasAccess,
-                    .claudePlatform: stores.claudePlatformService.hasAccess
+                    .claudePlatform: stores.claudePlatformService.hasAccess,
+                    .antigravity: stores.antigravityService.hasAccess
                 ],
                 simpleProviderNotes: [
                     .githubCopilot: stores.githubCopilotService.supportNote,
                     .museCode: stores.museCodeService.statusNote,
-                    .claudePlatform: stores.claudePlatformService.statusNote
+                    .claudePlatform: stores.claudePlatformService.statusNote,
+                    .antigravity: stores.antigravityService.statusNote
                 ].compactMapValues { $0 },
                 simpleProviderFreshness: [
                     .museCode: stores.museCodeService.asOfNote,
@@ -560,7 +563,8 @@ enum ProviderSnapshotBuilder {
                         .zaiCodingPlan: stores.zaiCodingPlanService.lastError,
                         .githubCopilot: stores.githubCopilotService.lastError,
                         .museCode: stores.museCodeService.lastError,
-                        .claudePlatform: stores.claudePlatformService.lastError
+                        .claudePlatform: stores.claudePlatformService.lastError,
+                        .antigravity: stores.antigravityService.lastError
                     ].compactMapValues { $0 }
                 ),
                 planLabels: [
@@ -861,10 +865,11 @@ enum ProviderSnapshotBuilder {
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
-             .claudePlatform:
+             .claudePlatform,
+             .antigravity:
             lastError = input.lastErrors.simpleProviders[service]
             probed = input.simpleProviderAccess[service]
-            usesAPIKey = service != .kimiCode && service != .museCode
+            usesAPIKey = service != .kimiCode && service != .museCode && service != .antigravity
         }
 
         let parseHealth = input.parseHealth[service]

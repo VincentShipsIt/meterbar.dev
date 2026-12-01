@@ -194,13 +194,13 @@ final class ProviderSnapshotTests: XCTestCase {
         XCTAssertEqual(
             snapshots.map(\.service),
             [
-                .claudeCode, .codexCli, .claudePlatform, .githubCopilot, .kimiCode, .museCode,
-                .openRouter, .xai, .zaiCodingPlan
+                .antigravity, .claudeCode, .codexCli, .claudePlatform, .githubCopilot, .kimiCode,
+                .museCode, .openRouter, .xai, .zaiCodingPlan
             ]
         )
         XCTAssertEqual(
             snapshots.map(\.title),
-            ["Claude", "Codex", "Console", "Copilot", "Kimi", "Muse", "OpenRouter", "xAI", "Z.ai"]
+            ["Antigravity", "Claude", "Codex", "Console", "Copilot", "Kimi", "Muse", "OpenRouter", "xAI", "Z.ai"]
         )
     }
 
@@ -276,7 +276,7 @@ final class ProviderSnapshotTests: XCTestCase {
         ))
 
         // Popover shows every enabled provider, including empty-state cards.
-        XCTAssertEqual(snapshots.count, 9)
+        XCTAssertEqual(snapshots.count, 10)
         XCTAssertFalse(snapshots[0].hasMetrics)
         // …the dashboard filters to providers with data.
         XCTAssertEqual(snapshots.filter(\.hasMetrics).map(\.service), [.xai])
@@ -535,7 +535,8 @@ final class ProviderSnapshotTests: XCTestCase {
                  .zaiCodingPlan,
                  .githubCopilot,
                  .museCode,
-                 .claudePlatform: return .session
+                 .claudePlatform,
+                 .antigravity: return .session
             }
         case .weekly:
             switch service {
@@ -546,7 +547,8 @@ final class ProviderSnapshotTests: XCTestCase {
                  .kimiCode,
                  .zaiCodingPlan,
                  .githubCopilot,
-                 .museCode: return .weekly
+                 .museCode,
+                 .antigravity: return .weekly
             }
         case .codeReview:
             switch service {
@@ -558,7 +560,8 @@ final class ProviderSnapshotTests: XCTestCase {
                  .zaiCodingPlan,
                  .githubCopilot,
                  .museCode,
-                 .claudePlatform: return .codeReview
+                 .claudePlatform,
+                 .antigravity: return .codeReview
             }
         case .additional:
             return .quota

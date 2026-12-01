@@ -62,6 +62,7 @@ final class SocialCardBrandTests: XCTestCase {
             .githubCopilot: MeterBarTheme.BrandAccentDark.githubCopilot,
             .museCode: MeterBarTheme.BrandAccentDark.museCode,
             .claudePlatform: MeterBarTheme.BrandAccentDark.claudePlatform,
+            .antigravity: MeterBarTheme.BrandAccentDark.antigravity,
         ]
 
         for service in ServiceType.allCases {

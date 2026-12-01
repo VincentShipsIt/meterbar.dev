@@ -80,6 +80,21 @@ final class ProviderVisibilityStoreTests: XCTestCase {
         }
     }
 
+    func testAntigravityStaysOffWhenTheHiddenSetPredatesIt() {
+        withIsolatedDefaults { defaults in
+            defaults.set(["Claude Code", "Codex CLI"], forKey: StorageKeys.hiddenProviderServices)
+            let loaded = ProviderVisibilityStore(userDefaults: defaults)
+            XCTAssertFalse(loaded.isEnabled(.antigravity))
+            XCTAssertFalse(defaults.bool(forKey: StorageKeys.antigravityProviderEnabled))
+
+            loaded.set(.antigravity, isEnabled: true)
+            let reloaded = ProviderVisibilityStore(userDefaults: defaults)
+            XCTAssertTrue(reloaded.isEnabled(.antigravity))
+            XCTAssertTrue(defaults.bool(forKey: StorageKeys.antigravityProviderEnabled))
+            XCTAssertFalse(reloaded.isEnabled(.museCode), "another opt-in provider must stay off")
+        }
+    }
+
     func testGitHubCopilotIsOffByDefaultAndItsOptInPersistsIndependently() {
         withIsolatedDefaults { defaults in
             let initial = ProviderVisibilityStore(userDefaults: defaults)

@@ -130,6 +130,9 @@ nonisolated public enum ProviderReadinessInspector {
                     ),
                     authProbe: grokAuthProbe
                 )
+            },
+            antigravityReport: { error, _ in
+                [antigravityReport(refreshError: error, hasUsage: metrics[.antigravity] != nil)]
             }
         )
         return decorate(
@@ -171,6 +174,9 @@ nonisolated public enum ProviderReadinessInspector {
         },
         claudePlatformReport: (ServiceError?, Date) -> [ProviderReadiness] = { error, _ in
             [ProviderReadinessInspector.claudePlatformReport(refreshError: error)]
+        },
+        antigravityReport: (ServiceError?, Date) -> [ProviderReadiness] = { error, _ in
+            [ProviderReadinessInspector.antigravityReport(refreshError: error)]
         }
     ) -> [ProviderReadiness] {
         ServiceType.allCases.flatMap { provider -> [ProviderReadiness] in
@@ -196,6 +202,8 @@ nonisolated public enum ProviderReadinessInspector {
                 return museCodeReport(refreshErrors[provider], now)
             case .claudePlatform:
                 return claudePlatformReport(refreshErrors[provider], now)
+            case .antigravity:
+                return antigravityReport(refreshErrors[provider], now)
             }
         }
     }
@@ -431,6 +439,20 @@ nonisolated public enum ProviderReadinessInspector {
                 hasAPIKey: hasAPIKey(),
                 region: region(),
                 refreshError: sanitize(refreshError)
+            )
+        )
+    }
+
+    static func antigravityReport(
+        refreshError: ServiceError? = nil,
+        hasUsage: Bool = false,
+        probe: () -> AntigravityCLIProbe = { AntigravityService.currentProbe() }
+    ) -> ProviderReadiness {
+        ProviderReadinessEvaluator.antigravity(
+            AntigravityReadinessInput(
+                probe: probe(),
+                refreshError: sanitize(refreshError),
+                hasUsage: hasUsage
             )
         )
     }

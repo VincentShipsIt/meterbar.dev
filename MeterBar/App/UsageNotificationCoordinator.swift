@@ -219,7 +219,8 @@ final class UsageNotificationCoordinator {
                  .zaiCodingPlan,
                  .githubCopilot,
                  .museCode,
-                 .claudePlatform:
+                 .claudePlatform,
+                 .antigravity:
                 assertionFailure(
                     "account-scoped notifications for \(service.rawValue) have no routing"
                 )

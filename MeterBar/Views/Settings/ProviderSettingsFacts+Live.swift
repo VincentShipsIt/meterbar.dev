@@ -65,6 +65,13 @@ extension ProviderSettingsFacts {
                     nil,
                     ClaudePlatformService.shared.lastError?.localizedDescription
                 )
+            case .antigravity:
+                (
+                    AntigravityService.shared.hasAccess,
+                    nil,
+                    nil,
+                    AntigravityService.shared.lastError?.localizedDescription
+                )
             }
 
         return ProviderSettingsFacts(

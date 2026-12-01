@@ -24,6 +24,7 @@ enum MetricsFixtures {
         case .githubCopilot: return githubCopilot()
         case .museCode: return museCode()
         case .claudePlatform: return claudePlatform()
+        case .antigravity: return antigravity()
         }
     }
 
@@ -143,6 +144,38 @@ enum MetricsFixtures {
             weeklyLimit: UsageLimit(used: 75.25, total: 200, resetTime: nil),
             additionalLimits: [
                 UsageLimit(used: 37.5, total: 100, resetTime: nil, label: "Purchased credit")
+            ],
+            lastUpdated: referenceDate
+        )
+    }
+
+    /// Synthetic Antigravity windows. Percents are not a live capture.
+    static func antigravity() -> UsageMetrics {
+        UsageMetrics(
+            service: .antigravity,
+            sessionLimit: UsageLimit(
+                used: 18,
+                total: 100,
+                resetTime: referenceDate.addingTimeInterval(2 * 3_600),
+                windowSeconds: 5 * 3_600,
+                periodKind: .session
+            ),
+            weeklyLimit: UsageLimit(
+                used: 35,
+                total: 100,
+                resetTime: referenceDate.addingTimeInterval(4 * 24 * 3_600),
+                windowSeconds: 7 * 24 * 3_600,
+                periodKind: .weekly
+            ),
+            additionalLimits: [
+                UsageLimit(
+                    used: 12,
+                    total: 100,
+                    resetTime: referenceDate.addingTimeInterval(3 * 3_600),
+                    windowSeconds: 5 * 3_600,
+                    periodKind: .session,
+                    label: AntigravityCopy.claudeGPTSessionLabel
+                )
             ],
             lastUpdated: referenceDate
         )

@@ -218,6 +218,30 @@ final class ProviderPayloadDriftTests: XCTestCase {
                 return UsageMetrics(service: .museCode, sessionLimit: session, weeklyLimit: weekly,
                                     lastUpdated: now).hasData
             }]
+        case .antigravity:
+            return [Fixture(
+                name: "Antigravity",
+                json: #"""
+                {
+                  "groups": [
+                    {
+                      "displayName": "Gemini Models",
+                      "buckets": [
+                        {
+                          "bucketId": "gemini-5h",
+                          "remaining": { "remainingFraction": 0.75 },
+                          "resetTime": "2026-12-01T10:00:00Z"
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """#,
+                field: "groups"
+            ) { data in
+                let groups = try AntigravityUsageParser.parse(data)
+                return AntigravityUsageParser.metrics(from: groups, now: now).hasData
+            }]
         case .claudePlatform:
             return [Fixture(
                 name: "Claude Platform",

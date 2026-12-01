@@ -11,7 +11,7 @@ final class ProviderLogoCoverageTests: XCTestCase {
     private var brandedKinds: [ProviderLogoKind] {
         [
             .codex, .claude, .xai, .openai, .openRouter, .xai,
-            .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform,
+            .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform, .antigravity,
         ]
     }
 

@@ -26,7 +26,7 @@ enum PlanLabel {
         case .museCode:
             let name = words(token).replacingOccurrences(of: "Muse Code ", with: "", options: .anchored)
             return name.hasSuffix(" Usage") ? String(name.dropLast(" Usage".count)) : name
-        case .zaiCodingPlan, .openRouter, .kimiCode, .githubCopilot, .claudePlatform:
+        case .zaiCodingPlan, .openRouter, .kimiCode, .githubCopilot, .claudePlatform, .antigravity:
             return words(token)
         }
     }

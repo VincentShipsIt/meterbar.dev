@@ -12,10 +12,11 @@ final class RouteCLITests: XCTestCase {
     func testEveryProviderIdentifierUsesTheSharedCanonicalMapping() {
         let services: [ServiceType] = [
             .claudeCode, .codexCli, .xai, .openRouter, .kimiCode, .zaiCodingPlan, .githubCopilot,
-            .museCode, .claudePlatform,
+            .museCode, .claudePlatform, .antigravity,
         ]
         let tokens = [
             "claude", "codex", "xai", "openrouter", "kimi", "zai", "copilot", "muse-code", "claude-platform",
+            "antigravity",
         ]
         XCTAssertEqual(services.map(\.cliIdentifier), tokens)
         XCTAssertEqual(ServiceType.cliIdentifiers, tokens.joined(separator: ", "))
@@ -31,7 +32,7 @@ final class RouteCLITests: XCTestCase {
     }
 
     func testNewProviderCachesCannotOptInWithoutAuthoritativeVisibility() {
-        let services: [ServiceType] = [.kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform]
+        let services: [ServiceType] = [.kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform, .antigravity]
         let metrics = Dictionary(uniqueKeysWithValues: services.map {
             ($0, Fixtures.metrics($0, session: Fixtures.limit(used: 0)))
         })
@@ -45,9 +46,9 @@ final class RouteCLITests: XCTestCase {
         let candidates = RoutingCandidateAssembler.assemble(
             metrics: metrics, accounts: accounts, configuration: nil, health: [:]
         ).filter { services.contains($0.service) }
-        XCTAssertEqual(candidates.count, 5)
+        XCTAssertEqual(candidates.count, 6)
         XCTAssertTrue(candidates.allSatisfy { !$0.isEnabled && $0.accountID == nil && $0.accountName == nil })
-        XCTAssertEqual(Fixtures.route(candidates).rejectionCodes, Array(repeating: .providerDisabled, count: 5))
+        XCTAssertEqual(Fixtures.route(candidates).rejectionCodes, Array(repeating: .providerDisabled, count: 6))
     }
 
     func testMalformedVisibilityCannotEnableCachedNewProviders() throws {
@@ -71,7 +72,7 @@ final class RouteCLITests: XCTestCase {
     }
 
     func testEnabledNewProvidersStayAccountlessAndUnsupportedInCLIOutput() throws {
-        let services: [ServiceType] = [.kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform]
+        let services: [ServiceType] = [.kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform, .antigravity]
         let metrics = Dictionary(uniqueKeysWithValues: services.map {
             ($0, Fixtures.metrics($0, session: Fixtures.limit(used: 0)))
         })
@@ -90,7 +91,7 @@ final class RouteCLITests: XCTestCase {
             ),
             health: [:]
         )
-        XCTAssertEqual(candidates.count, 5)
+        XCTAssertEqual(candidates.count, 6)
         XCTAssertTrue(candidates.allSatisfy { $0.isEnabled && $0.accountID == nil && $0.accountName == nil })
         let result = evaluate(task: "implementation", candidates: candidates)
         let json = try decode(result)
@@ -100,7 +101,7 @@ final class RouteCLITests: XCTestCase {
         let rejected = try XCTUnwrap(json["rejected"] as? [[String: Any]])
         XCTAssertEqual(
             rejected.compactMap { $0["code"] as? String },
-            Array(repeating: "provider_unsupported", count: 5)
+            Array(repeating: "provider_unsupported", count: 6)
         )
         XCTAssertTrue(rejected.allSatisfy { $0["account"] == nil || $0["account"] is NSNull })
         XCTAssertFalse(result.jsonOutput.contains("PrivateBillingSubject"))

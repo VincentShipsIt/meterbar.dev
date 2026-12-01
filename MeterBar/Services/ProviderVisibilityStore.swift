@@ -61,6 +61,8 @@ final class ProviderVisibilityStore: ObservableObject {
             userDefaults.set(enabled, forKey: StorageKeys.museCodeProviderEnabled)
         case .claudePlatform:
             userDefaults.set(enabled, forKey: StorageKeys.claudePlatformProviderEnabled)
+        case .antigravity:
+            userDefaults.set(enabled, forKey: StorageKeys.antigravityProviderEnabled)
         case .xai:
             userDefaults.set(enabled, forKey: StorageKeys.xaiProviderEnabled)
         case .claudeCode, .codexCli:
@@ -91,6 +93,9 @@ final class ProviderVisibilityStore: ObservableObject {
         }
         if !userDefaults.bool(forKey: StorageKeys.claudePlatformProviderEnabled) {
             hiddenServices.insert(.claudePlatform)
+        }
+        if !userDefaults.bool(forKey: StorageKeys.antigravityProviderEnabled) {
+            hiddenServices.insert(.antigravity)
         }
         // xAI is a first-class provider, so only an explicit opt-out hides it.
         // The hidden list may carry the legacy "Grok" or "Cursor" entries,

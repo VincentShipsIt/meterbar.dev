@@ -33,6 +33,9 @@ final class CLIProviderFilterTests: XCTestCase {
         XCTAssertEqual(CLIProviderFilter.select("claude-platform"), [.claudePlatform])
         XCTAssertEqual(CLIProviderFilter.select("platform"), [.claudePlatform])
         XCTAssertEqual(ServiceType.claudePlatform.cliIdentifier, "claude-platform")
+        XCTAssertEqual(CLIProviderFilter.select("antigravity"), [.antigravity])
+        XCTAssertEqual(CLIProviderFilter.select("gravity"), [.antigravity])
+        XCTAssertEqual(ServiceType.antigravity.cliIdentifier, "antigravity")
     }
 
     func testXAIAnswersToItsTokenAndBothRetiredTokens() {

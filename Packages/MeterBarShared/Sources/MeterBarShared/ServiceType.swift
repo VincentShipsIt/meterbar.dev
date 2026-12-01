@@ -13,6 +13,7 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
     case githubCopilot = "GitHub Copilot"
     case museCode = "Muse Code"
     case claudePlatform = "Claude Platform"
+    case antigravity = "Antigravity"
 
     public var id: String { rawValue }
 
@@ -39,6 +40,7 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
         case "GitHub Copilot": self = .githubCopilot
         case "Muse Code": self = .museCode
         case "Claude Platform": self = .claudePlatform
+        case "Antigravity": self = .antigravity
         default: return nil
         }
     }
@@ -57,6 +59,7 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
         case .githubCopilot: return "GitHub Copilot"
         case .museCode: return "Muse Code"
         case .claudePlatform: return "Claude Platform"
+        case .antigravity: return "Google Antigravity"
         }
     }
 
@@ -81,6 +84,7 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
         case .githubCopilot: return "Copilot"
         case .museCode: return "Muse"
         case .claudePlatform: return "Console"
+        case .antigravity: return "Antigravity"
         }
     }
 
@@ -96,6 +100,7 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
         case .githubCopilot: return "sparkles"
         case .museCode: return "circle.grid.cross.fill"
         case .claudePlatform: return "creditcard.fill"
+        case .antigravity: return "arrow.up.circle.fill"
         }
     }
 
@@ -112,6 +117,7 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
         case .githubCopilot: return "GitHubCopilotIcon"
         case .museCode: return "MuseCodeIcon"
         case .claudePlatform: return "ClaudePlatformIcon"
+        case .antigravity: return "AntigravityIcon"
         }
     }
 
@@ -127,6 +133,7 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
         case .githubCopilot: return 7
         case .museCode: return 8
         case .claudePlatform: return 9
+        case .antigravity: return 10
         }
     }
 
@@ -140,14 +147,14 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
     public var usesCurrencyValueStyle: Bool {
         switch self {
         case .openRouter, .githubCopilot, .claudePlatform: return true
-        case .claudeCode, .codexCli, .xai, .kimiCode, .zaiCodingPlan, .museCode: return false
+        case .claudeCode, .codexCli, .xai, .kimiCode, .zaiCodingPlan, .museCode, .antigravity: return false
         }
     }
 
     public var hasStatusPage: Bool {
         switch self {
         case .claudeCode, .codexCli, .xai, .openRouter, .githubCopilot: return true
-        case .kimiCode, .zaiCodingPlan, .museCode, .claudePlatform: return false
+        case .kimiCode, .zaiCodingPlan, .museCode, .claudePlatform, .antigravity: return false
         }
     }
 
@@ -162,7 +169,8 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
-             .claudePlatform: false
+             .claudePlatform,
+             .antigravity: false
         }
     }
 
@@ -179,7 +187,8 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
     /// page is where they are switched on.
     public var isOptInByDefault: Bool {
         switch self {
-        case .openRouter, .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform: return true
+        case .openRouter, .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform,
+             .antigravity: return true
         case .claudeCode, .codexCli, .xai: return false
         }
     }
@@ -201,7 +210,8 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
     public var writesLocalTokenLogs: Bool {
         switch self {
         case .claudeCode, .codexCli, .xai: return true
-        case .openRouter, .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform:
+        case .openRouter, .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform,
+             .antigravity:
             return false
         }
     }
@@ -274,7 +284,8 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .claudeCode: return .model(label: modelLimitLabel)
         case .xai: return .onDemand
-        case .codexCli, .openRouter, .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform:
+        case .codexCli, .openRouter, .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform,
+             .antigravity:
             return .codeReview
         }
     }

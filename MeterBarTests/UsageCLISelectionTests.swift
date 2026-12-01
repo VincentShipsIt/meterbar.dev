@@ -24,6 +24,7 @@ final class UsageCLISelectionTests: XCTestCase {
         .githubCopilot: MetricsFixtures.githubCopilot(),
         .museCode: MetricsFixtures.museCode(),
         .claudePlatform: MetricsFixtures.claudePlatform(),
+        .antigravity: MetricsFixtures.antigravity(),
     ]
 
     private lazy var accounts: [AccountUsageSnapshot] = [

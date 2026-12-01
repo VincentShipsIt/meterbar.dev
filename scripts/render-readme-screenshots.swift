@@ -28,6 +28,7 @@ struct ScreenshotProviderMark: View {
         case .githubCopilot: return "ProviderIcon-copilot"
         case .museCode: return "ProviderIcon-muse"
         case .claudePlatform: return "ProviderIcon-claudeplatform"
+        case .antigravity: return "ProviderIcon-antigravity"
         }
     }
 
