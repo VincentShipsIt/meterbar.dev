@@ -202,6 +202,15 @@ final class AntigravityCLIInstallerTests: XCTestCase {
         XCTAssertGreaterThan(missing, renderedWidth(probe: nil))
     }
 
+    /// Hosts the whole section, so its connection row is really built. Rendering
+    /// only does the file lookup; nothing is launched or installed.
+    func testTheSettingsSectionLaysOutWithItsConnectionRow() {
+        let host = NSHostingView(rootView: AntigravitySettingsSection(onChange: {}).frame(width: 720))
+        host.layoutSubtreeIfNeeded()
+
+        XCTAssertGreaterThan(host.fittingSize.height, 0)
+    }
+
     // MARK: - Helpers
 
     private enum StubInstaller {

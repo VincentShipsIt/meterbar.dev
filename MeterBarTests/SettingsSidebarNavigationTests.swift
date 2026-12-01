@@ -102,6 +102,18 @@ final class SettingsSidebarNavigationTests: XCTestCase {
         }
     }
 
+    /// The popover's recovery actions go through the window controller.
+    func testWindowControllerRecoveryRoutesTheSharedNavigationStore() {
+        let navigation = DashboardNavigationStore.shared
+        defer { navigation.navigate(to: .overview) }
+        navigation.navigate(to: .overview)
+
+        UsageDashboardWindowController.shared.showRecoverySettings(for: .antigravity)
+
+        XCTAssertTrue(navigation.isShowingSettings)
+        XCTAssertEqual(navigation.settingsSidebarItem, .provider(.antigravity))
+    }
+
     // MARK: - Navigation store
 
     func testSelectingAProviderRoutesToThatProvidersPage() {
