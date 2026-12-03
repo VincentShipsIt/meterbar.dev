@@ -422,7 +422,7 @@ struct MenuBarProviderDetailContent: View {
           ReadinessCheckRow(
             check: check,
             compact: true,
-            recoveryAction: { UsageDashboardWindowController.shared.showSettings(.providers) }
+            recoveryAction: { UsageDashboardWindowController.shared.showRecoverySettings(for: snapshot.service) }
           )
         }
       }
@@ -661,12 +661,14 @@ struct MenuBarErrorDetailContent: View {
             }
             if snapshot.issues.isEmpty {
               Text(snapshot.emptyDetail).font(.caption).foregroundStyle(.secondary)
-              Button("Open provider settings") { UsageDashboardWindowController.shared.showSettings(.providers) }
+              Button("Open provider settings") {
+                UsageDashboardWindowController.shared.showRecoverySettings(for: snapshot.service)
+              }
                 .font(.caption)
             } else {
               ForEach(Array(snapshot.issues.enumerated()), id: \.offset) { _, check in
                 ReadinessCheckRow(check: check, compact: true) {
-                  UsageDashboardWindowController.shared.showSettings(.providers)
+                  UsageDashboardWindowController.shared.showRecoverySettings(for: snapshot.service)
                 }
               }
             }

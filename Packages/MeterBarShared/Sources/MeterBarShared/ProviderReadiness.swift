@@ -546,6 +546,32 @@ public struct MuseCodeReadinessInput: Sendable {
     }
 }
 
+/// What MeterBar found for the Antigravity CLI. The probe reports the outcome
+/// only — never a path, an account, or any `agy` output.
+public enum AntigravityCLIProbe: String, Codable, Sendable, Equatable {
+    case disabled
+    /// No `agy` executable on `PATH` or in a known install directory.
+    case notInstalled
+    /// `agy` is installed. Whether it is signed in is learned by running it.
+    case installed
+}
+
+/// Fixture-able facts for the Antigravity provider: whether `agy` exists, the
+/// last refresh error (which carries any sign-in or version failure), and
+/// whether a refresh has ever produced usage. Installation alone proves
+/// nothing about sign-in, so only a real reading turns the checks green.
+public struct AntigravityReadinessInput: Sendable {
+    public var probe: AntigravityCLIProbe
+    public var refreshError: String?
+    public var hasUsage: Bool
+
+    public init(probe: AntigravityCLIProbe, refreshError: String? = nil, hasUsage: Bool = false) {
+        self.probe = probe
+        self.refreshError = refreshError
+        self.hasUsage = hasUsage
+    }
+}
+
 /// Fixture-able facts for the Kimi Code provider, which reads either the
 /// official OAuth artifact or a user-supplied API key from the Keychain.
 public struct KimiCodeReadinessInput: Sendable {
@@ -1314,6 +1340,106 @@ public enum ProviderReadinessEvaluator {
             return "Quota is read from the Muse account endpoint when the window reports usage."
         case .notSignedIn, .rejectedToken, .unreadable, .disabled:
             return "Usage becomes readable once Muse Code is signed in and the token can be read."
+        }
+    }
+
+    // MARK: Antigravity
+
+    public static func antigravity(_ input: AntigravityReadinessInput) -> ProviderReadiness {
+        let installed = ReadinessCheck(
+            id: ReadinessCheckID.installed,
+            title: "Antigravity CLI",
+            level: input.probe == .installed ? .pass : .fail,
+            detail: antigravityInstalledDetail(input.probe),
+            recovery: input.probe == .notInstalled ? "Install the Antigravity CLI (`agy`)." : nil
+        )
+        let (auth, data) = antigravitySignInAndData(input)
+        return ProviderReadiness(
+            provider: .antigravity,
+            checks: [installed, auth, data, refreshCheck(input.refreshError)]
+        )
+    }
+
+    /// Sign-in and usage rows. A sign-in rejection fails the setup check so the
+    /// provider lands in the "Finish setup" list; any other refresh failure
+    /// fails the usage row; without a reading, neither row claims a pass.
+    private static func antigravitySignInAndData(
+        _ input: AntigravityReadinessInput
+    ) -> (auth: ReadinessCheck, data: ReadinessCheck) {
+        let waiting = "Usage becomes readable once the Antigravity CLI is installed and signed in."
+        let usageDetail = "Quota is read from `agy -p /usage --output-format json`, "
+            + "which needs agy \(AntigravityCopy.minimumVersion) or later."
+        func auth(_ level: ReadinessLevel, _ detail: String, _ recovery: String? = nil) -> ReadinessCheck {
+            ReadinessCheck(
+                id: ReadinessCheckID.auth,
+                title: "Sign-in",
+                level: level,
+                detail: detail,
+                recovery: recovery
+            )
+        }
+        func data(_ level: ReadinessLevel, _ detail: String, _ recovery: String? = nil) -> ReadinessCheck {
+            ReadinessCheck(
+                id: ReadinessCheckID.data,
+                title: "Usage readable",
+                level: level,
+                detail: detail,
+                recovery: recovery
+            )
+        }
+
+        guard input.probe == .installed else {
+            return (
+                auth(.warn, "Sign-in is checked once the Antigravity CLI is installed."),
+                data(.warn, waiting)
+            )
+        }
+        if let error = input.refreshError, !error.isEmpty {
+            if error.lowercased().contains("not authenticated") {
+                return (
+                    auth(.fail, AntigravityCopy.notSignedIn, "Run `agy` once to sign in, then refresh."),
+                    data(.warn, waiting)
+                )
+            }
+            let unconfirmed = auth(.warn, "Sign-in is not confirmed: the last `agy` run did not return usage.")
+            // A slow run is retried, not set up again.
+            if error.lowercased().contains("timed out") {
+                return (
+                    unconfirmed,
+                    data(.warn, "The last `agy` run timed out. MeterBar will retry on the next refresh.")
+                )
+            }
+            return (
+                unconfirmed,
+                data(
+                    .fail,
+                    "Usage could not be read. " + usageDetail,
+                    "Run `agy -p /usage --output-format json` in a terminal to see what it reports "
+                        + "(agy \(AntigravityCopy.minimumVersion) or later is required), then refresh."
+                )
+            )
+        }
+        guard input.hasUsage else {
+            return (
+                auth(
+                    .warn,
+                    "Sign-in is confirmed by the first successful refresh. "
+                        + "MeterBar never reads Antigravity credentials."
+                ),
+                data(.warn, usageDetail)
+            )
+        }
+        return (
+            auth(.pass, "MeterBar never reads Antigravity credentials. `agy` uses its own sign-in."),
+            data(.pass, usageDetail)
+        )
+    }
+
+    private static func antigravityInstalledDetail(_ probe: AntigravityCLIProbe) -> String {
+        switch probe {
+        case .disabled: return "Antigravity is off."
+        case .notInstalled: return AntigravityCopy.notInstalled
+        case .installed: return "The Antigravity CLI (`agy`) was found."
         }
     }
 

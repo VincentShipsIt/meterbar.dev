@@ -16,7 +16,7 @@ same versioned usage/cost documents over a local HTTP endpoint instead of standa
 - Optional values are omitted when the provider or cached source did not supply them.
 - JSON is the only content written to standard output for these commands.
 
-Provider identifiers are stable tokens: `claude`, `codex`, `xai`, `openrouter`, `kimi`, `zai`, `copilot`, `muse-code`, and `claude-platform`. A token selects exactly that provider (`claude` never also matches `claude-platform`); `grok` and `cursor` are retired tokens that still parse as aliases of `xai` (Grok and Cursor are one provider; output always says `xai`); any other `--provider` value is a case-insensitive substring of a provider name.
+Provider identifiers are stable tokens: `claude`, `codex`, `xai`, `openrouter`, `kimi`, `zai`, `copilot`, `muse-code`, `claude-platform`, and `antigravity`. A token selects exactly that provider (`claude` never also matches `claude-platform`); `grok` and `cursor` are retired tokens that still parse as aliases of `xai` (Grok and Cursor are one provider; output always says `xai`); any other `--provider` value is a case-insensitive substring of a provider name.
 
 ## Usage
 
@@ -93,7 +93,7 @@ working. When the app-group account cache (`loadAccountMetrics()`) has snapshots
 also includes an additive `accounts` array — one entry per cached profile, never a filesystem path,
 `GROK_HOME`, or token.
 
-`accounts` is omitted when that cache is empty (legacy provider-only files; the Cursor source folded into xAI has no accounts of its own and never gets fake ones, as do Kimi Code, Z.ai, GitHub Copilot, Muse Code, and Claude Platform). OpenRouter entries are one per managed API key.
+`accounts` is omitted when that cache is empty (legacy provider-only files; the Cursor source folded into xAI has no accounts of its own and never gets fake ones, as do Kimi Code, Z.ai, GitHub Copilot, Muse Code, Claude Platform, and Antigravity). OpenRouter entries are one per managed API key.
 
 ```json
 {
@@ -547,7 +547,7 @@ cadence selectors `daily`, `monthly`, `billing`, and `unknown` resolve a reporte
 period in `additionalLimits`. `--min-remaining` is a percentage of quota that must remain;
 without it, only exhaustion blocks. `--config-dir` narrows the check to one configured Claude
 Code, OpenAI Codex, or xAI (Grok) account by its configuration directory (Claude/Codex config dir, or
-Grok `GROK_HOME`). OpenRouter, Kimi Code, Z.ai, GitHub Copilot, Muse Code, and Claude Platform have no per-account directories and are rejected.
+Grok `GROK_HOME`). OpenRouter, Kimi Code, Z.ai, GitHub Copilot, Muse Code, Claude Platform, and Antigravity have no per-account directories and are rejected.
 The JSON `window` field stays `session`, `weekly`, or `codeReview`. Additive `periodKind` names
 the reported cadence. Human `message` text uses that cadence ("monthly", never "weekly" for a
 monthly xAI allowance).
@@ -694,7 +694,7 @@ malformed non-null value uses that task's default; valid integers retain the doc
 ### How a candidate is judged
 
 Routing currently supports Claude Code, Codex, xAI and OpenRouter. Kimi, Z.ai, Copilot,
-Muse Code and Claude Platform remain available for usage tracking but are not eligible for routing. Enabling them yields
+Muse Code, Claude Platform and Antigravity remain available for usage tracking but are not eligible for routing. Enabling them yields
 `provider_unsupported` before policy, quota or cost evaluation; they never enter recommendations
 or fallbacks, and Copilot budgets are not described as included subscription quota.
 
@@ -706,7 +706,7 @@ is retained as a disabled/rejected candidate, never a recommendation or fallback
 empty account list disables that provider's provider-wide fallback. With legacy caches and no
 configuration, cached accounts remain eligible; with no account snapshots, a configured provider
 with an enabled account may use its provider-wide cache.
-Kimi, Z.ai, Copilot, Muse Code and Claude Platform are always provider-wide with no account identity; stray account-cache
+Kimi, Z.ai, Copilot, Muse Code, Claude Platform and Antigravity are always provider-wide with no account identity; stray account-cache
 entries are ignored. They remain disabled when the authoritative visibility projection is missing
 or unreadable, even when a fresh provider-wide snapshot is cached. Hidden providers remain omitted.
 
@@ -889,7 +889,7 @@ documents, it is a diagnostic DTO rather than a versioned cache schema:
 `overall` is `pass`. Multi-account providers (Claude, Codex, xAI) emit one object per enabled
 profile, plus a provider-wide aggregate when more than one profile is enabled. `accountId` is
 MeterBar's local profile id and `accountName` is the user-facing display name; both are omitted
-for provider-wide reports (OpenRouter, Kimi Code, Z.ai, GitHub Copilot, Muse Code, Claude Platform, and the aggregate). Filesystem paths, credentials,
+for provider-wide reports (OpenRouter, Kimi Code, Z.ai, GitHub Copilot, Muse Code, Claude Platform, Antigravity, and the aggregate). Filesystem paths, credentials,
 tokens, passwords, authorization headers, and raw response bodies are never emitted. Diagnostic
 messages may use standard error, but standard output remains one JSON document.
 

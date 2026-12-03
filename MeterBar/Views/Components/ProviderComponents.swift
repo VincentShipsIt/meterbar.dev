@@ -18,6 +18,7 @@ enum ProviderLogoKind: Equatable {
     case githubCopilot
     case museCode
     case claudePlatform
+    case antigravity
 
     static func forService(_ service: ServiceType) -> ProviderLogoKind {
         switch service {
@@ -39,6 +40,8 @@ enum ProviderLogoKind: Equatable {
             return .museCode
         case .claudePlatform:
             return .claudePlatform
+        case .antigravity:
+            return .antigravity
         }
     }
 
@@ -75,6 +78,8 @@ enum ProviderLogoKind: Equatable {
             return "ProviderIcon-muse"
         case .claudePlatform:
             return "ProviderIcon-claudeplatform"
+        case .antigravity:
+            return "ProviderIcon-antigravity"
         }
     }
 
@@ -102,6 +107,8 @@ enum ProviderLogoKind: Equatable {
             return ServiceType.museCode.iconName
         case .claudePlatform:
             return ServiceType.claudePlatform.iconName
+        case .antigravity:
+            return ServiceType.antigravity.iconName
         }
     }
 }

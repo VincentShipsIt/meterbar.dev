@@ -31,7 +31,8 @@ enum DiagnosticsRunner {
         zaiCodingPlanError: ServiceError? = nil,
         githubCopilotError: ServiceError? = nil,
         museCodeError: ServiceError? = nil,
-        claudePlatformError: ServiceError? = nil
+        claudePlatformError: ServiceError? = nil,
+        antigravityError: ServiceError? = nil
     ) -> [ServiceType: ServiceError] {
         var result: [ServiceType: ServiceError] = [:]
         if claudeDefaultAccountEnabled, let claudeError {
@@ -62,6 +63,9 @@ enum DiagnosticsRunner {
         }
         if let claudePlatformError {
             result[.claudePlatform] = claudePlatformError
+        }
+        if let antigravityError {
+            result[.antigravity] = antigravityError
         }
         return result
     }

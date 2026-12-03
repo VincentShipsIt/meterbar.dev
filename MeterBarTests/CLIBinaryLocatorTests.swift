@@ -169,6 +169,24 @@ final class CLIBinaryLocatorTests: XCTestCase {
         XCTAssertEqual(resolved, "/opt/homebrew/bin/grok")
     }
 
+    /// Google's Antigravity installer puts `agy` in `~/.local/bin`, which a
+    /// launchd-started app does not have on PATH.
+    func testAntigravityResolvesFromTheInstallerDirectoryWhenPATHIsBare() {
+        let fileManager = StubExecutableFileManager(
+            executablePaths: ["/Users/tester/.local/bin/agy"]
+        )
+
+        let resolved = CLIBinaryLocator.resolve(
+            command: "agy",
+            overrideEnvVar: "ANTIGRAVITY_CLI_PATH",
+            environment: ["PATH": "/usr/bin:/bin"],
+            home: "/Users/tester",
+            fileManager: fileManager
+        )
+
+        XCTAssertEqual(resolved, "/Users/tester/.local/bin/agy")
+    }
+
     func testUnexpectedResolutionNoticeIsDeduplicatedByCommandAndPath() {
         let fileManager = StubExecutableFileManager(executablePaths: ["/tmp/evil/claude"])
         let arguments = (

@@ -76,6 +76,44 @@ final class SettingsSidebarNavigationTests: XCTestCase {
         XCTAssertEqual(Set(ids).count, ids.count, "a provider row must never share a List tag with a page")
     }
 
+    // MARK: - Provider recovery
+
+    /// Antigravity's fix (installing its CLI) is on its own page.
+    func testAntigravityRecoveryOpensItsOwnSettingsPage() {
+        let navigation = DashboardNavigationStore.shared
+        defer { navigation.navigate(to: .overview) }
+
+        navigation.openRecoverySettings(for: .antigravity)
+
+        XCTAssertTrue(navigation.isShowingSettings)
+        XCTAssertEqual(navigation.settingsSidebarItem, .provider(.antigravity))
+    }
+
+    func testOtherProvidersRecoveryStillOpensAllProviders() {
+        let navigation = DashboardNavigationStore.shared
+        defer { navigation.navigate(to: .overview) }
+
+        for service in ServiceType.allCases where service != .antigravity {
+            navigation.openRecoverySettings(for: .antigravity)
+            navigation.openRecoverySettings(for: service)
+
+            XCTAssertTrue(navigation.isShowingSettings)
+            XCTAssertEqual(navigation.settingsSidebarItem, .section(.providers), "\(service)")
+        }
+    }
+
+    /// The popover's recovery actions go through the window controller.
+    func testWindowControllerRecoveryRoutesTheSharedNavigationStore() {
+        let navigation = DashboardNavigationStore.shared
+        defer { navigation.navigate(to: .overview) }
+        navigation.navigate(to: .overview)
+
+        UsageDashboardWindowController.shared.showRecoverySettings(for: .antigravity)
+
+        XCTAssertTrue(navigation.isShowingSettings)
+        XCTAssertEqual(navigation.settingsSidebarItem, .provider(.antigravity))
+    }
+
     // MARK: - Navigation store
 
     func testSelectingAProviderRoutesToThatProvidersPage() {

@@ -43,6 +43,9 @@ public enum WidgetPlaceholderMetrics {
         case .claudePlatform:
             used = 38
             resetDelay = nil
+        case .antigravity:
+            used = 27
+            resetDelay = 4 * 24 * 60 * 60
         }
         return UsageMetrics(
             service: service,

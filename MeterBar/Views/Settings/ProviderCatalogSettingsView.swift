@@ -66,6 +66,7 @@ struct ProviderCatalogSettingsView: View {
         case .githubCopilot: return "Track Copilot AI-credit budgets where GitHub documents one."
         case .museCode: return "Track Muse Code session and weekly quota from the Muse CLI sign-in."
         case .claudePlatform: return "Track Claude Console API credit, including the monthly Max credit."
+        case .antigravity: return "Track Antigravity 5-hour and weekly quota from the agy CLI."
         }
     }
 

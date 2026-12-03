@@ -48,6 +48,12 @@ final class UsageDashboardWindowController {
         show()
     }
 
+    /// The settings destination for one provider's failed readiness check.
+    func showRecoverySettings(for service: ServiceType) {
+        DashboardNavigationStore.shared.openRecoverySettings(for: service)
+        show()
+    }
+
     private func presentDashboard() {
         guard let openWindow else {
             shouldOpenWhenRegistered = true
@@ -289,6 +295,15 @@ final class DashboardNavigationStore: ObservableObject {
         selectedSettingsSection = section
         selectedSettingsProvider = nil
         isShowingSettings = true
+    }
+
+    /// Where a provider's "fix this" action lands. Antigravity's fix (installing
+    /// its CLI) is on its own page; the others start at All Providers.
+    func openRecoverySettings(for service: ServiceType) {
+        openSettings(SettingsSidebarModel.catalogPage)
+        if service == .antigravity {
+            selectSettingsItem(.provider(service))
+        }
     }
 
     /// Return from settings to the monitoring dashboard.

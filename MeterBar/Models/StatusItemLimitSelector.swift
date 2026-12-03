@@ -126,7 +126,7 @@ nonisolated enum StatusItemAutoSelectionPolicy {
             return ["session", "weekly"]
         case .xai, .openRouter:
             return ["weekly", "session"]
-        case .kimiCode, .zaiCodingPlan, .museCode:
+        case .kimiCode, .zaiCodingPlan, .museCode, .antigravity:
             return ["session", "weekly"]
         case .githubCopilot, .claudePlatform:
             return ["weekly", "session"]

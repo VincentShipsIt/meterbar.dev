@@ -87,7 +87,7 @@ struct Usage: ParsableCommand {
         name: .shortAndLong,
         help: """
         Filter by provider \
-        (claude, codex, xai, openrouter, kimi, zai, copilot, muse-code, claude-platform; \
+        (claude, codex, xai, openrouter, kimi, zai, copilot, muse-code, claude-platform, antigravity; \
         grok and cursor are still accepted as aliases of xai)
         """
     )
@@ -398,7 +398,7 @@ struct Doctor: ParsableCommand {
         name: .shortAndLong,
         help: """
         Filter by provider \
-        (claude, codex, xai, openrouter, kimi, zai, copilot, muse-code, claude-platform; \
+        (claude, codex, xai, openrouter, kimi, zai, copilot, muse-code, claude-platform, antigravity; \
         grok and cursor are still accepted as aliases of xai)
         """
     )

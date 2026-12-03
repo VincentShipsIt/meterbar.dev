@@ -7,6 +7,12 @@ status: active
 
 Live ADRs only.
 
+## Antigravity reads `agy` print mode, not Google's backend
+
+**Accepted 2026-11-30.** Antigravity was on hold (no machine-readable quota API) and Gemini CLI is out (Google forbids third-party reuse of its OAuth). Google still documents only the interactive `/usage` panel, but the CLI has a headless print mode (`agy -p /usage --output-format json`, agy 1.1.11+), so MeterBar runs the user's own CLI and reads that output. No credential is read, no Google endpoint is called. Rejected: the app or `agy` local language server (agy 1.2.2+ needs a CSRF token third parties cannot get) and Antigravity's OAuth client against `cloudcode-pa.googleapis.com` (reported to risk account suspension). The output has no published schema, so any other shape is parse drift. The shape was captured live on 2026-12-03 with agy 1.5.23 (`command.data.groups`, snake_case buckets); see `providers.md`.
+
+**Logo (2026-12-03).** The icon is Google's official one-colour Antigravity mark, copied verbatim (path unchanged) from the press assets on antigravity.google (`/assets/image/brand/antigravity-icon__one-color.svg`). Only the viewBox was cropped square around the mark so the template image does not stretch; the widget PNGs (24/48/72 px) are rendered from that SVG. Both render as template images, so only the shape shows, not the brand colours.
+
 ## Grok, Grok Bot and Cursor are one xAI provider
 
 **Accepted 2026-10-18.** x.ai/pricing (checked 2026-10-18) sells one set of tiers (Free, Plus $8, Premium $30, Super $100, Ultra $200) whose AI usage is "a pool shared across Grok and Cursor", refreshed weekly. Separate Grok, Grok Bot and Cursor providers would show one allowance three times, so they are merged into `ServiceType.xai` (display name "xAI", official x.ai mark).

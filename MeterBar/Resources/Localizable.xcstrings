@@ -1413,6 +1413,116 @@
           }
         }
       }
+    },
+    "settings.antigravity.notice": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MeterBar runs the Antigravity CLI's own usage command (agy -p /usage) and reads the 5-hour and weekly quota it prints. It needs agy 1.1.11 or later, and agy keeps its own sign-in: MeterBar never reads an Antigravity credential or calls a Google endpoint. Refreshes run at most every two minutes."
+          }
+        }
+      }
+    },
+    "settings.antigravity.connection": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity CLI"
+          }
+        }
+      }
+    },
+    "settings.antigravity.install": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install"
+          }
+        }
+      }
+    },
+    "settings.antigravity.install_help": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens Terminal to run Google's agy installer. Nothing runs until you press Return there."
+          }
+        }
+      }
+    },
+    "settings.antigravity.install_error_title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not start the install"
+          }
+        }
+      }
+    },
+    "settings.antigravity.status": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status"
+          }
+        }
+      }
+    },
+    "settings.antigravity.error_title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not read quota"
+          }
+        }
+      }
+    },
+    "settings.antigravity.refresh": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh now"
+          }
+        }
+      }
+    },
+    "settings.antigravity.installed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installed"
+          }
+        }
+      }
+    },
+    "settings.antigravity.not_installed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not installed"
+          }
+        }
+      }
+    },
+    "settings.antigravity.not_connected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not connected"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
