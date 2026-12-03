@@ -200,6 +200,11 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
         }
         let sentAt = dependencies.now()
         try await requireSupportedVersion(of: binaryPath, at: sentAt)
+        // The version probe can take a while; the user may have switched the provider off meanwhile.
+        guard dependencies.isEnabled() else {
+            lastError = .notAuthenticated
+            throw ServiceError.notAuthenticated
+        }
         let run = dependencies.run
         let output = await run(binaryPath, Self.usageArguments)
         return try interpret(output, sentAt: sentAt)

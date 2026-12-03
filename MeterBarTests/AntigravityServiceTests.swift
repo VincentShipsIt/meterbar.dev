@@ -40,6 +40,24 @@ final class AntigravityServiceTests: XCTestCase {
         XCTAssertEqual(harness.binaryLookups, 0)
     }
 
+    func testProviderSwitchedOffDuringTheVersionCheckNeverLaunchesTheUsageRun() async {
+        let harness = Harness(now: origin)
+        harness.enqueue(harness.quota())
+        harness.disablesDuringVersionCheck = true
+
+        do {
+            _ = try await harness.service.fetchUsageMetrics()
+            XCTFail("a provider switched off mid-fetch must not poll")
+        } catch {
+            guard case ServiceError.notAuthenticated = error else { return XCTFail("\(error)") }
+        }
+        XCTAssertEqual(harness.versionCalls.count, 1)
+        XCTAssertEqual(harness.calls.count, 0)
+        guard case .notAuthenticated? = harness.service.lastError else {
+            return XCTFail("\(String(describing: harness.service.lastError))")
+        }
+    }
+
     func testMissingBinaryIsAnAnswerWithAuthoredCopy() async {
         let harness = Harness(now: origin, binary: nil)
 
@@ -705,6 +723,7 @@ private nonisolated final class Harness: @unchecked Sendable {
     private let lock = NSLock()
     private var instant: Date
     private var isEnabled = true
+    private var switchOffOnVersionCheck = false
     private var binaryPath: String?
     private var lookups = 0
     private var storedCalls: [Call] = []
@@ -730,6 +749,12 @@ private nonisolated final class Harness: @unchecked Sendable {
     var enabled: Bool {
         get { locked { isEnabled } }
         set { locked { isEnabled = newValue } }
+    }
+
+    /// Models the user turning the provider off while `--version` is running.
+    var disablesDuringVersionCheck: Bool {
+        get { locked { switchOffOnVersionCheck } }
+        set { locked { switchOffOnVersionCheck = newValue } }
     }
 
     var binary: String? {
@@ -793,6 +818,7 @@ private nonisolated final class Harness: @unchecked Sendable {
             storedArguments.append(arguments)
             if arguments == AntigravityService.versionArguments {
                 storedVersionCalls.append(Call(binary: binary, arguments: arguments))
+                if switchOffOnVersionCheck { isEnabled = false }
                 return storedVersionAnswer
             }
             storedCalls.append(Call(binary: binary, arguments: arguments))
