@@ -399,6 +399,7 @@ final class AntigravityServiceTests: XCTestCase {
             Harness.version("1.1.11"),
             Harness.version("1.1.12\n"),
             Harness.version("1.2.0\n"),
+            Harness.version("1.5.23\n"),
             Harness.version("10.0.0\n"),
             Harness.version("agy 2.0.0\n"),
             Harness.version("agy version 1.1.11\n"),

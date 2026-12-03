@@ -38,12 +38,13 @@ struct AntigravityGroupReading: Equatable {
 
 /// Maps the `agy -p /usage --output-format json` document onto quota windows.
 ///
-/// Antigravity publishes no schema for this output, so the shape here is the
-/// quota-summary shape the community integrations read: a `groups` array whose
-/// `buckets` carry `remaining.remainingFraction` and a `resetTime`. The reader
-/// is deliberately lenient about the envelope (the groups may sit at the root
-/// or under `response` / `result` / `data` / `quota`, as an object or as an
-/// embedded JSON string) and strict about the numbers: a fraction outside 0...1
+/// Antigravity publishes no schema for this output. The shape was captured
+/// live from agy 1.5.23: `command.data.groups[].buckets[]`, each bucket with
+/// `window` (`5h` / `weekly`), `remaining_fraction` and `reset_time`. The
+/// older documented shape (`groups` at the root, `remaining.remainingFraction`,
+/// `resetTime`) is still read. The reader is deliberately lenient about the
+/// envelope (the groups may sit at the root or under `command` / `response` /
+/// `result` / `data` / `quota`, as an object or as an embedded JSON string) and strict about the numbers: a fraction outside 0...1
 /// is dropped, a reset-only bucket is never shown as exhausted, and nothing is
 /// invented when a cadence cannot be identified.
 ///
@@ -58,7 +59,7 @@ nonisolated enum AntigravityUsageParser {
     /// cannot make the scan quadratic.
     static let maximumScanCandidates = 64
 
-    private static let envelopeKeys = ["response", "result", "data", "quota", "usage"]
+    private static let envelopeKeys = ["command", "response", "result", "data", "quota", "usage"]
 
     static func parse(_ data: Data) throws -> [AntigravityGroupReading] {
         for document in jsonDocuments(in: data) {
@@ -180,7 +181,9 @@ nonisolated enum AntigravityUsageParser {
             let reading = AntigravityWindowReading(
                 cadence: cadence,
                 usedPercent: used,
-                resetTime: resetDate(bucket["resetTime"] ?? bucket["resets_at"] ?? bucket["resetsAt"])
+                resetTime: resetDate(
+                    bucket["reset_time"] ?? bucket["resetTime"] ?? bucket["resets_at"] ?? bucket["resetsAt"]
+                )
             )
             // The most constrained bucket speaks for its group: a group's
             // models share the window, and the lowest remainder blocks them.
@@ -217,10 +220,13 @@ nonisolated enum AntigravityUsageParser {
         return nil
     }
 
-    /// `remaining.remainingFraction`, or a bare `remainingFraction`. A reset-only
+    /// `remaining_fraction` (agy 1.5.23), `remaining.remainingFraction`, or a
+    /// bare `remainingFraction`. A reset-only
     /// bucket has neither and is skipped rather than shown as exhausted.
     private static func usedPercent(of bucket: [String: Any]) -> Double? {
-        let remaining = (bucket["remaining"] as? [String: Any])?["remainingFraction"] ?? bucket["remainingFraction"]
+        let remaining = bucket["remaining_fraction"]
+            ?? (bucket["remaining"] as? [String: Any])?["remainingFraction"]
+            ?? bucket["remainingFraction"]
         guard let fraction = finiteNumber(remaining), fraction >= 0, fraction <= 1 else { return nil }
         return ((1 - fraction) * 100 * 1_000).rounded() / 1_000
     }
@@ -279,6 +285,12 @@ nonisolated enum AntigravityUsageParser {
         }
     }
 
+    /// An unused group reports the epoch (`1970-01-01T00:00:00Z`) for "no
+    /// reset yet": that is no reset, not a date in 1970.
+    private static func reset(_ date: Date) -> Date? {
+        date.timeIntervalSince1970 > 0 ? date : nil
+    }
+
     /// ISO 8601 (with or without fractional seconds) is preferred; a numeric
     /// epoch in seconds is the fallback. An unreadable reset drops only the
     /// reset, never the percentage.
@@ -286,10 +298,10 @@ nonisolated enum AntigravityUsageParser {
         if let text = trimmed(value) {
             let fractional = ISO8601DateFormatter()
             fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            if let date = fractional.date(from: text) { return date }
+            if let date = fractional.date(from: text) { return reset(date) }
             let plain = ISO8601DateFormatter()
             plain.formatOptions = [.withInternetDateTime]
-            if let date = plain.date(from: text) { return date }
+            if let date = plain.date(from: text) { return reset(date) }
         }
         guard let seconds = finiteNumber(value), seconds > 0, seconds <= maximumResetSeconds else {
             return nil

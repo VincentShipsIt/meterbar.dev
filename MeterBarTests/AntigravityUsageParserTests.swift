@@ -3,11 +3,16 @@ import MeterBarShared
 import XCTest
 @testable import MeterBar
 
-/// Fixtures here are documented/synthetic: the quota-summary shape the
-/// community integrations read, not a live `agy -p /usage` capture. A real
-/// payload must be added before the shape is treated as verified.
+/// `live` is a real `agy -p /usage --output-format json` capture (agy 1.5.23,
+/// 2026-12-03; it carries no account data, so it is kept as printed). The other
+/// fixtures are synthetic variations of the documented quota-summary shape and
+/// pin the leniency the reader keeps for older or drifted output.
 final class AntigravityUsageParserTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private static let live = #"""
+    {"conversation_id":"","status":"SUCCESS","response":"Gemini Models\tWeekly Limit Remaining\t99%\t2026-12-08T20:23:58Z\nGemini Models\tFive Hour Limit Remaining\t96%\t2026-12-03T14:04:02Z\nClaude and GPT models\tWeekly Limit Remaining\t100%\t1970-01-01T00:00:00Z\nClaude and GPT models\tFive Hour Limit Remaining\t100%\t1970-01-01T00:00:00Z\n","duration_seconds":0,"num_turns":0,"usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0},"command":{"name":"usage","data":{"description":"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.","groups":[{"name":"Gemini Models","description":"Models within this group: Gemini 4 Neon, Gemini 4 Carbon, Gemini 4 Hydrogen, Orchestrator (Neon), Orchestrator (Carbon), Orchestrator (Argon)","buckets":[{"id":"gemini-weekly","name":"Weekly Limit Remaining","description":"You have used some of your weekly limit, it will fully refresh in 5 days, 7 hours.","window":"weekly","remaining_fraction":0.9871214628219604,"reset_time":"2026-12-08T20:23:58Z"},{"id":"gemini-5h","name":"Five Hour Limit Remaining","description":"You have used some of your 5-hour limit, it will fully refresh in 1 hour, 8 minutes.","window":"5h","remaining_fraction":0.9581775069236755,"reset_time":"2026-12-03T14:04:02Z"}]},{"name":"Claude and GPT models","description":"Models within this group: Claude Opus 5.5, Claude Sonnet 5.5","buckets":[{"id":"3p-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"},{"id":"3p-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}]}]}}}
+    """#
 
     private static let complete = #"""
     {
@@ -80,6 +85,42 @@ final class AntigravityUsageParserTests: XCTestCase {
         XCTAssertEqual(metrics.additionalLimits[1].used, 0, accuracy: 0.001)
         XCTAssertEqual(metrics.additionalLimits[1].resetTime, Date(timeIntervalSince1970: 1_800_500_000))
         XCTAssertEqual(metrics.lastUpdated, now)
+    }
+
+    func testLiveCaptureMapsToSessionWeeklyAndTheClaudeGPTRows() throws {
+        let groups = try parse(Self.live)
+        let metrics = AntigravityUsageParser.metrics(from: groups, now: now)
+
+        let session = try XCTUnwrap(metrics.sessionLimit)
+        XCTAssertEqual(session.used, 4.182, accuracy: 0.001)
+        XCTAssertEqual(session.periodKind, .session)
+        XCTAssertEqual(session.windowSeconds, 5 * 3_600)
+        XCTAssertEqual(session.resetTime, ISO8601DateFormatter().date(from: "2026-12-03T14:04:02Z"))
+
+        let weekly = try XCTUnwrap(metrics.weeklyLimit)
+        XCTAssertEqual(weekly.used, 1.288, accuracy: 0.001)
+        XCTAssertEqual(weekly.periodKind, .weekly)
+        XCTAssertEqual(weekly.resetTime, ISO8601DateFormatter().date(from: "2026-12-08T20:23:58Z"))
+
+        XCTAssertEqual(metrics.additionalLimits.map(\.label), [
+            AntigravityCopy.claudeGPTSessionLabel,
+            AntigravityCopy.claudeGPTWeeklyLabel,
+        ])
+        // A group nobody has used reports an epoch-zero reset: that is "no
+        // reset yet", never a date in 1970.
+        for limit in metrics.additionalLimits {
+            XCTAssertEqual(limit.used, 0, accuracy: 0.001)
+            XCTAssertNil(limit.resetTime)
+        }
+    }
+
+    func testEpochZeroISOResetIsNoReset() throws {
+        let groups = try parse(#"""
+        {"groups":[{"displayName":"Gemini Models","buckets":[
+          {"bucketId":"gemini-5h","remaining":{"remainingFraction":1},"resetTime":"1970-01-01T00:00:00Z"}
+        ]}]}
+        """#)
+        XCTAssertNil(groups.first?.fiveHour?.resetTime)
     }
 
     func testAccountDetailsNeverReachTheMetrics() throws {
