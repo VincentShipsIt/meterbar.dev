@@ -41,11 +41,13 @@ extension AntigravityService {
 
     /// `hasAccess` for the main-actor callers that ask on every rebuild. The
     /// uncached property stays authoritative for the refresh path. A disabled
-    /// provider answers `false` without touching the cache, which is cheap and
-    /// means switching Antigravity on never reads a `false` cached while it
-    /// was off.
+    /// provider answers `false` and drops what was remembered, so switching
+    /// Antigravity back on always starts with a fresh lookup.
     var cachedHasAccess: Bool {
-        guard Self.isEnabled() else { return false }
+        guard Self.isEnabled() else {
+            Self.accessCache.invalidate()
+            return false
+        }
         return Self.accessCache.value { hasAccess }
     }
 }
