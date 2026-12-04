@@ -303,8 +303,10 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
     private func classify(_ output: AntigravityProcessOutput) -> (error: ServiceError, note: String)? {
         // Lossy on purpose: the 4 KB slice can end inside a character, and a
         // strict decode would throw the whole complaint away.
+        // swiftlint:disable optional_data_string_conversion
         let stderr = String(decoding: output.stderr, as: UTF8.self)
         let stdout = String(decoding: output.stdout.prefix(4_096), as: UTF8.self)
+        // swiftlint:enable optional_data_string_conversion
         return Self.classify(text: stderr + " " + stdout)
     }
 
