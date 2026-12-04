@@ -10,11 +10,18 @@ import SwiftUI
 /// immediately when the summary, window, rollout gap, or calendar day changes.
 @MainActor
 private final class UsageReportMemoizer {
+    private static let utcCalendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
+        return calendar
+    }()
+
     private struct Key: Equatable {
         let summary: CostSummary
         let selection: CostWindowSelection
         let compressedCodexRollouts: Int
         let dayStart: Date
+        let utcDayStart: Date
     }
 
     private var cachedKey: Key?
@@ -30,7 +37,8 @@ private final class UsageReportMemoizer {
             summary: summary,
             selection: selection,
             compressedCodexRollouts: compressedCodexRollouts,
-            dayStart: Calendar.current.startOfDay(for: now)
+            dayStart: Calendar.current.startOfDay(for: now),
+            utcDayStart: Self.utcCalendar.startOfDay(for: now)
         )
         if let cachedKey, cachedKey == key, let cachedReport {
             return cachedReport

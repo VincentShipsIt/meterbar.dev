@@ -118,6 +118,15 @@ final class UsageRefreshConfigurationStoreTests: XCTestCase {
         )
         let updatedData = try Data(contentsOf: url)
         XCTAssertEqual(try JSONDecoder().decode([String].self, from: updatedData), ["a", "c"])
+
+        // A file with looser permissions must still be replaced at 0600 even
+        // when its bytes already match.
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+        XCTAssertTrue(
+            UsageRefreshConfigurationStore.write(["a", "c"], fileName: "stable.json", directory: tempDirectory)
+        )
+        let repairedMode = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber
+        XCTAssertEqual(repairedMode?.intValue, Int(SecureFileWriter.privateFile))
     }
 
     func testLegacyRefreshConfigurationWithoutOptionalProjectionsUsesDefaultProfiles() throws {

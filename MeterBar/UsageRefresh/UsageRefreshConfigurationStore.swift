@@ -152,7 +152,9 @@ nonisolated enum UsageRefreshConfigurationStore {
             return false
         }
         let targetURL = directory.appendingPathComponent(fileName)
-        if let existing = try? Data(contentsOf: targetURL), existing == data {
+        if let existing = try? Data(contentsOf: targetURL), existing == data,
+           let attributes = try? FileManager.default.attributesOfItem(atPath: targetURL.path),
+           (attributes[.posixPermissions] as? NSNumber)?.intValue == Int(SecureFileWriter.privateFile) {
             return true
         }
         do {
