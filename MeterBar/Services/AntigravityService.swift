@@ -52,7 +52,7 @@ nonisolated enum AntigravityLiveProcess {
     static func run(
         binaryPath: String,
         arguments: [String],
-        timeout: TimeInterval
+        timeout: TimeInterval = usageTimeout
     ) async -> AntigravityProcessOutput {
         let cancellation = ManagedProcess.Cancellation()
         return await withTaskCancellationHandler {

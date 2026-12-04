@@ -363,6 +363,17 @@ final class AntigravityServiceTests: XCTestCase {
         XCTAssertEqual(missing.termination, .launchFailed)
     }
 
+    func testTheLiveRunnerStopsAHungProcessAtTheGivenTimeout() async {
+        let started = Date()
+        let hung = await AntigravityLiveProcess.run(
+            binaryPath: "/bin/sleep",
+            arguments: ["30"],
+            timeout: 0.3
+        )
+        XCTAssertEqual(hung.termination, .timedOut)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 10)
+    }
+
     func testLiveEnvironmentAugmentsPathAndSuppressesAutoUpdate() {
         let environment = AntigravityLiveProcess.environment(base: ["PATH": "/usr/bin", "HOME": "/Users/x"])
         XCTAssertEqual(environment["AGY_CLI_DISABLE_AUTO_UPDATE"], "true")
