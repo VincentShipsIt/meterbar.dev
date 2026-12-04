@@ -44,4 +44,28 @@ final class BriefAccessCacheTests: XCTestCase {
 
         XCTAssertTrue(cache.value { true })
     }
+
+    func testKeyedCacheIsolatesEntriesAndSupportsPerKeyInvalidation() {
+        var clock = Date(timeIntervalSince1970: 1_000)
+        let cache = KeyedBriefAccessCache<UUID>(lifetime: 5) { clock }
+        let first = UUID()
+        let second = UUID()
+        var firstProbes = 0
+        var secondProbes = 0
+
+        XCTAssertTrue(cache.value(for: first) { firstProbes += 1; return true })
+        XCTAssertFalse(cache.value(for: second) { secondProbes += 1; return false })
+
+        clock = clock.addingTimeInterval(3)
+        XCTAssertTrue(cache.value(for: first) { firstProbes += 1; return false })
+        XCTAssertFalse(cache.value(for: second) { secondProbes += 1; return true })
+        XCTAssertEqual(firstProbes, 1)
+        XCTAssertEqual(secondProbes, 1)
+
+        cache.invalidate(for: first)
+        XCTAssertFalse(cache.value(for: first) { firstProbes += 1; return false })
+        XCTAssertFalse(cache.value(for: second) { secondProbes += 1; return true })
+        XCTAssertEqual(firstProbes, 2)
+        XCTAssertEqual(secondProbes, 1)
+    }
 }

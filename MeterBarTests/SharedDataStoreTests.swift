@@ -112,6 +112,37 @@ final class SharedDataStoreTests: XCTestCase {
         try FileManager.default.removeItem(at: location)
     }
 
+    func testCombinedSaveWritesBothFilesAndReloadsWidgetsOnce() throws {
+        var didWriteCount = 0
+        let store = SharedDataStore(directoryOverride: tempDirectory) { didWriteCount += 1 }
+        let snapshot = AccountUsageSnapshot(
+            id: CodexAccount.defaultID,
+            name: "Personal",
+            metrics: MetricsFixtures.codexCli()
+        )
+
+        store.save(metrics: [.codexCli: MetricsFixtures.codexCli()], accountMetrics: [snapshot])
+        store.flushPendingWrites()
+
+        XCTAssertEqual(didWriteCount, 1, "combined save should trigger widget reloads once")
+        XCTAssertNil(store.consumeWriteFailure())
+        XCTAssertEqual(store.loadMetrics().keys.count, 1)
+        XCTAssertEqual(store.loadAccountMetrics().map(\.name), ["Personal"])
+    }
+
+    func testCombinedSaveDoesNotTriggerReloadWhenBothWritesFail() throws {
+        var didWriteCount = 0
+        let store = SharedDataStore(directoryOverride: try makeUnwritableDirectory()) {
+            didWriteCount += 1
+        }
+
+        store.save(metrics: [.claudeCode: MetricsFixtures.claudeCode()], accountMetrics: [])
+        store.flushPendingWrites()
+
+        XCTAssertEqual(didWriteCount, 0)
+        XCTAssertNotNil(store.consumeWriteFailure())
+    }
+
     /// A "directory" that is really a file, so every write beneath it fails
     /// whatever permissions the writer would otherwise repair.
     private func makeUnwritableDirectory() throws -> URL {

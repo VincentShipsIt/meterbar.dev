@@ -388,21 +388,28 @@ class UsageDataManager: ObservableObject {
         let openRouterResult = await openRouterFetch
         let simpleResults = await simpleFetch
 
+        var nextFailures = refreshFailures
         for service: ServiceType in [.claudeCode, .codexCli, .openRouter] {
-            refreshFailures.removeValue(forKey: ProviderAccount(service: service, scope: .providerWide))
+            nextFailures.removeValue(forKey: ProviderAccount(service: service, scope: .providerWide))
         }
-        installAccountFailures(claudeResult, for: .claudeCode)
-        installAccountFailures(codexResult, for: .codexCli)
-        installAccountFailures(grokResult, for: .xai)
-        installAccountFailures(openRouterResult, for: .openRouter)
+        installAccountFailures(claudeResult, for: .claudeCode, into: &nextFailures)
+        installAccountFailures(codexResult, for: .codexCli, into: &nextFailures)
+        installAccountFailures(grokResult, for: .xai, into: &nextFailures)
+        installAccountFailures(openRouterResult, for: .openRouter, into: &nextFailures)
         for service in simpleServices {
-            refreshFailures[ProviderAccount(service: service, scope: .providerWide)] = simpleResults.failures[service]
+            nextFailures[ProviderAccount(service: service, scope: .providerWide)] = simpleResults.failures[service]
         }
+        refreshFailures = nextFailures
+
+        // Batch every cache mutation into one local copy so `@Published usageCache`
+        // publishes once per refresh instead of five times (avoiding redundant
+        // SwiftUI redraws and StatusItemPresenter probe spawns).
+        var nextCache = usageCache
 
         // Claude Code metrics (local files). Its auth states and skip reason
         // differ; Codex, Grok, and OpenRouter share `foldUniformAccountPhase`.
         if let claudeResult {
-            claudeCodeAccountMetrics = claudeResult.metrics
+            nextCache.replaceAccounts(claudeResult.metrics, for: .claudeCode)
             claudeCodeAccountStates = claudeResult.accountStates
 
             if let representativeMetrics = representativeClaudeCodeMetrics(from: claudeResult.metrics) {
@@ -412,7 +419,7 @@ class UsageDataManager: ObservableObject {
             }
             states[.claudeCode] = accountFetchState(claudeResult)
         } else {
-            claudeCodeAccountMetrics = [:]
+            nextCache.replaceAccounts([:], for: .claudeCode)
             claudeCodeAccountStates = [:]
             states[.claudeCode] = (.skipped, claudeCodeSkipReason(hasEnabledAccount: hasEnabledClaudeAccount))
         }
@@ -420,18 +427,19 @@ class UsageDataManager: ObservableObject {
         foldUniformAccountPhase(
             .codexCli,
             result: codexResult,
-            // Reads the property rather than `$0.metrics`: `storeAccountMetrics`
+            // Reads the staged cache rather than `$0.metrics`: `storeAccountMetrics`
             // below runs first and may have preserved a newer targeted write
             // for one account, and the representative must reflect that
             // merged snapshot, not this fetch's raw (possibly now-stale) result.
-            representative: { _ in representativeCodexMetrics(from: codexAccountMetrics) },
+            representative: { _ in representativeCodexMetrics(from: nextCache.accounts(for: .codexCli)) },
             storeAccountMetrics: { result in
-                codexAccountMetrics = mergeAccountMetrics(
+                let merged = mergeAccountMetrics(
                     fetched: result?.metrics ?? [:],
-                    current: codexAccountMetrics,
+                    current: nextCache.accounts(for: .codexCli),
                     startGenerations: result?.metricsGenerationAtStart,
                     currentGenerations: codexAccountMetricsGeneration
                 )
+                nextCache.replaceAccounts(merged, for: .codexCli)
             },
             newMetrics: &newMetrics,
             states: &states
@@ -441,14 +449,15 @@ class UsageDataManager: ObservableObject {
             .xai,
             result: grokResult,
             // See the matching comment on the Codex phase above.
-            representative: { _ in representativeGrokMetrics(from: grokAccountMetrics) },
+            representative: { _ in representativeGrokMetrics(from: nextCache.accounts(for: .xai)) },
             storeAccountMetrics: { result in
-                grokAccountMetrics = mergeAccountMetrics(
+                let merged = mergeAccountMetrics(
                     fetched: result?.metrics ?? [:],
-                    current: grokAccountMetrics,
+                    current: nextCache.accounts(for: .xai),
                     startGenerations: result?.metricsGenerationAtStart,
                     currentGenerations: grokAccountMetricsGeneration
                 )
+                nextCache.replaceAccounts(merged, for: .xai)
             },
             newMetrics: &newMetrics,
             states: &states
@@ -458,7 +467,7 @@ class UsageDataManager: ObservableObject {
             .openRouter,
             result: openRouterResult,
             representative: { representativeOpenRouterMetrics(from: $0.metrics) },
-            storeAccountMetrics: { openRouterAccountMetrics = $0?.metrics ?? [:] },
+            storeAccountMetrics: { nextCache.replaceAccounts($0?.metrics ?? [:], for: .openRouter) },
             newMetrics: &newMetrics,
             states: &states
         )
@@ -476,13 +485,14 @@ class UsageDataManager: ObservableObject {
             if service == .codexCli || service == .openRouter { continue }
             // Grok accounts degrade through their own cache; the merged card
             // only falls back to its last reading when no Grok data exists.
-            if service == .xai, hasEnabledGrokAccount, !grokAccountMetrics.isEmpty { continue }
+            if service == .xai, hasEnabledGrokAccount, !nextCache.accounts(for: .xai).isEmpty { continue }
             if newMetrics[service] == nil, let cachedMetric = self.metrics[service] {
                 newMetrics[service] = cachedMetric
             }
         }
 
-        metrics = newMetrics
+        nextCache.replaceProviderMetrics(newMetrics)
+        usageCache = nextCache
         publishMetrics()
         await accountFailoverCoordinator.evaluate(
             claudeMetrics: claudeCodeAccountMetrics,
@@ -1258,7 +1268,6 @@ class UsageDataManager: ObservableObject {
     }
 
     private func saveSharedData(_ metrics: [ServiceType: UsageMetrics]) {
-        sharedStore.saveMetrics(metrics)
         let claudeSnapshots = claudeCodeAccountStore.enabledAccounts.compactMap { account -> AccountUsageSnapshot? in
             guard let metrics = claudeCodeAccountMetrics[account.id] else { return nil }
             return AccountUsageSnapshot(id: account.id, name: account.name, metrics: metrics)
@@ -1276,7 +1285,7 @@ class UsageDataManager: ObservableObject {
             return AccountUsageSnapshot(id: account.id, name: account.name, metrics: metrics)
         }
         let accountSnapshots = claudeSnapshots + codexSnapshots + grokSnapshots + openRouterSnapshots
-        sharedStore.saveAccountMetrics(accountSnapshots)
+        sharedStore.save(metrics: metrics, accountMetrics: accountSnapshots)
     }
 
     func accountFailures(for service: ServiceType) -> [UUID: ServiceError] {
@@ -1298,6 +1307,17 @@ class UsageDataManager: ObservableObject {
     private func installAccountFailures(
         _ result: AccountFetchResult?, for service: ServiceType, only accountIDs: Set<UUID>? = nil
     ) {
+        var updated = refreshFailures
+        installAccountFailures(result, for: service, only: accountIDs, into: &updated)
+        refreshFailures = updated
+    }
+
+    private func installAccountFailures(
+        _ result: AccountFetchResult?,
+        for service: ServiceType,
+        only accountIDs: Set<UUID>? = nil,
+        into target: inout [ProviderAccount: Error]
+    ) {
         let currentGenerations: [UUID: UInt64]
         switch service {
         case .codexCli: currentGenerations = codexAccountMetricsGeneration
@@ -1309,12 +1329,12 @@ class UsageDataManager: ObservableObject {
             guard let start = result?.metricsGenerationAtStart else { return true }
             return start[id, default: 0] == currentGenerations[id, default: 0]
         }
-        refreshFailures = refreshFailures.filter { entry in
+        target = target.filter { entry in
             guard entry.key.service == service, case let .account(id) = entry.key.scope else { return true }
             return !canCommit(id.value)
         }
         for (id, failure) in result?.failures ?? [:] where canCommit(id) {
-            refreshFailures[ProviderAccount(service: service, scope: .account(AccountID(id)))] = failure
+            target[ProviderAccount(service: service, scope: .account(AccountID(id)))] = failure
         }
     }
 

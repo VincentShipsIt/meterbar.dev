@@ -322,10 +322,13 @@ nonisolated public final class ServeHTTPServer: @unchecked Sendable {
     }
 
     private static func headerTerminatorIndex(in buffer: [UInt8]) -> Int? {
-        let terminator: [UInt8] = [13, 10, 13, 10] // \r\n\r\n
-        guard buffer.count >= terminator.count else { return nil }
-        let lastIndex = buffer.count - terminator.count
-        for index in 0...lastIndex where Array(buffer[index..<(index + terminator.count)]) == terminator {
+        guard buffer.count >= 4 else { return nil }
+        let lastIndex = buffer.count - 4
+        for index in 0...lastIndex
+        where buffer[index] == 13
+            && buffer[index + 1] == 10
+            && buffer[index + 2] == 13
+            && buffer[index + 3] == 10 {
             return index
         }
         return nil

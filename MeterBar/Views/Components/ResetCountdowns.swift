@@ -153,12 +153,30 @@ struct ResetCountdownLabel: View {
         }
     }
 
+    private struct ClockFormatterKey: Hashable {
+        let localeIdentifier: String
+        let timeZoneIdentifier: String
+    }
+
+    private static var clockFormatters: [ClockFormatterKey: DateFormatter] = [:]
+
     static func formattedClockTime(_ date: Date, locale: Locale, timeZone: TimeZone) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.timeZone = timeZone
-        formatter.dateStyle = .none
-        formatter.timeStyle = .short
+        let key = ClockFormatterKey(
+            localeIdentifier: locale.identifier,
+            timeZoneIdentifier: timeZone.identifier
+        )
+        let formatter: DateFormatter
+        if let cached = clockFormatters[key] {
+            formatter = cached
+        } else {
+            let created = DateFormatter()
+            created.locale = locale
+            created.timeZone = timeZone
+            created.dateStyle = .none
+            created.timeStyle = .short
+            clockFormatters[key] = created
+            formatter = created
+        }
         return formatter.string(from: date)
     }
 }

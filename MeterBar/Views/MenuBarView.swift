@@ -153,11 +153,13 @@ struct MenuBarView: View {
   }
 
   private var mainColumn: some View {
+    // Build once per body pass so both the card grid and footer share one snapshot.
+    let currentSnapshots = snapshots
     // The footer reserves its own space beneath the scrolling cards.
-    ScrollView {
+    return ScrollView {
       VStack(spacing: MenuBarPopoverGeometry.cardGap) {
         PopoverOverviewPanel(
-          snapshots: snapshots,
+          snapshots: currentSnapshots,
           openDashboard: openDashboard,
           openStatusDetail: openStatusDetail,
           openProviderOverview: openProviderDetail,
@@ -230,7 +232,7 @@ struct MenuBarView: View {
     }
     .scrollContentBackground(.hidden)
     .safeAreaInset(edge: .bottom, spacing: 0) {
-      popoverFooter
+      popoverFooter(snapshots: currentSnapshots)
         .frame(height: MenuBarPopoverGeometry.chromeHeight)
     }
     .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
@@ -286,7 +288,7 @@ struct MenuBarView: View {
   }
 
   /// Freshness on the left; refresh and the dashboard as plain text actions.
-  private var popoverFooter: some View {
+  private func popoverFooter(snapshots: [ProviderSnapshot]) -> some View {
     PopoverFooterLine(
       updatedAt: snapshots.compactMap(\.updatedAt).max(),
       isRefreshing: dataManager.isLoading,

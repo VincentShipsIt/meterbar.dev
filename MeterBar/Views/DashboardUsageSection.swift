@@ -5,6 +5,56 @@ import SwiftUI
 // once. One reporting window drives a headline strip, one time series, one
 // breakdown table and an insights column, all cut from a single `UsageReport`.
 
+/// Caches the most recent `UsageReport` across unrelated SwiftUI body passes
+/// (scan progress ticks, API usage updates, window resizes) while invalidating
+/// immediately when the summary, window, rollout gap, or calendar day changes.
+@MainActor
+private final class UsageReportMemoizer {
+    private static let utcCalendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
+        return calendar
+    }()
+
+    private struct Key: Equatable {
+        let summary: CostSummary
+        let selection: CostWindowSelection
+        let compressedCodexRollouts: Int
+        let dayStart: Date
+        let utcDayStart: Date
+    }
+
+    private var cachedKey: Key?
+    private var cachedReport: UsageReport?
+
+    func report(
+        summary: CostSummary,
+        selection: CostWindowSelection,
+        compressedCodexRollouts: Int,
+        now: Date = Date()
+    ) -> UsageReport {
+        let key = Key(
+            summary: summary,
+            selection: selection,
+            compressedCodexRollouts: compressedCodexRollouts,
+            dayStart: Calendar.current.startOfDay(for: now),
+            utcDayStart: Self.utcCalendar.startOfDay(for: now)
+        )
+        if let cachedKey, cachedKey == key, let cachedReport {
+            return cachedReport
+        }
+        let report = UsageReport(
+            summary: summary,
+            selection: selection,
+            compressedCodexRollouts: compressedCodexRollouts,
+            now: now
+        )
+        cachedKey = key
+        cachedReport = report
+        return report
+    }
+}
+
 struct DashboardUsageSection: View {
     private let summary: CostSummary?
 
@@ -12,6 +62,7 @@ struct DashboardUsageSection: View {
     @StateObject private var apiUsageStore = ApiUsageStore.shared
     @StateObject private var iCloudSettings = ICloudUsageSettingsStore.shared
     @StateObject private var iCloudAggregation = ICloudUsageAggregationService.shared
+    @State private var reportMemoizer = UsageReportMemoizer()
 
     /// The page-wide 7/30-day/month-to-date reporting window. Presentation-only:
     /// every window is cut from the same cached scan, so flipping never rescans.
@@ -67,7 +118,7 @@ struct DashboardUsageSection: View {
 
     @ViewBuilder
     private func usageContent(for summary: CostSummary) -> some View {
-        let report = UsageReport(
+        let report = reportMemoizer.report(
             summary: summary,
             selection: windowSelection,
             compressedCodexRollouts: costTracker.scanProgress?.codexCompressedRolloutCount ?? 0

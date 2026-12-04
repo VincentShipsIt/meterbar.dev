@@ -27,6 +27,7 @@ final class KimiCodeService: ObservableObject, SimpleUsageProviding {
     private let environment: [String: String]
     private let realHomeDirectory: String
     private let now: @Sendable () -> Date
+    private let accessCache = BriefAccessCache()
 
     init(
         keychain: KeychainManager = .shared,
@@ -56,6 +57,12 @@ final class KimiCodeService: ObservableObject, SimpleUsageProviding {
         )
     }
 
+    /// Main-actor UI access probe backed by `BriefAccessCache`. Invalidated on
+    /// key saves/removals; `hasAccess` stays authoritative for refreshes.
+    var cachedHasAccess: Bool {
+        accessCache.value { hasAccess }
+    }
+
     /// What is on disk, without exposing it. Reads the file, so call it off the
     /// main actor.
     nonisolated func credentialProbe() -> KimiCodeCredentialProbe {
@@ -69,6 +76,7 @@ final class KimiCodeService: ObservableObject, SimpleUsageProviding {
     @discardableResult
     func saveAPIKey(_ value: String) -> Bool {
         guard apiKeyStore.save(value) else { return false }
+        accessCache.invalidate()
         objectWillChange.send()
         lastError = nil
         return true
@@ -77,6 +85,7 @@ final class KimiCodeService: ObservableObject, SimpleUsageProviding {
     @discardableResult
     func removeAPIKey() -> Bool {
         let removed = apiKeyStore.remove()
+        accessCache.invalidate()
         objectWillChange.send()
         lastError = nil
         return removed

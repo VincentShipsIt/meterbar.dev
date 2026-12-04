@@ -296,15 +296,42 @@ struct RunwayContent: Equatable {
         ticks = Self.axisTicks(resetAt: reset, window: window, calendar: calendar, locale: locale)
     }
 
+    private struct RunwayFormatterKey: Hashable {
+        let calendarIdentifier: Calendar.Identifier
+        let localeIdentifier: String
+        let timeZoneIdentifier: String
+        let template: String
+    }
+
+    private static var cachedFormatters: [RunwayFormatterKey: DateFormatter] = [:]
+
+    private static func formatter(
+        template: String,
+        calendar: Calendar,
+        locale: Locale
+    ) -> DateFormatter {
+        let key = RunwayFormatterKey(
+            calendarIdentifier: calendar.identifier,
+            localeIdentifier: locale.identifier,
+            timeZoneIdentifier: calendar.timeZone.identifier,
+            template: template
+        )
+        if let cached = cachedFormatters[key] {
+            return cached
+        }
+        let created = DateFormatter()
+        created.calendar = calendar
+        created.locale = locale
+        created.timeZone = calendar.timeZone
+        created.setLocalizedDateFormatFromTemplate(template)
+        cachedFormatters[key] = created
+        return created
+    }
+
     /// "Thu 9 AM" in the user's locale and calendar, in the calendar's zone so
     /// the headline names the same wall clock as the axis ticks below it.
     private static func clock(_ date: Date, calendar: Calendar, locale: Locale) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.locale = locale
-        formatter.timeZone = calendar.timeZone
-        formatter.setLocalizedDateFormatFromTemplate("EEEj")
-        return formatter.string(from: date)
+        formatter(template: "EEEj", calendar: calendar, locale: locale).string(from: date)
     }
 
     /// Full hours inside a window of a day or less ("9 AM"), local midnights
@@ -321,11 +348,11 @@ struct RunwayContent: Equatable {
         let boundary = daily
             ? DateComponents(hour: 0, minute: 0, second: 0)
             : DateComponents(minute: 0, second: 0)
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.locale = locale
-        formatter.timeZone = calendar.timeZone
-        formatter.setLocalizedDateFormatFromTemplate(daily ? "EEE" : "j")
+        let formatter = Self.formatter(
+            template: daily ? "EEE" : "j",
+            calendar: calendar,
+            locale: locale
+        )
 
         var ticks: [Tick] = []
         calendar.enumerateDates(

@@ -195,6 +195,15 @@ enum ClaudeCostScanner {
         )
     }
 
+    /// Byte-level prefilter, matching `CodexCostScanner.tokenCountMarker` and
+    /// `GrokCostScanner.turnCompletedMarker`. Claude transcripts are mostly
+    /// user turns, `tool_result` bodies (often hundreds of KB), progress, and
+    /// snapshots that carry no `message.usage` object — skipping
+    /// `JSONSerialization` on those lines avoids allocating huge ObjC object
+    /// graphs only to discard them immediately.
+    nonisolated private static let usageKeyMarker = Data("\"usage\"".utf8)
+    nonisolated private static let unicodeEscapeMarker = Data("\\u".utf8)
+
     /// Decodes one transcript line into a usage event, or `nil` when the line is
     /// not one (blank, malformed, or a non-usage record).
     ///
@@ -204,12 +213,19 @@ enum ClaudeCostScanner {
     /// oversized by its content leaves nothing decodable in the retained prefix
     /// — every token in it used to be lost silently.
     nonisolated private static func usageEvent(from line: FileLineReader.Line, url: URL) -> ClaudeUsageEvent? {
-        if !line.bytes.isEmpty,
+        // swiftlint:disable contains_over_range_nil_comparison
+        let hasPrefixUsage = !line.bytes.isEmpty
+            && (line.bytes.range(of: Self.usageKeyMarker) != nil
+                || line.bytes.range(of: Self.unicodeEscapeMarker) != nil)
+        // swiftlint:enable contains_over_range_nil_comparison
+        if hasPrefixUsage,
            let json = try? JSONSerialization.jsonObject(with: line.bytes) as? [String: Any],
            let event = Self.usageEvent(json: json, url: url) {
             return event
         }
         guard line.wasTruncated else { return nil }
+        // swiftlint:disable:next contains_over_range_nil_comparison
+        guard line.truncatedTail.range(of: Self.usageKeyMarker) != nil else { return nil }
         return Self.usageEvent(json: Self.salvagedJSON(from: line), url: url)
     }
 

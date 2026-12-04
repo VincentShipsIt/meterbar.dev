@@ -113,6 +113,73 @@ nonisolated public final class SharedDataStore: @unchecked Sendable {
         }
     }
 
+    /// Saves both shared snapshots on `ioQueue` and triggers widget timeline
+    /// reloads once after both files finish writing, avoiding back-to-back
+    /// WidgetKit IPC reloads on every refresh cycle while still tracking each
+    /// file's write failure independently.
+    func save(metrics: [ServiceType: UsageMetrics], accountMetrics snapshots: [AccountUsageSnapshot]) {
+        let preparedMetrics = prepareMetricsPayload(metrics)
+        let preparedAccounts = prepareAccountMetricsPayload(snapshots)
+
+        ioQueue.async { [weak self] in
+            guard let self else { return }
+            let wroteMetrics = self.writePrepared(preparedMetrics, for: .metrics, label: "shared metrics")
+            let wroteAccounts = self.writePrepared(
+                preparedAccounts,
+                for: .accountMetrics,
+                label: "shared account metrics"
+            )
+            if wroteMetrics || wroteAccounts {
+                self.didWrite()
+            }
+        }
+    }
+
+    private enum PreparedWrite {
+        case ready(Data, URL)
+        case failed(String)
+    }
+
+    private func prepareMetricsPayload(_ metrics: [ServiceType: UsageMetrics]) -> PreparedWrite {
+        guard let fileURL = metricsFileURL else {
+            AppLog.storage.error("App Group container unavailable; enable App Groups for the app and widget targets.")
+            return .failed("App Group container unavailable")
+        }
+        guard let data = MetricsCodec.encode(metrics) else {
+            AppLog.storage.error("Failed to encode shared metrics")
+            return .failed("metrics could not be encoded")
+        }
+        return .ready(data, fileURL)
+    }
+
+    private func prepareAccountMetricsPayload(_ snapshots: [AccountUsageSnapshot]) -> PreparedWrite {
+        guard let fileURL = accountMetricsFileURL,
+              let data = MetricsCodec.encodeAccounts(snapshots) else {
+            AppLog.storage.error("Failed to prepare shared account metrics")
+            return .failed("account metrics could not be prepared")
+        }
+        return .ready(data, fileURL)
+    }
+
+    private func writePrepared(_ prepared: PreparedWrite, for target: Target, label: String) -> Bool {
+        switch prepared {
+        case let .failed(reason):
+            writeFailures[target] = reason
+            return false
+        case let .ready(data, fileURL):
+            do {
+                try SecureFileWriter.write(data, to: fileURL)
+                writeFailures[target] = nil
+                return true
+            } catch {
+                let reason = SecureFileWriterError.logDescription(for: error)
+                writeFailures[target] = reason
+                AppLog.storage.error("Failed to save \(label, privacy: .public): \(reason, privacy: .public)")
+                return false
+            }
+        }
+    }
+
     /// Why a metrics save made since the previous call did not reach disk, or
     /// nil when the latest save of each file did. A failure is forgotten once a
     /// later save of the same file succeeds. Waits for pending writes, and

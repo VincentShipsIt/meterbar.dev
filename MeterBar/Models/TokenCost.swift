@@ -3,7 +3,7 @@ import MeterBarShared
 
 // Public: part of the MeterBar library's API surface consumed by the
 // meterbar CLI (`meterbar cost` reads the app's cached CostSummary).
-nonisolated public struct TokenCost: Codable, Identifiable, Sendable {
+nonisolated public struct TokenCost: Codable, Equatable, Identifiable, Sendable {
     public var id: String { provider.rawValue }
 
     public let provider: ServiceType
@@ -101,7 +101,7 @@ nonisolated public struct TokenCost: Codable, Identifiable, Sendable {
     }
 }
 
-nonisolated public struct TokenUsageBreakdown: Codable, Identifiable, Sendable {
+nonisolated public struct TokenUsageBreakdown: Codable, Equatable, Identifiable, Sendable {
     public var id: String { "\(provider.rawValue)-\(name)" }
 
     public let provider: ServiceType
@@ -188,7 +188,7 @@ nonisolated public struct TokenUsageBreakdown: Codable, Identifiable, Sendable {
     }
 }
 
-nonisolated public struct DailyTokenUsage: Codable, Identifiable, Sendable {
+nonisolated public struct DailyTokenUsage: Codable, Equatable, Identifiable, Sendable {
     public var id: String { "\(provider.rawValue)-\(Self.dayFormatter.string(from: date))" }
 
     public let date: Date
@@ -326,7 +326,7 @@ nonisolated extension DailyTokenUsage {
 /// Hourly rows intentionally stop at the same aggregate shape as daily rows:
 /// the seven-day activity heatmap needs provider totals, not model or project
 /// attribution. `date` is always the start of the represented local hour.
-nonisolated public struct HourlyTokenUsage: Codable, Identifiable, Sendable {
+nonisolated public struct HourlyTokenUsage: Codable, Equatable, Identifiable, Sendable {
     public var id: String { "\(provider.rawValue)-\(date.timeIntervalSinceReferenceDate)" }
 
     public let date: Date
@@ -450,7 +450,7 @@ nonisolated extension ServiceType {
     }
 }
 
-nonisolated public struct CostSummary: Codable, Sendable {
+nonisolated public struct CostSummary: Codable, Equatable, Sendable {
     enum LocalScanCompletion: String, Codable, Sendable {
         case complete
         case incomplete

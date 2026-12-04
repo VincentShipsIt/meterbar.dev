@@ -32,6 +32,7 @@ final class OpenRouterService: ObservableObject {
 
     private let keychain: KeychainManager
     private let fetchData: @Sendable (URLRequest) async throws -> Data
+    private let accessCache = KeyedBriefAccessCache<UUID>()
 
     init(
         keychain: KeychainManager = .shared,
@@ -59,12 +60,20 @@ final class OpenRouterService: ObservableObject {
         hasKey(for: account.id)
     }
 
+    /// Main-actor UI access probe backed by `KeyedBriefAccessCache`, keeping
+    /// repeated `SecItemCopyMatching` IPC off SwiftUI rebuilds. Invalidated on
+    /// key saves and removals; `canAccess(account:)` stays authoritative.
+    func cachedCanAccess(account: OpenRouterAccount) -> Bool {
+        accessCache.value(for: account.id) { hasKey(for: account.id) }
+    }
+
     @discardableResult
     func saveAPIKey(_ value: String, for accountID: UUID) -> Bool {
         let key = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty, keychain.save(key: Self.keychainKey(for: accountID), value: key) else {
             return false
         }
+        accessCache.invalidate(for: accountID)
         accountLastErrors[accountID] = nil
         // Saving one key does not heal a different key's failure, so the
         // aggregate clears only when no managed key is still failing.
@@ -77,6 +86,7 @@ final class OpenRouterService: ObservableObject {
     @discardableResult
     func removeAPIKey(for accountID: UUID) -> Bool {
         let deleted = keychain.delete(key: Self.keychainKey(for: accountID))
+        accessCache.invalidate(for: accountID)
         accountLastErrors[accountID] = nil
         latestAccountObservations[accountID] = nil
         accountIsFreeTier[accountID] = nil

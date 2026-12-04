@@ -98,6 +98,37 @@ final class UsageRefreshConfigurationStoreTests: XCTestCase {
         )
     }
 
+    func testIdenticalWriteSkipsUnnecessaryFileReplacement() throws {
+        XCTAssertTrue(
+            UsageRefreshConfigurationStore.write(["a", "b"], fileName: "stable.json", directory: tempDirectory)
+        )
+        let url = tempDirectory.appendingPathComponent("stable.json")
+        let initialInode = try FileManager.default.attributesOfItem(atPath: url.path)[.systemFileNumber] as? UInt64
+
+        XCTAssertTrue(
+            UsageRefreshConfigurationStore.write(["a", "b"], fileName: "stable.json", directory: tempDirectory)
+        )
+        let repeatedInode = try FileManager.default.attributesOfItem(atPath: url.path)[.systemFileNumber] as? UInt64
+
+        XCTAssertNotNil(initialInode)
+        XCTAssertEqual(repeatedInode, initialInode, "identical contents should not rewrite the file")
+
+        XCTAssertTrue(
+            UsageRefreshConfigurationStore.write(["a", "c"], fileName: "stable.json", directory: tempDirectory)
+        )
+        let updatedData = try Data(contentsOf: url)
+        XCTAssertEqual(try JSONDecoder().decode([String].self, from: updatedData), ["a", "c"])
+
+        // A file with looser permissions must still be replaced at 0600 even
+        // when its bytes already match.
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+        XCTAssertTrue(
+            UsageRefreshConfigurationStore.write(["a", "c"], fileName: "stable.json", directory: tempDirectory)
+        )
+        let repairedMode = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber
+        XCTAssertEqual(repairedMode?.intValue, Int(SecureFileWriter.privateFile))
+    }
+
     func testLegacyRefreshConfigurationWithoutOptionalProjectionsUsesDefaultProfiles() throws {
         UsageRefreshConfigurationStore.saveVisibility([], directory: tempDirectory)
         UsageRefreshConfigurationStore.saveClaudeAccounts([.defaultAccount], directory: tempDirectory)

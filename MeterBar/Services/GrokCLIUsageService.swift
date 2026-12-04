@@ -30,6 +30,7 @@ final class GrokCLIUsageService: ObservableObject {
     /// can pin "now" to the day its captured fixture was taken, rather than
     /// racing the wall clock into a date where every fixture has expired.
     nonisolated private let now: @Sendable () -> Date
+    private let accessCache = KeyedBriefAccessCache<UUID>()
 
     init(
         binaryPathProvider: @escaping @Sendable () -> String? = {
@@ -84,6 +85,12 @@ final class GrokCLIUsageService: ObservableObject {
 
     nonisolated func canAccess(account: GrokAccount) -> Bool {
         isCLIInstalled && authAvailableProvider(account)
+    }
+
+    /// Main-actor UI access probe backed by `KeyedBriefAccessCache`, keeping
+    /// repeated `PATH` walks and profile auth `stat`s off SwiftUI rebuilds.
+    func cachedCanAccess(account: GrokAccount) -> Bool {
+        accessCache.value(for: account.id) { canAccess(account: account) }
     }
 
     /// Whether the `grok` binary itself resolves, independent of any profile's
