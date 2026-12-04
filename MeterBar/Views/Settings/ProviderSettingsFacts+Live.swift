@@ -67,7 +67,7 @@ extension ProviderSettingsFacts {
                 )
             case .antigravity:
                 (
-                    AntigravityService.shared.hasAccess,
+                    AntigravityService.shared.cachedHasAccess,
                     nil,
                     nil,
                     AntigravityService.shared.lastError?.localizedDescription

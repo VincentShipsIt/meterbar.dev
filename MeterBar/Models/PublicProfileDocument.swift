@@ -19,6 +19,16 @@ nonisolated struct PublicProfileDocument: Codable, Equatable, Sendable {
     /// Days in `Receipt.dailyTokens`; the card's chart week.
     static let receiptDayCount = 7
     static let maxProviders = 12
+
+    /// The wire identities `docs/public-profile-contract.md` lists, and the
+    /// site accepts. Spelled out rather than derived from `ServiceType.allCases`
+    /// on purpose: the site rejects the whole upload when one provider is
+    /// unknown, so a provider added to the app stays off the public profile
+    /// until the contract and the site list it.
+    static let contractServices: Set<ServiceType> = [
+        .claudeCode, .codexCli, .xai, .openRouter, .kimiCode,
+        .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform, .antigravity
+    ]
     static let maxWindowsPerProvider = 6
     static let maxModels = 3
 
@@ -93,11 +103,12 @@ nonisolated struct PublicProfileDocument: Codable, Equatable, Sendable {
         snapshots: [ProviderSnapshot],
         plans: [ServiceType: String],
         costSummary: CostSummary?,
-        now: Date = Date()
+        now: Date = Date(),
+        publishableServices: Set<ServiceType> = PublicProfileDocument.contractServices
     ) -> PublicProfileDocument {
         typealias Card = (snapshot: ProviderSnapshot, limits: [SnapshotLimit], windows: [Window])
         let cards = snapshots.compactMap { snapshot -> Card? in
-            guard snapshot.hasMetrics else { return nil }
+            guard publishableServices.contains(snapshot.service), snapshot.hasMetrics else { return nil }
             let limits = Array(quotaLimits(of: snapshot).filter { sanitizedLabel($0.title) != nil }
                 .prefix(maxWindowsPerProvider))
             let windows = limits.compactMap { window(for: $0, now: now) }

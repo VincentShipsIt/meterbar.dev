@@ -541,7 +541,7 @@ enum ProviderSnapshotBuilder {
                     .githubCopilot: stores.githubCopilotService.hasAccess,
                     .museCode: stores.museCodeService.hasAccess,
                     .claudePlatform: stores.claudePlatformService.hasAccess,
-                    .antigravity: stores.antigravityService.hasAccess
+                    .antigravity: stores.antigravityService.cachedHasAccess
                 ],
                 simpleProviderNotes: [
                     .githubCopilot: stores.githubCopilotService.supportNote,

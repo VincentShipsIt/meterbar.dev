@@ -451,6 +451,42 @@ final class PublicProfileDocumentTests: XCTestCase {
 
     // MARK: - Helpers
 
+    func testProvidersOutsideTheContractAreDroppedAndTakeNoSlot() {
+        let claude = publishableSnapshot(service: .claudeCode)
+        let unlisted = publishableSnapshot(service: .antigravity)
+        let document = PublicProfileDocument.make(
+            snapshots: [unlisted, claude],
+            plans: [:],
+            costSummary: nil,
+            now: now,
+            publishableServices: [.claudeCode]
+        )
+        XCTAssertEqual(document.providers.map(\.provider), ["Claude Code"])
+    }
+
+    func testContractServicesMatchTheDocumentedWireIdentities() {
+        XCTAssertEqual(
+            Set(PublicProfileDocument.contractServices.map(\.rawValue)),
+            [
+                "Claude Code", "Codex CLI", "xAI", "OpenRouter", "Kimi Code",
+                "Z.ai Coding Plan", "GitHub Copilot", "Muse Code", "Claude Platform", "Antigravity"
+            ]
+        )
+    }
+
+    private func publishableSnapshot(service: ServiceType) -> ProviderSnapshot {
+        ProviderSnapshotBuilder.snapshot(
+            title: "private", service: service,
+            metrics: UsageMetrics(
+                service: service,
+                sessionLimit: UsageLimit(used: 20, total: 100, resetTime: now.addingTimeInterval(3600)),
+                weeklyLimit: UsageLimit(used: 30, total: 100, resetTime: now.addingTimeInterval(86400)),
+                lastUpdated: now
+            ),
+            emptyDetail: ""
+        )
+    }
+
     private func make(
         snapshots: [ProviderSnapshot] = [],
         plans: [ServiceType: String] = [:],

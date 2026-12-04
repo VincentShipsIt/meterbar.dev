@@ -81,6 +81,23 @@ final class UsageRefreshConfigurationStoreTests: XCTestCase {
         XCTAssertEqual(projectedGrok.enabledAccounts.map(\.name), ["Build"])
     }
 
+    func testWriteReportsSuccessAndFailure() throws {
+        XCTAssertTrue(
+            UsageRefreshConfigurationStore.write(["a"], fileName: "probe.json", directory: tempDirectory)
+        )
+        XCTAssertFalse(
+            UsageRefreshConfigurationStore.write(["a"], fileName: "probe.json", directory: nil),
+            "no container means nothing was written"
+        )
+
+        let notADirectory = tempDirectory.appendingPathComponent("not-a-directory")
+        try Data().write(to: notADirectory)
+        XCTAssertFalse(
+            UsageRefreshConfigurationStore.write(["a"], fileName: "probe.json", directory: notADirectory),
+            "a failed write is reported instead of swallowed"
+        )
+    }
+
     func testLegacyRefreshConfigurationWithoutOptionalProjectionsUsesDefaultProfiles() throws {
         UsageRefreshConfigurationStore.saveVisibility([], directory: tempDirectory)
         UsageRefreshConfigurationStore.saveClaudeAccounts([.defaultAccount], directory: tempDirectory)

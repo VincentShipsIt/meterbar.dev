@@ -77,7 +77,9 @@ DELETE /api/profile/<slug>   Authorization: Bearer <publishKey>
   `GitHub Copilot`, `Muse Code`, `Claude Platform`, or `Antigravity`. The
   site validates these wire identities; older `Cursor` and `Grok` uploads remain accepted.
   Providers without a dedicated color render with a neutral mark. Unknown
-  wire identities are rejected rather than stored. Only quota windows are published;
+  wire identities are rejected rather than stored, so the app only publishes
+  providers listed here and drops any other before upload. Add a provider to
+  this list and to the site before it can appear on a public profile. Only quota windows are published;
   currency budgets are omitted, including Copilot's monthly dollar budget.
   A currency-only provider does not acquire an invented quota window.
 - `name` is the provider's display name, with an ordinal for a second account
