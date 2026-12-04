@@ -26,7 +26,8 @@ struct AntigravityServiceDependencies: Sendable {
     var binaryModificationDate: @Sendable (_ binaryPath: String) -> Date?
     var now: @Sendable () -> Date
     var minimumInterval: TimeInterval
-    var run: @Sendable (_ binaryPath: String, _ arguments: [String]) async -> AntigravityProcessOutput
+    var run: @Sendable (_ binaryPath: String, _ arguments: [String], _ timeout: TimeInterval) async
+        -> AntigravityProcessOutput
 
     static let live = AntigravityServiceDependencies(
         isEnabled: { AntigravityService.isEnabled() },
@@ -41,11 +42,18 @@ struct AntigravityServiceDependencies: Sendable {
 /// Production process launch through `ManagedProcess`, so a hung `agy` is
 /// killed with its whole process group when the timeout fires.
 nonisolated enum AntigravityLiveProcess {
-    static let timeout: TimeInterval = 60
+    /// One refresh may run both, and `meterbar refresh` gives up after 60s by
+    /// default, so the two together must stay under that.
+    static let versionTimeout: TimeInterval = 10
+    static let usageTimeout: TimeInterval = 30
     /// The JSON is a few KB. The cap only bounds a pathological child.
     static let maxCaptureBytes = 1_024 * 1_024
 
-    static func run(binaryPath: String, arguments: [String]) async -> AntigravityProcessOutput {
+    static func run(
+        binaryPath: String,
+        arguments: [String],
+        timeout: TimeInterval = usageTimeout
+    ) async -> AntigravityProcessOutput {
         let cancellation = ManagedProcess.Cancellation()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -184,7 +192,13 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
         let task = Task { try await self.perform() }
         inFlight = task
         defer { inFlight = nil }
-        return try await task.value
+        // `task` is unstructured, so cancelling this caller must be forwarded
+        // by hand or the `agy` process outlives a refresh that gave up on it.
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
     }
 
     // MARK: - Run
@@ -206,7 +220,10 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
             throw ServiceError.notAuthenticated
         }
         let run = dependencies.run
-        let output = await run(binaryPath, Self.usageArguments)
+        let output = await run(binaryPath, Self.usageArguments, AntigravityLiveProcess.usageTimeout)
+        // A cancelled run reports as timed out. Neither that nor the partial
+        // output is an answer, so it must not be remembered or replayed.
+        try Task.checkCancellation()
         return try interpret(output, sentAt: sentAt)
     }
 
@@ -219,7 +236,8 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
             isSupported = versionCheck.isSupported
         } else {
             let run = dependencies.run
-            let output = await run(binaryPath, Self.versionArguments)
+            let output = await run(binaryPath, Self.versionArguments, AntigravityLiveProcess.versionTimeout)
+            try Task.checkCancellation()
             switch output.termination {
             case .launchFailed:
                 try fail(.apiError("Request failed"), note: AntigravityCopy.notInstalled, at: sentAt)

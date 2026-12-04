@@ -363,6 +363,17 @@ final class AntigravityServiceTests: XCTestCase {
         XCTAssertEqual(missing.termination, .launchFailed)
     }
 
+    func testTheLiveRunnerStopsAHungProcessAtTheGivenTimeout() async {
+        let started = Date()
+        let hung = await AntigravityLiveProcess.run(
+            binaryPath: "/bin/sleep",
+            arguments: ["30"],
+            timeout: 0.3
+        )
+        XCTAssertEqual(hung.termination, .timedOut)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 10)
+    }
+
     func testLiveEnvironmentAugmentsPathAndSuppressesAutoUpdate() {
         let environment = AntigravityLiveProcess.environment(base: ["PATH": "/usr/bin", "HOME": "/Users/x"])
         XCTAssertEqual(environment["AGY_CLI_DISABLE_AUTO_UPDATE"], "true")
@@ -701,6 +712,50 @@ final class AntigravityServiceTests: XCTestCase {
         XCTAssertEqual(message, expected, line: line)
     }
 
+    func testCancellingTheFetchStopsTheRunningProcessAndIsNotRemembered() async throws {
+        let harness = Harness(now: origin)
+        harness.blocksUsageRunUntilCancelled = true
+
+        let fetch = Task { try await harness.service.fetchUsageMetrics() }
+        for _ in 0..<400 where !harness.usageRunStarted {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertTrue(harness.usageRunStarted)
+
+        fetch.cancel()
+        do {
+            _ = try await fetch.value
+            XCTFail("a cancelled fetch must not return metrics")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
+        XCTAssertTrue(harness.usageRunSawCancellation, "the cancel must reach the running process")
+
+        // The cancelled run is not an answer: the next refresh asks again
+        // instead of replaying a timeout for two minutes.
+        harness.blocksUsageRunUntilCancelled = false
+        harness.enqueue(harness.quota())
+        let metrics = try await harness.service.fetchUsageMetrics()
+        XCTAssertEqual(metrics.sessionLimit?.used ?? -1, 25, accuracy: 0.001)
+        XCTAssertNil(harness.service.lastError)
+    }
+
+    func testRunTimeoutsFitInsideTheCLIDefaultTimeout() async throws {
+        let harness = Harness(now: origin)
+        harness.enqueue(harness.quota())
+
+        _ = try await harness.service.fetchUsageMetrics()
+
+        XCTAssertEqual(
+            harness.timeouts,
+            [AntigravityLiveProcess.versionTimeout, AntigravityLiveProcess.usageTimeout]
+        )
+        XCTAssertLessThan(
+            AntigravityLiveProcess.versionTimeout + AntigravityLiveProcess.usageTimeout,
+            UsageRefreshCLI.defaultTimeout
+        )
+    }
+
     private func assertNoSecrets(in values: [String?], line: UInt = #line) {
         for value in values.compactMap({ $0 }) {
             XCTAssertFalse(value.contains(Harness.secret), line: line)
@@ -732,6 +787,10 @@ private nonisolated final class Harness: @unchecked Sendable {
     private var storedCalls: [Call] = []
     private var storedVersionCalls: [Call] = []
     private var storedArguments: [[String]] = []
+    private var storedTimeouts: [TimeInterval] = []
+    private var blocksUsage = false
+    private var usageStarted = false
+    private var usageSawCancellation = false
     private var storedVersionAnswer = Harness.version("1.1.11")
     private var modified: Date? = Date(timeIntervalSince1970: 1_700_000_000)
     private var queued: [AntigravityProcessOutput] = []
@@ -779,6 +838,27 @@ private nonisolated final class Harness: @unchecked Sendable {
     var calls: [Call] { locked { storedCalls } }
     var versionCalls: [Call] { locked { storedVersionCalls } }
     var allArguments: [[String]] { locked { storedArguments } }
+    /// The timeout each run was given, `--version` and usage alike.
+    var timeouts: [TimeInterval] { locked { storedTimeouts } }
+
+    /// Makes the usage run hang like a stuck `agy` until its task is cancelled.
+    var blocksUsageRunUntilCancelled: Bool {
+        get { locked { blocksUsage } }
+        set { locked { blocksUsage = newValue } }
+    }
+
+    var usageRunStarted: Bool { locked { usageStarted } }
+    var usageRunSawCancellation: Bool { locked { usageSawCancellation } }
+
+    fileprivate func hangUntilCancelled() async -> AntigravityProcessOutput {
+        locked { usageStarted = true }
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        locked { usageSawCancellation = true }
+        // What the live process reports once it has been killed.
+        return AntigravityProcessOutput(termination: .timedOut, stdout: Data(), stderr: Data())
+    }
     var binaryLookups: Int { locked { lookups } }
 
     func enqueue(_ output: AntigravityProcessOutput) {
@@ -816,9 +896,14 @@ private nonisolated final class Harness: @unchecked Sendable {
         }
     }
 
-    fileprivate func run(_ binary: String, _ arguments: [String]) -> AntigravityProcessOutput {
+    fileprivate func run(
+        _ binary: String,
+        _ arguments: [String],
+        _ timeout: TimeInterval
+    ) -> AntigravityProcessOutput {
         locked {
             storedArguments.append(arguments)
+            storedTimeouts.append(timeout)
             if arguments == AntigravityService.versionArguments {
                 storedVersionCalls.append(Call(binary: binary, arguments: arguments))
                 if switchOffOnVersionCheck { isEnabled = false }
@@ -850,8 +935,13 @@ private nonisolated final class Harness: @unchecked Sendable {
                 binaryModificationDate: { _ in self.harness?.modificationDate },
                 now: { self.harness?.now ?? Date() },
                 minimumInterval: AntigravityService.minimumRequestInterval,
-                run: { binary, arguments in
-                    self.harness?.run(binary, arguments)
+                run: { binary, arguments, timeout in
+                    if arguments == AntigravityService.usageArguments,
+                       self.harness?.blocksUsageRunUntilCancelled == true {
+                        return await self.harness?.hangUntilCancelled()
+                            ?? AntigravityProcessOutput(termination: .launchFailed, stdout: Data(), stderr: Data())
+                    }
+                    return self.harness?.run(binary, arguments, timeout)
                         ?? AntigravityProcessOutput(termination: .launchFailed, stdout: Data(), stderr: Data())
                 }
             )
