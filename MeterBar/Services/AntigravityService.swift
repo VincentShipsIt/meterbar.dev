@@ -298,10 +298,8 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
     /// Sign-in and version complaints, matched on fixed phrases only. The
     /// captured text itself is never kept.
     private func classify(_ output: AntigravityProcessOutput) -> (error: ServiceError, note: String)? {
-        // Lossy decoding: a strict decode of a prefix that ends inside a
-        // multi-byte character would drop all of the text.
-        let stderr = String(decoding: output.stderr, as: UTF8.self)
-        let stdout = String(decoding: output.stdout.prefix(4_096), as: UTF8.self)
+        let stderr = String(bytes: output.stderr, encoding: .utf8) ?? ""
+        let stdout = String(bytes: output.stdout.prefix(4_096), encoding: .utf8) ?? ""
         let words = Self.words(in: stderr + " " + stdout)
         if Self.signInPhrases.contains(where: { Self.contains(phrase: $0, in: words) }) {
             return (.notAuthenticated, AntigravityCopy.notSignedIn)

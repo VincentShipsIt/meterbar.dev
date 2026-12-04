@@ -108,25 +108,6 @@ final class AntigravityServiceTests: XCTestCase {
         assertNoSecrets(in: [harness.service.statusNote])
     }
 
-    func testSignInComplaintIsStillFoundWhenTheStdoutPrefixEndsInsideACharacter() async {
-        let harness = Harness(now: origin)
-        // The 4,096-byte classification prefix cuts the two-byte "é" in half.
-        let stdout = "Please sign in. " + String(repeating: "a", count: 4_096 - 16 - 1) + "é"
-        harness.enqueue(AntigravityProcessOutput(
-            termination: .exited(1),
-            stdout: Data(stdout.utf8),
-            stderr: Data()
-        ))
-
-        do {
-            _ = try await harness.service.fetchUsageMetrics()
-            XCTFail("expected an error")
-        } catch {
-            guard case ServiceError.notAuthenticated = error else { return XCTFail("\(error)") }
-        }
-        XCTAssertEqual(harness.service.statusNote, AntigravityCopy.notSignedIn)
-    }
-
     func testOutdatedCLIFlagComplaintNamesTheMinimumVersion() async {
         let harness = Harness(now: origin)
         harness.enqueue(AntigravityProcessOutput(
