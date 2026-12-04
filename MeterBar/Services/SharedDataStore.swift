@@ -121,7 +121,7 @@ nonisolated public final class SharedDataStore: @unchecked Sendable {
     func consumeWriteFailure() -> String? {
         ioQueue.sync {
             defer { writeFailures.removeAll() }
-            return writeFailures.sorted { $0.key.rawValue < $1.key.rawValue }.first?.value
+            return writeFailures.min { $0.key.rawValue < $1.key.rawValue }?.value
         }
     }
 
