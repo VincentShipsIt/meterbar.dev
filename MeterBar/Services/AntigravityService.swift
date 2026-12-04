@@ -228,34 +228,30 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
     }
 
     /// Throws unless this binary is new enough to be asked for usage. Only a
-    /// clean answer about a file with a known date is remembered.
+    /// supported answer about a file with a known date is remembered: a refusal
+    /// is asked again next time, so a glitched `--version` cannot lock the
+    /// provider out until the binary changes.
     private func requireSupportedVersion(of binaryPath: String, at sentAt: Date) async throws {
         let modifiedAt = dependencies.binaryModificationDate(binaryPath)
-        let isSupported: Bool
         if let versionCheck, versionCheck.binaryPath == binaryPath, versionCheck.modifiedAt == modifiedAt {
-            isSupported = versionCheck.isSupported
-        } else {
-            let run = dependencies.run
-            let output = await run(binaryPath, Self.versionArguments, AntigravityLiveProcess.versionTimeout)
-            try Task.checkCancellation()
-            switch output.termination {
-            case .launchFailed:
-                try fail(.apiError("Request failed"), note: AntigravityCopy.notInstalled, at: sentAt)
-            case .timedOut:
-                try fail(.apiError("Request timed out"), note: nil, at: sentAt)
-            case .exited:
-                break
-            }
-            isSupported = AntigravityCLIVersion.isSupported(output)
-            if output.termination == .exited(0), let modifiedAt {
-                versionCheck = VersionCheck(binaryPath: binaryPath, modifiedAt: modifiedAt, isSupported: isSupported)
-            } else {
-                versionCheck = nil
-            }
+            return
         }
-        guard isSupported else {
+        versionCheck = nil
+        let run = dependencies.run
+        let output = await run(binaryPath, Self.versionArguments, AntigravityLiveProcess.versionTimeout)
+        try Task.checkCancellation()
+        switch output.termination {
+        case .launchFailed:
+            try fail(.apiError("Request failed"), note: AntigravityCopy.notInstalled, at: sentAt)
+        case .timedOut:
+            try fail(.apiError("Request timed out"), note: nil, at: sentAt)
+        case .exited:
+            break
+        }
+        guard AntigravityCLIVersion.isSupported(output) else {
             try fail(.apiError("Request failed"), note: AntigravityCopy.outdated, at: sentAt)
         }
+        versionCheck = modifiedAt.map { VersionCheck(binaryPath: binaryPath, modifiedAt: $0) }
     }
 
     private func interpret(_ output: AntigravityProcessOutput, sentAt: Date) throws -> UsageMetrics {
@@ -284,6 +280,13 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
                let classified = classify(output) {
                 try fail(classified.error, note: classified.note, at: sentAt)
             }
+            // Readable JSON that reports its own non-SUCCESS status is the
+            // CLI saying it could not answer (signed out, for one), not a
+            // quota shape that drifted.
+            if let reported = AntigravityUsageParser.reportedFailure(in: output.stdout) {
+                let classified = Self.classify(text: reported)
+                try fail(classified?.error ?? .apiError("Request failed"), note: classified?.note, at: sentAt)
+            }
             try fail(ServiceSupport.serviceError(from: error), note: AntigravityCopy.unreadable, at: sentAt)
         }
     }
@@ -298,16 +301,22 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
     /// Sign-in and version complaints, matched on fixed phrases only. The
     /// captured text itself is never kept.
     private func classify(_ output: AntigravityProcessOutput) -> (error: ServiceError, note: String)? {
-        let stderr = String(bytes: output.stderr, encoding: .utf8) ?? ""
-        let stdout = String(bytes: output.stdout.prefix(4_096), encoding: .utf8) ?? ""
-        let words = Self.words(in: stderr + " " + stdout)
-        if Self.signInPhrases.contains(where: { Self.contains(phrase: $0, in: words) }) {
+        // Lossy on purpose: the 4 KB slice can end inside a character, and a
+        // strict decode would throw the whole complaint away.
+        let stderr = String(decoding: output.stderr, as: UTF8.self)
+        let stdout = String(decoding: output.stdout.prefix(4_096), as: UTF8.self)
+        return Self.classify(text: stderr + " " + stdout)
+    }
+
+    private static func classify(text: String) -> (error: ServiceError, note: String)? {
+        let words = Self.words(in: text)
+        if signInPhrases.contains(where: { contains(phrase: $0, in: words) }) {
             return (.notAuthenticated, AntigravityCopy.notSignedIn)
         }
         let versionPhrases = [
             "unknown flag", "unknown option", "unrecognized", "invalid flag", "unexpected argument"
         ]
-        if versionPhrases.contains(where: { Self.contains(phrase: $0, in: words) }) {
+        if versionPhrases.contains(where: { contains(phrase: $0, in: words) }) {
             return (.apiError("Request failed"), AntigravityCopy.outdated)
         }
         return nil
@@ -320,7 +329,7 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
         "please sign in", "please log in", "please login", "please authenticate",
         "to sign in", "to log in", "sign in to continue", "log in to continue",
         "sign in again", "log in again", "sign in required", "log in required", "login required",
-        "must sign in", "must log in", "need to sign in", "need to log in",
+        "must sign in", "must log in", "need to sign in", "need to log in", "signed out", "logged out",
         "authentication required", "authentication failed", "failed to authenticate"
     ]
 
@@ -380,11 +389,10 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
         return replay.metrics ?? UsageMetrics(service: .antigravity)
     }
 
-    /// One `--version` answer, valid while the same file stays in place.
+    /// One supported `--version` answer, valid while the same file stays in place.
     private struct VersionCheck {
         let binaryPath: String
         let modifiedAt: Date
-        let isSupported: Bool
     }
 
     /// Interval replay. One CLI, one account, one clock.

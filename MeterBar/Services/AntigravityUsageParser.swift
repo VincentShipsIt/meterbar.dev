@@ -70,6 +70,18 @@ nonisolated enum AntigravityUsageParser {
         throw ServiceError.parsingError(nil)
     }
 
+    /// The status and message of an object that reports a `status` other than
+    /// SUCCESS, or nil. Meant for classifying a failure the CLI described
+    /// itself; the text is read once and never stored.
+    static func reportedFailure(in data: Data) -> String? {
+        for case let document as [String: Any] in jsonDocuments(in: data) {
+            guard let status = trimmed(document["status"]), status.uppercased() != "SUCCESS" else { continue }
+            let detail = ["response", "error", "message"].compactMap { trimmed(document[$0]) }
+            return ([status] + detail).joined(separator: " ")
+        }
+        return nil
+    }
+
     // MARK: - Documents
 
     /// The whole output when it is JSON, otherwise every top-level object found
