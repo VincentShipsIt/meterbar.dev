@@ -84,6 +84,34 @@ final class SharedDataStoreTests: XCTestCase {
         XCTAssertNotNil(store.consumeWriteFailure())
     }
 
+    func testLaterSuccessfulSaveClearsAnEarlierFailure() throws {
+        let location = try makeUnwritableDirectory()
+        let store = SharedDataStore(directoryOverride: location) {}
+
+        store.saveMetrics([.claudeCode: MetricsFixtures.claudeCode()])
+        store.flushPendingWrites()
+        try FileManager.default.removeItem(at: location)
+        try FileManager.default.createDirectory(at: location, withIntermediateDirectories: true)
+        store.saveMetrics([.claudeCode: MetricsFixtures.claudeCode()])
+
+        XCTAssertNil(store.consumeWriteFailure(), "the file on disk is current again")
+        try FileManager.default.removeItem(at: location)
+    }
+
+    func testSuccessfulSaveOfOneFileDoesNotHideAFailureOfTheOther() throws {
+        let location = try makeUnwritableDirectory()
+        let store = SharedDataStore(directoryOverride: location) {}
+
+        store.saveMetrics([.claudeCode: MetricsFixtures.claudeCode()])
+        store.flushPendingWrites()
+        try FileManager.default.removeItem(at: location)
+        try FileManager.default.createDirectory(at: location, withIntermediateDirectories: true)
+        store.saveAccountMetrics([])
+
+        XCTAssertNotNil(store.consumeWriteFailure(), "metrics.json is still stale")
+        try FileManager.default.removeItem(at: location)
+    }
+
     /// A "directory" that is really a file, so every write beneath it fails
     /// whatever permissions the writer would otherwise repair.
     private func makeUnwritableDirectory() throws -> URL {

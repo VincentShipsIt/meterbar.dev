@@ -1,5 +1,6 @@
 import Foundation
 import MeterBarShared
+import os
 
 /// Cross-process provider configuration needed for a safe CLI refresh.
 ///
@@ -134,12 +135,27 @@ nonisolated enum UsageRefreshConfigurationStore {
         return Set(raw.compactMap(ServiceType.init(rawValue:)))
     }
 
-    private static func write<T: Encodable>(_ value: T, fileName: String, directory: URL?) {
-        guard let directory,
-              let data = try? JSONEncoder().encode(value) else {
-            return
+    /// Writes one projection file. A failure is logged without paths and
+    /// reported to the caller, because a stale projection changes what the CLI
+    /// treats as enabled and must not pass silently.
+    @discardableResult
+    static func write<T: Encodable>(_ value: T, fileName: String, directory: URL?) -> Bool {
+        guard let directory else { return false }
+        let data: Data
+        do {
+            data = try JSONEncoder().encode(value)
+        } catch {
+            AppLog.storage.error("Failed to encode \(fileName, privacy: .public)")
+            return false
         }
-        try? SecureFileWriter.write(data, to: directory.appendingPathComponent(fileName))
+        do {
+            try SecureFileWriter.write(data, to: directory.appendingPathComponent(fileName))
+            return true
+        } catch {
+            let reason = SecureFileWriterError.logDescription(for: error)
+            AppLog.storage.error("Failed to write \(fileName, privacy: .public): \(reason, privacy: .public)")
+            return false
+        }
     }
 
     private static func read<T: Decodable>(fileName: String, directory: URL) -> T? {
