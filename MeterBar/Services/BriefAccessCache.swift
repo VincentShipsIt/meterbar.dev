@@ -9,7 +9,7 @@ import Foundation
 /// while an install or uninstall still shows up within a few seconds.
 @MainActor
 final class BriefAccessCache {
-    static let defaultLifetime: TimeInterval = 5
+    nonisolated static let defaultLifetime: TimeInterval = 5
 
     private let lifetime: TimeInterval
     private let now: () -> Date
