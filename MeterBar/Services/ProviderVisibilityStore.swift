@@ -124,5 +124,9 @@ final class ProviderVisibilityStore: ObservableObject {
             hiddenServices,
             directory: refreshConfigurationDirectory
         )
+        UsageRefreshConfigurationStore.saveOptedInServices(
+            ProviderEnablement.explicitOptInServices.subtracting(hiddenServices),
+            directory: refreshConfigurationDirectory
+        )
     }
 }

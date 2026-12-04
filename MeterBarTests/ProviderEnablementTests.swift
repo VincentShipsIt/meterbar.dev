@@ -65,6 +65,7 @@ final class ProviderEnablementTests: XCTestCase {
 
     func testCLIProcessIsEnabledWhenTheSharedFileShowsTheProviderVisible() {
         UsageRefreshConfigurationStore.saveVisibility([.openRouter], directory: directory)
+        UsageRefreshConfigurationStore.saveOptedInServices([.museCode], directory: directory)
 
         XCTAssertFalse(defaults.bool(forKey: StorageKeys.museCodeProviderEnabled))
         XCTAssertTrue(enabled(isAppProcess: false))
@@ -72,8 +73,59 @@ final class ProviderEnablementTests: XCTestCase {
 
     func testCLIProcessIsDisabledWhenTheSharedFileHidesTheProvider() {
         UsageRefreshConfigurationStore.saveVisibility([.museCode], directory: directory)
+        UsageRefreshConfigurationStore.saveOptedInServices([.museCode], directory: directory)
         defaults.set(true, forKey: StorageKeys.museCodeProviderEnabled)
 
+        XCTAssertFalse(enabled(isAppProcess: false))
+    }
+
+    /// A visibility file written by an app build that predates the provider
+    /// cannot list it as hidden, so absence from it is not an opt-in.
+    func testCLIProcessIsDisabledWhenOnlyAStaleVisibilityFileExists() throws {
+        let file = directory.appendingPathComponent("refresh-provider-visibility-v1.json")
+        try Data(#"["OpenRouter"]"#.utf8).write(to: file)
+
+        XCTAssertFalse(enabled(isAppProcess: false))
+        XCTAssertFalse(ProviderEnablement.isEnabled(
+            .antigravity,
+            preferenceKey: StorageKeys.antigravityProviderEnabled,
+            userDefaults: defaults,
+            sharedDirectory: directory,
+            isAppProcess: false
+        ))
+    }
+
+    func testCLIProcessIsDisabledWhenTheProviderIsNotInTheOptInRecord() {
+        UsageRefreshConfigurationStore.saveVisibility([], directory: directory)
+        UsageRefreshConfigurationStore.saveOptedInServices([.antigravity], directory: directory)
+
+        XCTAssertFalse(enabled(isAppProcess: false))
+    }
+
+    func testCLIProcessIsDisabledWhenTheOptInFileIsCorrupt() throws {
+        UsageRefreshConfigurationStore.saveVisibility([], directory: directory)
+        try Data("not json".utf8).write(
+            to: directory.appendingPathComponent("refresh-opt-in-providers-v1.json")
+        )
+
+        XCTAssertFalse(enabled(isAppProcess: false))
+    }
+
+    func testVisibilityStoreRecordsOptInsSoTheCLISeesThem() throws {
+        let store = ProviderVisibilityStore(userDefaults: defaults, refreshConfigurationDirectory: directory)
+        XCTAssertFalse(enabled(isAppProcess: false))
+
+        store.set(.museCode, isEnabled: true)
+        XCTAssertTrue(enabled(isAppProcess: false))
+        XCTAssertFalse(ProviderEnablement.isEnabled(
+            .antigravity,
+            preferenceKey: StorageKeys.antigravityProviderEnabled,
+            userDefaults: defaults,
+            sharedDirectory: directory,
+            isAppProcess: false
+        ))
+
+        store.set(.museCode, isEnabled: false)
         XCTAssertFalse(enabled(isAppProcess: false))
     }
 
@@ -103,6 +155,7 @@ final class ProviderEnablementTests: XCTestCase {
     func testCLIProcessSkipsUnknownTokensFromANewerApp() throws {
         let file = directory.appendingPathComponent("refresh-provider-visibility-v1.json")
         try Data(#"["someFutureProvider","OpenRouter"]"#.utf8).write(to: file)
+        UsageRefreshConfigurationStore.saveOptedInServices([.museCode], directory: directory)
 
         XCTAssertTrue(enabled(isAppProcess: false))
     }

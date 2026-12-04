@@ -567,6 +567,9 @@ final class AntigravityServiceTests: XCTestCase {
         XCTAssertFalse(enabled(isAppProcess: false), "no projection yet")
 
         UsageRefreshConfigurationStore.saveVisibility([], directory: directory)
+        XCTAssertFalse(enabled(isAppProcess: false), "a visibility file alone, e.g. from an older app, is not an opt-in")
+
+        UsageRefreshConfigurationStore.saveOptedInServices([.antigravity], directory: directory)
         XCTAssertTrue(enabled(isAppProcess: false))
         XCTAssertFalse(enabled(isAppProcess: true), "the app reads its own opt-in")
 
