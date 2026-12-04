@@ -324,4 +324,20 @@ final class AntigravityUsageParserTests: XCTestCase {
             }
         }
     }
+
+    func testReportedFailureReadsANonSuccessStatusAndItsMessage() {
+        let json = #"{"status":"ERROR","response":"Not signed in","command":{"name":"usage"}}"#
+        XCTAssertEqual(AntigravityUsageParser.reportedFailure(in: Data(json.utf8)), "ERROR Not signed in")
+        XCTAssertEqual(
+            AntigravityUsageParser.reportedFailure(in: Data(#"{"status":"signed_out"}"#.utf8)),
+            "signed_out"
+        )
+    }
+
+    func testReportedFailureIgnoresSuccessAndDocumentsWithoutAStatus() {
+        XCTAssertNil(AntigravityUsageParser.reportedFailure(in: Data(Self.live.utf8)))
+        XCTAssertNil(AntigravityUsageParser.reportedFailure(in: Data(#"{"status":"success"}"#.utf8)))
+        XCTAssertNil(AntigravityUsageParser.reportedFailure(in: Data(#"{"loginMethod":"oauth"}"#.utf8)))
+        XCTAssertNil(AntigravityUsageParser.reportedFailure(in: Data("not json".utf8)))
+    }
 }

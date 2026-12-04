@@ -290,7 +290,24 @@ final class AntigravityServiceTests: XCTestCase {
         XCTAssertNil(harness.service.statusNote)
     }
 
-    func testAnUnchangedOldBinaryIsRefusedAgainWithoutAnotherVersionRun() async {
+    func testARefusalIsNeverCachedSoABadAnswerHealsWithoutAnUpgrade() async throws {
+        let harness = Harness(now: origin)
+        harness.versionAnswer = Harness.version("1.1.2\n")
+        harness.enqueue(harness.quota())
+        await assertRefusedAsOutdated(harness, "first")
+
+        // Same file, same modification date: only a fresh answer can correct
+        // a refusal that was wrong, such as a `--version` that glitched.
+        harness.versionAnswer = Harness.version("1.1.11\n")
+        harness.now = origin.addingTimeInterval(10)
+        _ = try await harness.service.fetchUsageMetrics()
+
+        XCTAssertEqual(harness.versionCalls.count, 2)
+        XCTAssertEqual(harness.calls.count, 1)
+        XCTAssertNil(harness.service.statusNote)
+    }
+
+    func testAnOldBinaryIsAskedAgainOnEveryRefreshButNeverReceivesUsage() async {
         let harness = Harness(now: origin)
         harness.versionAnswer = Harness.version("1.1.2\n")
         await assertRefusedAsOutdated(harness, "first")
@@ -298,7 +315,8 @@ final class AntigravityServiceTests: XCTestCase {
         harness.now = origin.addingTimeInterval(10)
         await assertRefusedAsOutdated(harness, "second")
 
-        XCTAssertEqual(harness.versionCalls.count, 1)
+        XCTAssertEqual(harness.versionCalls.count, 2)
+        XCTAssertEqual(harness.calls.count, 0)
     }
 
     func testALaunchFailureIsNotReplayed() async throws {
@@ -448,6 +466,20 @@ final class AntigravityServiceTests: XCTestCase {
             XCTAssertNotNil(metrics.sessionLimit)
             XCTAssertEqual(harness.calls.count, 1)
         }
+    }
+
+    func testAVersionAnswerCutMidCharacterByTheReadLimitIsStillRead() async throws {
+        let line = "1.1.11\n"
+        let filler = String(repeating: "x", count: 4_096 - line.utf8.count - 1)
+        let stdout = Data((line + filler + "é").utf8)
+        XCTAssertNil(String(bytes: stdout.prefix(4_096), encoding: .utf8), "the slice must end inside a character")
+        let harness = Harness(now: origin)
+        harness.versionAnswer = AntigravityProcessOutput(termination: .exited(0), stdout: stdout, stderr: Data())
+        harness.enqueue(harness.quota())
+
+        _ = try await harness.service.fetchUsageMetrics()
+
+        XCTAssertEqual(harness.calls.count, 1)
     }
 
     func testAnUpdateNoticeDoesNotMakeAnOldCLILookNew() async {
@@ -692,6 +724,129 @@ final class AntigravityServiceTests: XCTestCase {
         }
     }
 
+    func testASupportedAnswerIsStillReusedUntilTheBinaryChanges() async throws {
+        let harness = Harness(now: origin)
+        for _ in 0..<3 { harness.enqueue(harness.quota()) }
+
+        for step in 1...3 {
+            harness.now = origin.addingTimeInterval(Double(step) * 121)
+            _ = try await harness.service.fetchUsageMetrics()
+        }
+
+        XCTAssertEqual(harness.versionCalls.count, 1)
+    }
+
+    func testASignedOutAnswerReportedThroughTheStatusFieldIsNotSignedIn() async {
+        for code in [Int32(0), 1] {
+            let harness = Harness(now: origin)
+            harness.enqueue(AntigravityProcessOutput(
+                termination: .exited(code),
+                stdout: Data(Harness.signedOutDocument(response: "You are not signed in. Run agy to log in.").utf8),
+                stderr: Data()
+            ))
+
+            do {
+                _ = try await harness.service.fetchUsageMetrics()
+                XCTFail("expected notAuthenticated (exit \(code))")
+            } catch {
+                guard case ServiceError.notAuthenticated = error else { return XCTFail("\(code): \(error)") }
+                assertNoSecrets(in: [error.localizedDescription, String(describing: error)])
+            }
+            XCTAssertEqual(harness.service.statusNote, AntigravityCopy.notSignedIn, "exit \(code)")
+        }
+    }
+
+    func testASignedOutStatusWithoutWordsIsStillNotSignedIn() async {
+        for status in ["SIGNED_OUT", "UNAUTHENTICATED", "unauthorized"] {
+            let harness = Harness(now: origin)
+            harness.enqueue(AntigravityProcessOutput(
+                termination: .exited(0),
+                stdout: Data(Harness.signedOutDocument(status: status, response: "").utf8),
+                stderr: Data()
+            ))
+
+            do {
+                _ = try await harness.service.fetchUsageMetrics()
+                XCTFail("expected notAuthenticated for \(status)")
+            } catch {
+                guard case ServiceError.notAuthenticated = error else { return XCTFail("\(status): \(error)") }
+            }
+            XCTAssertEqual(harness.service.statusNote, AntigravityCopy.notSignedIn, status)
+        }
+    }
+
+    func testAnotherNonSuccessStatusIsAGenericFailureNotDrift() async {
+        let harness = Harness(now: origin)
+        harness.enqueue(AntigravityProcessOutput(
+            termination: .exited(0),
+            stdout: Data(Harness.signedOutDocument(status: "ERROR", response: "backend unavailable \(Harness.secret)").utf8),
+            stderr: Data()
+        ))
+
+        do {
+            _ = try await harness.service.fetchUsageMetrics()
+            XCTFail("expected a failure")
+        } catch {
+            assertAPIError(error, "Request failed")
+            assertNoSecrets(in: [error.localizedDescription, String(describing: error)])
+        }
+        XCTAssertNil(harness.service.statusNote)
+        assertNoSecrets(in: [harness.service.statusNote])
+    }
+
+    func testASuccessStatusWithoutQuotaIsStillDrift() async {
+        let harness = Harness(now: origin)
+        harness.enqueue(AntigravityProcessOutput(
+            termination: .exited(0),
+            stdout: Data(Harness.signedOutDocument(status: "SUCCESS", response: "You are not signed in.").utf8),
+            stderr: Data()
+        ))
+
+        do {
+            _ = try await harness.service.fetchUsageMetrics()
+            XCTFail("expected a parsing error")
+        } catch {
+            guard case ServiceError.parsingError = error else { return XCTFail("\(error)") }
+        }
+        XCTAssertEqual(harness.service.statusNote, AntigravityCopy.unreadable)
+    }
+
+    func testASignInComplaintCutMidCharacterByTheCaptureLimitIsStillRead() async {
+        // The classifier reads the first 4,096 bytes. Land a two-byte
+        // character across that edge: strict UTF-8 decoding of the slice
+        // would fail and throw the whole complaint away.
+        let complaint = "Error: not signed in. "
+        let filler = String(repeating: "x", count: 4_096 - complaint.utf8.count - 1)
+        let stdout = Data((complaint + filler + "é tail").utf8)
+        XCTAssertNil(String(bytes: stdout.prefix(4_096), encoding: .utf8), "the slice must end inside a character")
+
+        let harness = Harness(now: origin)
+        harness.enqueue(AntigravityProcessOutput(termination: .exited(1), stdout: stdout, stderr: Data()))
+
+        do {
+            _ = try await harness.service.fetchUsageMetrics()
+            XCTFail("expected notAuthenticated")
+        } catch {
+            guard case ServiceError.notAuthenticated = error else { return XCTFail("\(error)") }
+        }
+        XCTAssertEqual(harness.service.statusNote, AntigravityCopy.notSignedIn)
+    }
+
+    func testAnInvalidByteInStderrDoesNotHideAComplaintAroundIt() async {
+        let harness = Harness(now: origin)
+        var stderr = Data("warning: ".utf8)
+        stderr.append(0xFF)
+        stderr.append(Data(" not signed in".utf8))
+        harness.enqueue(AntigravityProcessOutput(termination: .exited(1), stdout: Data(), stderr: stderr))
+
+        do {
+            _ = try await harness.service.fetchUsageMetrics()
+            XCTFail("expected notAuthenticated")
+        } catch {
+            guard case ServiceError.notAuthenticated = error else { return XCTFail("\(error)") }
+        }
+    }
+
     // MARK: Helpers
 
     private func assertRefusedAsOutdated(_ harness: Harness, _ context: String, line: UInt = #line) async {
@@ -875,6 +1030,17 @@ private nonisolated final class Harness: @unchecked Sendable {
             stdout: Data(stdout.utf8),
             stderr: Data(stderr.utf8)
         )
+    }
+
+    /// The live envelope of `agy -p /usage --output-format json` (agy 1.5.23),
+    /// with the status and response a signed-out run is assumed to carry. It
+    /// has no `command.data.groups`, which is what makes it not a quota.
+    static func signedOutDocument(status: String = "ERROR", response: String) -> String {
+        """
+        {"conversation_id":"","status":"\(status)","response":"\(response)","duration_seconds":0,\
+        "num_turns":0,"usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,\
+        "cache_read_tokens":0,"total_tokens":0},"command":{"name":"usage","data":{}}}
+        """
     }
 
     func quota(sessionRemaining: Double = 0.75) -> AntigravityProcessOutput {

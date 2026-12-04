@@ -29,7 +29,9 @@ nonisolated enum AntigravityCLIVersion {
     }
 
     private static func text(_ data: Data) -> String {
-        (String(bytes: data.prefix(4_096), encoding: .utf8) ?? "")
+        // Lossy on purpose: the slice can end inside a character.
+        // swiftlint:disable:next optional_data_string_conversion
+        String(decoding: data.prefix(4_096), as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
