@@ -31,6 +31,7 @@ nonisolated enum UsageRefreshConfigurationStore {
     }
 
     private static let visibilityFileName = "refresh-provider-visibility-v1.json"
+    private static let optInFileName = "refresh-opt-in-providers-v1.json"
     private static let claudeAccountsFileName = "refresh-claude-accounts-v1.json"
     private static let codexAccountsFileName = "refresh-codex-accounts-v1.json"
     private static let grokAccountsFileName = "refresh-grok-accounts-v1.json"
@@ -41,6 +42,16 @@ nonisolated enum UsageRefreshConfigurationStore {
         directory: URL? = SharedMetricsStore.containerURL
     ) {
         write(hiddenServices.map(\.rawValue).sorted(), fileName: visibilityFileName, directory: directory)
+    }
+
+    /// The opt-in providers the user has switched on. A file that predates a
+    /// provider can only list it as visible by omission, so the CLI needs this
+    /// positive record to tell "enabled" from "the app never heard of it".
+    static func saveOptedInServices(
+        _ services: Set<ServiceType>,
+        directory: URL? = SharedMetricsStore.containerURL
+    ) {
+        write(services.map(\.rawValue).sorted(), fileName: optInFileName, directory: directory)
     }
 
     static func saveClaudeAccounts(
@@ -110,6 +121,17 @@ nonisolated enum UsageRefreshConfigurationStore {
             return nil
         }
         return Set(hiddenRaw.compactMap(ServiceType.init(rawValue:)))
+    }
+
+    /// Opt-in providers the app has explicitly recorded as enabled. Nil when
+    /// the file is missing or unreadable, which includes every app build that
+    /// predates the file. Tokens this build does not know are skipped.
+    static func loadOptedInServices(directory: URL?) -> Set<ServiceType>? {
+        guard let directory,
+              let raw: [String] = read(fileName: optInFileName, directory: directory) else {
+            return nil
+        }
+        return Set(raw.compactMap(ServiceType.init(rawValue:)))
     }
 
     private static func write<T: Encodable>(_ value: T, fileName: String, directory: URL?) {
