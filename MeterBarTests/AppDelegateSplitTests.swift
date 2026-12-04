@@ -255,15 +255,14 @@ final class AppDelegateSplitTests: XCTestCase {
     // MARK: - StatusItemRefreshTrigger
 
     func testRefreshTriggerPublisherEmitsOnSubscribe() {
-        let expectation = expectation(description: "trigger emits")
-        expectation.assertForOverFulfill = false
+        var emissions = 0
         var cancellables = Set<AnyCancellable>()
 
         StatusItemRefreshTrigger.publisher()
-            .sink { _ in expectation.fulfill() }
+            .sink { _ in emissions += 1 }
             .store(in: &cancellables)
 
-        wait(for: [expectation], timeout: 1)
+        XCTAssertEqual(emissions, 1, "subscribe should coalesce initial replays into one emission")
         cancellables.removeAll()
     }
 

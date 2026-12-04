@@ -264,9 +264,7 @@ nonisolated enum ClaudePlatformParser {
 
     private static func date(_ value: Any?) -> Date? {
         guard let string = text(value) else { return nil }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return fractional.date(from: string) ?? ISO8601DateFormatter().date(from: string)
+        return FlexibleISO8601.date(from: string)
     }
 }
 

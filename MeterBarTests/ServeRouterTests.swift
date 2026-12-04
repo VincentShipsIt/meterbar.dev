@@ -500,4 +500,49 @@ final class ServeRouterTests: XCTestCase {
         XCTAssertFalse(body.contains("\"providers\""), "error body leaked provider data", file: file, line: line)
         XCTAssertFalse(body.contains("claude"), "error body leaked a provider identifier", file: file, line: line)
     }
+
+    func testStatValidatedCacheReusesUnchangedFileAndReloadsOnRewriteOrDeletion() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ServeStatCacheTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let file = dir.appendingPathComponent("cache.json")
+        try Data("v1".utf8).write(to: file, options: .atomic)
+
+        nonisolated final class LoadCounter: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value = 0
+            var count: Int {
+                lock.lock()
+                defer { lock.unlock() }
+                return value
+            }
+            func increment() {
+                lock.lock()
+                value += 1
+                lock.unlock()
+            }
+        }
+        let counter = LoadCounter()
+        let cache = ServeStatValidatedCache<String?>(
+            fileURL: { file },
+            load: {
+                counter.increment()
+                return try? String(contentsOf: file, encoding: .utf8)
+            }
+        )
+
+        XCTAssertEqual(cache.value(), "v1")
+        XCTAssertEqual(cache.value(), "v1")
+        XCTAssertEqual(counter.count, 1, "unchanged file should not be re-read")
+
+        try Data("v2-updated".utf8).write(to: file, options: .atomic)
+        XCTAssertEqual(cache.value(), "v2-updated")
+        XCTAssertEqual(counter.count, 2, "atomic rewrite should invalidate the cached stamp")
+
+        try FileManager.default.removeItem(at: file)
+        XCTAssertNil(cache.value())
+        XCTAssertEqual(counter.count, 3, "deleted file should reload instead of serving stale data")
+    }
 }

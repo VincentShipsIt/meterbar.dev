@@ -62,7 +62,11 @@ nonisolated enum AntigravityUsageParser {
     private static let envelopeKeys = ["command", "response", "result", "data", "quota", "usage"]
 
     static func parse(_ data: Data) throws -> [AntigravityGroupReading] {
-        for document in jsonDocuments(in: data) {
+        try parse(documents: jsonDocuments(in: data))
+    }
+
+    static func parse(documents: [Any]) throws -> [AntigravityGroupReading] {
+        for document in documents {
             guard let rawGroups = findGroups(in: document, depth: 0) else { continue }
             let groups = rawGroups.compactMap(group(from:))
             if !groups.isEmpty { return groups }
@@ -74,7 +78,11 @@ nonisolated enum AntigravityUsageParser {
     /// SUCCESS, or nil. Meant for classifying a failure the CLI described
     /// itself; the text is read once and never stored.
     static func reportedFailure(in data: Data) -> String? {
-        for case let document as [String: Any] in jsonDocuments(in: data) {
+        reportedFailure(inDocuments: jsonDocuments(in: data))
+    }
+
+    static func reportedFailure(inDocuments documents: [Any]) -> String? {
+        for case let document as [String: Any] in documents {
             guard let status = trimmed(document["status"]), status.uppercased() != "SUCCESS" else { continue }
             let detail = ["response", "error", "message"].compactMap { trimmed(document[$0]) }
             return ([status] + detail).joined(separator: " ")
@@ -307,13 +315,8 @@ nonisolated enum AntigravityUsageParser {
     /// epoch in seconds is the fallback. An unreadable reset drops only the
     /// reset, never the percentage.
     private static func resetDate(_ value: Any?) -> Date? {
-        if let text = trimmed(value) {
-            let fractional = ISO8601DateFormatter()
-            fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            if let date = fractional.date(from: text) { return reset(date) }
-            let plain = ISO8601DateFormatter()
-            plain.formatOptions = [.withInternetDateTime]
-            if let date = plain.date(from: text) { return reset(date) }
+        if let text = trimmed(value), let date = FlexibleISO8601.date(from: text) {
+            return reset(date)
         }
         guard let seconds = finiteNumber(value), seconds > 0, seconds <= maximumResetSeconds else {
             return nil

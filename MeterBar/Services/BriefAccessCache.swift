@@ -36,6 +36,40 @@ final class BriefAccessCache {
     }
 }
 
+/// Keyed variant of `BriefAccessCache` for account-scoped access probes
+/// (OpenRouter Keychain keys, Grok CLI + profile auth files) that the snapshot
+/// builder and Settings facts otherwise re-query on the main actor on every
+/// SwiftUI rebuild.
+@MainActor
+final class KeyedBriefAccessCache<Key: Hashable> {
+    private let lifetime: TimeInterval
+    private let now: () -> Date
+    private var entries: [Key: (value: Bool, at: Date)] = [:]
+
+    init(lifetime: TimeInterval = BriefAccessCache.defaultLifetime, now: @escaping () -> Date = Date.init) {
+        self.lifetime = lifetime
+        self.now = now
+    }
+
+    func value(for key: Key, _ probe: () -> Bool) -> Bool {
+        let current = now()
+        if let entry = entries[key], current.timeIntervalSince(entry.at) < lifetime, current >= entry.at {
+            return entry.value
+        }
+        let fresh = probe()
+        entries[key] = (fresh, current)
+        return fresh
+    }
+
+    func invalidate(for key: Key) {
+        entries.removeValue(forKey: key)
+    }
+
+    func invalidateAll() {
+        entries.removeAll()
+    }
+}
+
 extension AntigravityService {
     private static let accessCache = BriefAccessCache()
 

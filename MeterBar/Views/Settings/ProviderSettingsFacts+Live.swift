@@ -32,35 +32,35 @@ extension ProviderSettingsFacts {
                 xaiLiveState()
             case .kimiCode:
                 (
-                    KimiCodeService.shared.hasAccess,
+                    KimiCodeService.shared.cachedHasAccess,
                     nil,
                     nil,
                     KimiCodeService.shared.lastError?.localizedDescription
                 )
             case .zaiCodingPlan:
                 (
-                    ZaiCodingPlanService.shared.hasAccess,
+                    ZaiCodingPlanService.shared.cachedHasAccess,
                     ZaiCodingPlanService.shared.planName,
                     nil,
                     ZaiCodingPlanService.shared.lastError?.localizedDescription
                 )
             case .githubCopilot:
                 (
-                    GitHubCopilotService.shared.hasAccess,
+                    GitHubCopilotService.shared.cachedHasAccess,
                     nil,
                     nil,
                     GitHubCopilotService.shared.lastError?.localizedDescription
                 )
             case .museCode:
                 (
-                    MuseCodeService.shared.hasAccess,
+                    MuseCodeService.shared.cachedHasAccess,
                     MuseCodeService.shared.planName,
                     nil,
                     MuseCodeService.shared.lastError?.localizedDescription
                 )
             case .claudePlatform:
                 (
-                    ClaudePlatformService.shared.hasAccess,
+                    ClaudePlatformService.shared.cachedHasAccess,
                     nil,
                     nil,
                     ClaudePlatformService.shared.lastError?.localizedDescription
@@ -123,7 +123,7 @@ extension ProviderSettingsFacts {
         let cursor = CursorLocalService.shared
         let accounts = GrokAccountStore.shared.enabledAccounts
         let summary = XAISettingsSummary(
-            grokConnected: accounts.contains(where: grok.canAccess(account:)),
+            grokConnected: accounts.contains(where: grok.cachedCanAccess(account:)),
             cursorConnected: cursor.hasAccess,
             grokPlan: grok.subscriptionType,
             cursorPlan: cursor.subscriptionType
@@ -149,7 +149,7 @@ extension ProviderSettingsFacts {
         let service = OpenRouterService.shared
         let accounts = OpenRouterAccountStore.shared.enabledAccounts
         return (
-            accounts.contains(where: service.canAccess(account:)),
+            accounts.contains(where: service.cachedCanAccess(account:)),
             nil,
             nil,
             service.lastError?.localizedDescription

@@ -92,6 +92,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private let publicProfile = PublicProfileCoordinator.shared
     private let iCloudUsage = ICloudUsageAggregationCoordinator.shared
     private var cancellables = Set<AnyCancellable>()
+    private var statusItemUpdateScheduled = false
 
     /// Decides what each menu bar item shows and styles its button. Item
     /// lifecycle stays here; the presenter never creates or removes one.
@@ -522,11 +523,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func observeStatusItemRefreshes() {
         StatusItemRefreshTrigger.publisher()
             .sink { [weak self] _ in
+                guard let self, !self.statusItemUpdateScheduled else { return }
+                self.statusItemUpdateScheduled = true
                 // `@Published` fires on `willSet`, so defer one main-actor hop
                 // before reading the singleton back — otherwise the snapshot is
-                // the pre-change one.
-                Task { @MainActor in
-                    self?.statusItemPresenter.update(metrics: UsageDataManager.shared.metrics)
+                // the pre-change one. Coalescing per turn also prevents a
+                // multi-property change (such as `selectMenuBarAuto`) from
+                // launching back-to-back directory probes.
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.statusItemUpdateScheduled = false
+                    self.statusItemPresenter.update(metrics: UsageDataManager.shared.metrics)
                 }
             }
             .store(in: &cancellables)

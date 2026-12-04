@@ -158,7 +158,8 @@ struct UsageDashboardView: View {
     /// Settings pages shown *in place of* the monitoring sidebar while in
     /// settings mode — the same sidebar column, different rows.
     private var settingsSidebarList: some View {
-        List(selection: settingsSelection) {
+        let snapshots = providerSnapshots
+        return List(selection: settingsSelection) {
             Section {
                 ForEach(availableSettingsSections) { section in
                     Label(section.rawValue, systemImage: section.iconName)
@@ -170,7 +171,7 @@ struct UsageDashboardView: View {
 
             Section {
                 ForEach(trackedProviders, id: \.self) { service in
-                    settingsProviderRow(service)
+                    settingsProviderRow(service, snapshots: snapshots)
                         .tag(SettingsSidebarItem.provider(service))
                 }
 
@@ -191,8 +192,8 @@ struct UsageDashboardView: View {
     /// A provider row: logo, name, and a health dot on the trailing edge. The
     /// dot reads the same facts the provider's own page shows, so the sidebar
     /// and the Status row can never disagree.
-    private func settingsProviderRow(_ service: ServiceType) -> some View {
-        let facts = ProviderSettingsFacts.live(for: service, snapshots: providerSnapshots)
+    private func settingsProviderRow(_ service: ServiceType, snapshots: [ProviderSnapshot]) -> some View {
+        let facts = ProviderSettingsFacts.live(for: service, snapshots: snapshots)
         return HStack(spacing: 6) {
             Label {
                 Text(service.displayName)
@@ -294,21 +295,23 @@ struct UsageDashboardView: View {
     ) -> some View {
         switch activeSection {
         case .overview:
+            let snapshots = providerSnapshots
             DashboardOverviewSection(
-                snapshots: providerSnapshots,
-                tightestLimit: tightestLimit,
+                snapshots: snapshots,
+                tightestLimit: snapshots.tightestLimit,
                 costSummary: visibleCostSummary,
                 onSelectProvider: { providerID in
                     navigation.navigate(to: .limits, focusedProviderID: providerID)
                 }
             )
         case .limits:
+            let allSnapshots = allProviderSnapshots
             DashboardLimitsSection(
-                snapshots: providerSnapshots,
+                snapshots: allSnapshots.filter(\.hasMetrics),
                 // Unfiltered on purpose: the "What To Use Next" card lists the
                 // enabled providers with no cached usage under its own "no data"
                 // state, so filtering them out here would hide them instead.
-                allSnapshots: allProviderSnapshots,
+                allSnapshots: allSnapshots,
                 focusedProviderID: navigation.focusedProviderID,
                 scrollProxy: scrollProxy
             )

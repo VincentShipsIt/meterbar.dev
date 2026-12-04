@@ -32,6 +32,7 @@ final class ZaiCodingPlanService: ObservableObject, SimpleUsageProviding {
     private let fetchData: @Sendable (URLRequest) async throws -> Data
     private let region: @Sendable () -> ZaiCodingPlanRegion
     private let now: @Sendable () -> Date
+    private let accessCache = BriefAccessCache()
 
     init(
         keychain: KeychainManager = .shared,
@@ -56,6 +57,13 @@ final class ZaiCodingPlanService: ObservableObject, SimpleUsageProviding {
         return hasAPIKey
     }
 
+    /// Main-actor UI access probe backed by `BriefAccessCache`. Checks
+    /// in-memory `lastError` immediately and caches only the Keychain probe.
+    var cachedHasAccess: Bool {
+        if case .notAuthenticated? = lastError { return false }
+        return accessCache.value { hasAPIKey }
+    }
+
     func saveRegion(_ value: ZaiCodingPlanRegion, directory: URL? = SharedMetricsStore.containerURL) {
         guard value != region() else {
             return
@@ -72,6 +80,7 @@ final class ZaiCodingPlanService: ObservableObject, SimpleUsageProviding {
     @discardableResult
     func saveAPIKey(_ value: String) -> Bool {
         guard apiKeyStore.save(value) else { return false }
+        accessCache.invalidate()
         objectWillChange.send()
         lastError = nil
         return true
@@ -80,6 +89,7 @@ final class ZaiCodingPlanService: ObservableObject, SimpleUsageProviding {
     @discardableResult
     func removeAPIKey() -> Bool {
         let removed = apiKeyStore.remove()
+        accessCache.invalidate()
         objectWillChange.send()
         lastError = nil
         planName = nil

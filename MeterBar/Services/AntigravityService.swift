@@ -265,8 +265,9 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
         case .exited:
             break
         }
+        let documents = AntigravityUsageParser.jsonDocuments(in: output.stdout)
         do {
-            let groups = try AntigravityUsageParser.parse(output.stdout)
+            let groups = try AntigravityUsageParser.parse(documents: documents)
             let metrics = AntigravityUsageParser.metrics(from: groups, now: dependencies.now())
             statusNote = nil
             lastError = nil
@@ -276,14 +277,14 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
             // A zero exit with plain text (not JSON) can still be a sign-in or
             // version complaint printed to stdout. Readable JSON that is not
             // the quota shape is drift, whatever words it happens to contain.
-            if AntigravityUsageParser.jsonDocuments(in: output.stdout).isEmpty,
+            if documents.isEmpty,
                let classified = classify(output) {
                 try fail(classified.error, note: classified.note, at: sentAt)
             }
             // Readable JSON that reports its own non-SUCCESS status is the
             // CLI saying it could not answer (signed out, for one), not a
             // quota shape that drifted.
-            if let reported = AntigravityUsageParser.reportedFailure(in: output.stdout) {
+            if let reported = AntigravityUsageParser.reportedFailure(inDocuments: documents) {
                 let classified = Self.classify(text: reported)
                 try fail(classified?.error ?? .apiError("Request failed"), note: classified?.note, at: sentAt)
             }
@@ -312,13 +313,10 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
 
     private static func classify(text: String) -> (error: ServiceError, note: String)? {
         let words = Self.words(in: text)
-        if signInPhrases.contains(where: { contains(phrase: $0, in: words) }) {
+        if signInPhraseTokens.contains(where: { contains(tokens: $0, in: words) }) {
             return (.notAuthenticated, AntigravityCopy.notSignedIn)
         }
-        let versionPhrases = [
-            "unknown flag", "unknown option", "unrecognized", "invalid flag", "unexpected argument"
-        ]
-        if versionPhrases.contains(where: { contains(phrase: $0, in: words) }) {
+        if versionPhraseTokens.contains(where: { contains(tokens: $0, in: words) }) {
             return (.apiError("Request failed"), AntigravityCopy.outdated)
         }
         return nil
@@ -326,14 +324,18 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
 
     /// Complaints only. "Signed in" or "authentication service" on its own also
     /// appears in output that failed for some other reason.
-    private static let signInPhrases = [
+    private static let signInPhraseTokens: [[String]] = [
         "not signed in", "not logged in", "not authenticated", "unauthenticated", "unauthorized", "401",
         "please sign in", "please log in", "please login", "please authenticate",
         "to sign in", "to log in", "sign in to continue", "log in to continue",
         "sign in again", "log in again", "sign in required", "log in required", "login required",
         "must sign in", "must log in", "need to sign in", "need to log in", "signed out", "logged out",
         "authentication required", "authentication failed", "failed to authenticate"
-    ]
+    ].map { $0.split(separator: " ").map(String.init) }
+
+    private static let versionPhraseTokens: [[String]] = [
+        "unknown flag", "unknown option", "unrecognized", "invalid flag", "unexpected argument"
+    ].map { $0.split(separator: " ").map(String.init) }
 
     /// Lowercased alphanumeric words, so a phrase only matches whole words:
     /// "design input" is not "sign in" and port 4010 is not "401".
@@ -343,11 +345,10 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
             .map(String.init)
     }
 
-    private static func contains(phrase: String, in words: [String]) -> Bool {
-        let target = phrase.split(separator: " ").map(String.init)
+    private static func contains(tokens target: [String], in words: [String]) -> Bool {
         guard !target.isEmpty, words.count >= target.count else { return false }
         for start in 0...(words.count - target.count)
-        where Array(words[start..<(start + target.count)]) == target {
+        where words[start..<(start + target.count)].elementsEqual(target) {
             return true
         }
         return false

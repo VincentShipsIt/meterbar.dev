@@ -84,6 +84,7 @@ final class MuseCodeService: ObservableObject, SimpleUsageProviding {
     private var replay: Replay?
     private var blockedUntil: Date?
     private var inFlight: Flight?
+    private let accessCache = BriefAccessCache()
 
     init(dependencies: MuseCodeServiceDependencies = .live) {
         self.dependencies = dependencies
@@ -113,6 +114,16 @@ final class MuseCodeService: ObservableObject, SimpleUsageProviding {
     var hasAccess: Bool {
         guard dependencies.isEnabled() else { return false }
         return dependencies.fileExists(authPath)
+    }
+
+    /// Main-actor UI access probe backed by `BriefAccessCache`. Drops any
+    /// remembered answer while disabled so re-enabling starts fresh.
+    var cachedHasAccess: Bool {
+        guard dependencies.isEnabled() else {
+            accessCache.invalidate()
+            return false
+        }
+        return accessCache.value { dependencies.fileExists(authPath) }
     }
 
     func credentialProbe() -> MuseCodeCredentialProbe {

@@ -66,6 +66,7 @@ final class GitHubCopilotService: ObservableObject, SimpleUsageProviding {
     @Published private(set) var supportNote: String?
     @Published private(set) var configuration: GitHubCopilotAccountConfig
     private(set) var latestUsageObservation: ProviderUsageObservation?
+    private let accessCache = BriefAccessCache()
 
     // MARK: - Configuration
 
@@ -80,6 +81,17 @@ final class GitHubCopilotService: ObservableObject, SimpleUsageProviding {
             return false
         }
         return hasToken && configuration.isComplete
+    }
+
+    /// Main-actor UI access probe backed by `BriefAccessCache`. Checks
+    /// in-memory `lastError` and `configuration` first, caching only the
+    /// Keychain attribute probe.
+    var cachedHasAccess: Bool {
+        if case .notAuthenticated? = lastError {
+            return false
+        }
+        guard configuration.isComplete else { return false }
+        return accessCache.value { hasToken }
     }
 
     nonisolated static func request(
@@ -129,6 +141,7 @@ final class GitHubCopilotService: ObservableObject, SimpleUsageProviding {
         guard apiKeyStore.save(value) else {
             return false
         }
+        accessCache.invalidate()
         objectWillChange.send()
         lastError = nil
         return true
@@ -137,6 +150,7 @@ final class GitHubCopilotService: ObservableObject, SimpleUsageProviding {
     @discardableResult
     func removeToken() -> Bool {
         let removed = apiKeyStore.remove()
+        accessCache.invalidate()
         objectWillChange.send()
         lastError = nil
         clearClassification()

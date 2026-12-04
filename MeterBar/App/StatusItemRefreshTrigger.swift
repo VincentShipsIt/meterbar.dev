@@ -15,83 +15,63 @@ import Foundation
 enum StatusItemRefreshTrigger {
     /// Keep upstream bookkeeping private; tests drive real cache changes
     /// through the same stream the status-item controller subscribes to.
+    /// Every leaf `@Published` drops its initial replay so subscribe emits one
+    /// consolidated leading `Void` instead of 27 back-to-back probes.
     private static func sources(dataManager: UsageDataManager) -> [AnyPublisher<Void, Never>] {
-        let claudeAccountChanges = Publishers.Merge3(
-            ClaudeCodeAccountStore.shared.$customAccounts.map { _ in () },
-            ClaudeCodeAccountStore.shared.$defaultAccountConfigDirectory.map { _ in () },
-            ClaudeCodeAccountStore.shared.$defaultAccountIsEnabled.map { _ in () }
-        )
-        // Codex account identity fields can change without `customAccounts`
-        // republishing; fan in every published default/custom field that
-        // affects menu-bar layout or labels.
-        let codexAccountChanges = Publishers.MergeMany([
-            CodexAccountStore.shared.$customAccounts.map { _ in () }.eraseToAnyPublisher(),
-            CodexAccountStore.shared.$defaultAccountName.map { _ in () }.eraseToAnyPublisher(),
-            CodexAccountStore.shared.$defaultAccountHomeDirectory.map { _ in () }.eraseToAnyPublisher(),
-            CodexAccountStore.shared.$defaultAccountIsEnabled.map { _ in () }.eraseToAnyPublisher(),
-        ])
-        // Grok mirrors Claude/Codex: label, enablement, and custom profile set
-        // all reshape account-scoped menu-bar items.
-        let grokAccountChanges = Publishers.MergeMany([
-            GrokAccountStore.shared.$customAccounts.map { _ in () }.eraseToAnyPublisher(),
-            GrokAccountStore.shared.$defaultAccountName.map { _ in () }.eraseToAnyPublisher(),
-            GrokAccountStore.shared.$defaultAccountIsEnabled.map { _ in () }.eraseToAnyPublisher(),
-        ])
+        func changes<P: Publisher>(_ publisher: P) -> AnyPublisher<Void, Never> where P.Failure == Never {
+            publisher.dropFirst().map { _ in () }.eraseToAnyPublisher()
+        }
+
         let displayPreferences = MenuBarDisplayPreferencesStore.shared
-        let displayPreferenceChanges = Publishers.MergeMany([
-            displayPreferences.$pinnedCandidateKey.map { _ in () }.eraseToAnyPublisher(),
-            displayPreferences.$presentationMode.map { _ in () }.eraseToAnyPublisher(),
-            displayPreferences.$labelMetric.map { _ in () }.eraseToAnyPublisher(),
-            displayPreferences.$labelSize.map { _ in () }.eraseToAnyPublisher(),
-            displayPreferences.$windowMode.map { _ in () }.eraseToAnyPublisher(),
-            displayPreferences.$fontSize.map { _ in () }.eraseToAnyPublisher(),
-            displayPreferences.$highContrast.map { _ in () }.eraseToAnyPublisher(),
-            displayPreferences.$showsExhaustedResetCountdown.map { _ in () }.eraseToAnyPublisher(),
-            displayPreferences.$followsFocusedApp.map { _ in () }.eraseToAnyPublisher(),
-            displayPreferences.$focusAppMapping.map { _ in () }.eraseToAnyPublisher(),
+        return [
+            changes(dataManager.$usageCache),
+            changes(ClaudeCodeAccountStore.shared.$customAccounts),
+            changes(ClaudeCodeAccountStore.shared.$defaultAccountConfigDirectory),
+            changes(ClaudeCodeAccountStore.shared.$defaultAccountIsEnabled),
+            // Codex account identity fields can change without `customAccounts`
+            // republishing; fan in every published default/custom field that
+            // affects menu-bar layout or labels.
+            changes(CodexAccountStore.shared.$customAccounts),
+            changes(CodexAccountStore.shared.$defaultAccountName),
+            changes(CodexAccountStore.shared.$defaultAccountHomeDirectory),
+            changes(CodexAccountStore.shared.$defaultAccountIsEnabled),
+            // Grok mirrors Claude/Codex: label, enablement, and custom profile set
+            // all reshape account-scoped menu-bar items.
+            changes(GrokAccountStore.shared.$customAccounts),
+            changes(GrokAccountStore.shared.$defaultAccountName),
+            changes(GrokAccountStore.shared.$defaultAccountIsEnabled),
+            // Which accounts own items, and which one the switcher shows.
+            changes(MenuBarAccountSelectionStore.shared.$selectedAccountKeys),
+            changes(MenuBarAccountSelectionStore.shared.$mergedAccountKey),
+            changes(ProviderVisibilityStore.shared.$hiddenServices),
+            changes(ProviderParseHealthStore.shared.$records),
+            changes(displayPreferences.$pinnedCandidateKey),
+            changes(displayPreferences.$presentationMode),
+            changes(displayPreferences.$labelMetric),
+            changes(displayPreferences.$labelSize),
+            changes(displayPreferences.$windowMode),
+            changes(displayPreferences.$fontSize),
+            changes(displayPreferences.$highContrast),
+            changes(displayPreferences.$showsExhaustedResetCountdown),
+            changes(displayPreferences.$followsFocusedApp),
+            changes(displayPreferences.$focusAppMapping),
             // Rotation reshapes the merged item the moment it is toggled, and a
             // new interval has to reschedule the timer rather than wait out the
             // old cadence.
-            displayPreferences.$rotatesProviders.map { _ in () }.eraseToAnyPublisher(),
-            displayPreferences.$rotationInterval.map { _ in () }.eraseToAnyPublisher()
-        ])
-
-        // Which app the user is working in, when focus following is on. The
-        // monitor publishes nil (and observes nothing) while the feature is off,
-        // so this upstream is inert until the user opts in.
-        let focusedAppChanges = FrontmostAppMonitor.shared.$bundleIdentifier.map { _ in () }
-
-        // Which accounts own items, and which one the switcher shows. Without
-        // these, picking an account from the switcher submenu (or toggling one
-        // in Settings) only persists the choice — the menu bar keeps the old
-        // layout until some unrelated refresh happens to fire.
-        let accountSelectionChanges = Publishers.Merge(
-            MenuBarAccountSelectionStore.shared.$selectedAccountKeys.map { _ in () },
-            MenuBarAccountSelectionStore.shared.$mergedAccountKey.map { _ in () }
-        )
-
-        let metricsChanges = dataManager.$usageCache.map { _ in () }
-        let visibilityChanges = ProviderVisibilityStore.shared.$hiddenServices.map { _ in () }
-        let parseHealthChanges = ProviderParseHealthStore.shared.$records.map { _ in () }
-
-        return [
-            metricsChanges.eraseToAnyPublisher(),
-            claudeAccountChanges.eraseToAnyPublisher(),
-            codexAccountChanges.eraseToAnyPublisher(),
-            grokAccountChanges.eraseToAnyPublisher(),
-            accountSelectionChanges.eraseToAnyPublisher(),
-            visibilityChanges.eraseToAnyPublisher(),
-            parseHealthChanges.eraseToAnyPublisher(),
-            displayPreferenceChanges.eraseToAnyPublisher(),
-            focusedAppChanges.eraseToAnyPublisher()
+            changes(displayPreferences.$rotatesProviders),
+            changes(displayPreferences.$rotationInterval),
+            // Which app the user is working in, when focus following is on.
+            changes(FrontmostAppMonitor.shared.$bundleIdentifier),
         ]
     }
 
-    /// One stream to subscribe to. Every `@Published` upstream replays its
-    /// current value on subscribe, so this fires once immediately — which is
-    /// what the trailing direct `updateStatusItem(...)` call used to do.
+    /// One stream to subscribe to. Each `@Published` upstream drops its initial
+    /// replay and one leading `Void` fires on subscribe, so launch triggers a
+    /// single status-item probe instead of 27 back-to-back detached scans —
+    /// while every subsequent mutation still emits synchronously.
     static func publisher(dataManager: UsageDataManager = .shared) -> AnyPublisher<Void, Never> {
-        let merged = Publishers.MergeMany(sources(dataManager: dataManager))
-        return merged.eraseToAnyPublisher()
+        Publishers.MergeMany(sources(dataManager: dataManager))
+            .prepend(())
+            .eraseToAnyPublisher()
     }
 }

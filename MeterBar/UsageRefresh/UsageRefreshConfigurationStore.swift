@@ -137,19 +137,26 @@ nonisolated enum UsageRefreshConfigurationStore {
 
     /// Writes one projection file. A failure is logged without paths and
     /// reported to the caller, because a stale projection changes what the CLI
-    /// treats as enabled and must not pass silently.
+    /// treats as enabled and must not pass silently. Unchanged bytes skip the
+    /// temp-file write and atomic rename so launch-time sync stays cheap.
     @discardableResult
     static func write<T: Encodable>(_ value: T, fileName: String, directory: URL?) -> Bool {
         guard let directory else { return false }
         let data: Data
         do {
-            data = try JSONEncoder().encode(value)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            data = try encoder.encode(value)
         } catch {
             AppLog.storage.error("Failed to encode \(fileName, privacy: .public)")
             return false
         }
+        let targetURL = directory.appendingPathComponent(fileName)
+        if let existing = try? Data(contentsOf: targetURL), existing == data {
+            return true
+        }
         do {
-            try SecureFileWriter.write(data, to: directory.appendingPathComponent(fileName))
+            try SecureFileWriter.write(data, to: targetURL)
             return true
         } catch {
             let reason = SecureFileWriterError.logDescription(for: error)

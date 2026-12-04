@@ -510,7 +510,38 @@ enum ProviderSnapshotBuilder {
             parseHealth: [ServiceType: ProviderParseHealthRecord],
             now: Date = Date()
         ) -> Input {
-            Input(
+            let enabled = stores.enabledServices
+            let grokAccountAccess: [UUID: Bool] = enabled.contains(.xai)
+                ? Dictionary(uniqueKeysWithValues: stores.grokAccounts.map {
+                    ($0.id, stores.grokService.cachedCanAccess(account: $0))
+                })
+                : [:]
+            let openRouterAccountAccess: [UUID: Bool] = enabled.contains(.openRouter)
+                ? Dictionary(uniqueKeysWithValues: stores.openRouterAccounts.map {
+                    ($0.id, stores.openRouterService.cachedCanAccess(account: $0))
+                })
+                : [:]
+            var simpleProviderAccess: [ServiceType: Bool] = [:]
+            if enabled.contains(.kimiCode) {
+                simpleProviderAccess[.kimiCode] = stores.kimiCodeService.cachedHasAccess
+            }
+            if enabled.contains(.zaiCodingPlan) {
+                simpleProviderAccess[.zaiCodingPlan] = stores.zaiCodingPlanService.cachedHasAccess
+            }
+            if enabled.contains(.githubCopilot) {
+                simpleProviderAccess[.githubCopilot] = stores.githubCopilotService.cachedHasAccess
+            }
+            if enabled.contains(.museCode) {
+                simpleProviderAccess[.museCode] = stores.museCodeService.cachedHasAccess
+            }
+            if enabled.contains(.claudePlatform) {
+                simpleProviderAccess[.claudePlatform] = stores.claudePlatformService.cachedHasAccess
+            }
+            if enabled.contains(.antigravity) {
+                simpleProviderAccess[.antigravity] = stores.antigravityService.cachedHasAccess
+            }
+
+            return Input(
                 metrics: stores.dataManager.metrics,
                 now: now,
                 parseHealth: parseHealth,
@@ -519,30 +550,19 @@ enum ProviderSnapshotBuilder {
                 codexAccountAccess: stores.codexCliService.accountAccess,
                 grokAccounts: stores.grokAccounts,
                 grokAccountMetrics: stores.dataManager.grokAccountMetrics,
-                grokAccountAccess: Dictionary(uniqueKeysWithValues: stores.grokAccounts.map {
-                    ($0.id, stores.grokService.canAccess(account: $0))
-                }),
+                grokAccountAccess: grokAccountAccess,
                 claudeAccounts: stores.claudeAccounts,
                 claudeAccountMetrics: stores.dataManager.claudeCodeAccountMetrics,
-                enabledServices: stores.enabledServices,
+                enabledServices: enabled,
                 claudeAccountStates: stores.dataManager.claudeCodeAccountStates,
                 claudeCodeHasAccess: stores.claudeCodeService.hasAccess,
                 codexCliHasAccess: stores.codexCliService.hasAccess,
                 cursorHasAccess: stores.cursorService.hasAccess,
                 openRouterAccounts: stores.openRouterAccounts,
                 openRouterAccountMetrics: stores.dataManager.openRouterAccountMetrics,
-                openRouterAccountAccess: Dictionary(uniqueKeysWithValues: stores.openRouterAccounts.map {
-                    ($0.id, stores.openRouterService.canAccess(account: $0))
-                }),
+                openRouterAccountAccess: openRouterAccountAccess,
                 grokHasAccess: stores.grokService.hasAccess,
-                simpleProviderAccess: [
-                    .kimiCode: stores.kimiCodeService.hasAccess,
-                    .zaiCodingPlan: stores.zaiCodingPlanService.hasAccess,
-                    .githubCopilot: stores.githubCopilotService.hasAccess,
-                    .museCode: stores.museCodeService.hasAccess,
-                    .claudePlatform: stores.claudePlatformService.hasAccess,
-                    .antigravity: stores.antigravityService.cachedHasAccess
-                ],
+                simpleProviderAccess: simpleProviderAccess,
                 simpleProviderNotes: [
                     .githubCopilot: stores.githubCopilotService.supportNote,
                     .museCode: stores.museCodeService.statusNote,

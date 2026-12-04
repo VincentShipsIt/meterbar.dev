@@ -216,8 +216,6 @@ nonisolated enum ZaiCodingPlanUsageParser {
             return Date(timeIntervalSince1970: epoch > 100_000_000_000 ? epoch / 1_000 : epoch)
         }
         guard let string = value as? String, !string.isEmpty else { return nil }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return fractional.date(from: string) ?? ISO8601DateFormatter().date(from: string)
+        return FlexibleISO8601.date(from: string)
     }
 }

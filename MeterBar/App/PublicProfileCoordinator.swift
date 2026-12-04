@@ -12,7 +12,7 @@ enum PublicProfileSource {
         let visibility = ProviderVisibilityStore.shared
         let snapshots = ProviderSnapshotBuilder.liveSnapshots()
         var plans: [ServiceType: String] = [:]
-        for service in ServiceType.allCases {
+        for service in Set(snapshots.filter(\.hasMetrics).map(\.service)) {
             if let plan = ProviderSettingsFacts.live(for: service, snapshots: []).subscriptionType {
                 plans[service] = plan
             }

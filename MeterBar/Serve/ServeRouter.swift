@@ -1,5 +1,66 @@
+import Darwin
 import Foundation
 import MeterBarShared
+
+/// Stat-validated in-memory cache for read-only JSON snapshots served by
+/// `meterbar serve`. Avoids re-reading and JSON-decoding unchanged cache files
+/// (notably `cost-summary-v2.json`) on every HTTP GET while seeing atomic
+/// rewrites and deletions immediately via `(dev, ino, size, mtime)`.
+nonisolated final class ServeStatValidatedCache<Value: Sendable>: @unchecked Sendable {
+    private struct FileStamp: Equatable {
+        let device: dev_t
+        let inode: ino_t
+        let size: off_t
+        let mtimeSec: Int
+        let mtimeNsec: Int
+
+        static func current(for url: URL?) -> FileStamp? {
+            guard let url else { return nil }
+            var info = stat()
+            guard stat(url.path, &info) == 0 else { return nil }
+            return FileStamp(
+                device: info.st_dev,
+                inode: info.st_ino,
+                size: info.st_size,
+                mtimeSec: info.st_mtimespec.tv_sec,
+                mtimeNsec: info.st_mtimespec.tv_nsec
+            )
+        }
+    }
+
+    private let lock = NSLock()
+    private let fileURL: @Sendable () -> URL?
+    private let load: @Sendable () -> Value
+    private var cachedStamp: FileStamp?
+    private var cachedValue: Value?
+
+    init(fileURL: @escaping @Sendable () -> URL?, load: @escaping @Sendable () -> Value) {
+        self.fileURL = fileURL
+        self.load = load
+    }
+
+    func value() -> Value {
+        let stamp = FileStamp.current(for: fileURL())
+        lock.lock()
+        if let stamp, let cachedStamp, stamp == cachedStamp, let cachedValue {
+            lock.unlock()
+            return cachedValue
+        }
+        lock.unlock()
+
+        let fresh = load()
+        lock.lock()
+        if let stamp {
+            cachedStamp = stamp
+            cachedValue = fresh
+        } else {
+            cachedStamp = nil
+            cachedValue = nil
+        }
+        lock.unlock()
+        return fresh
+    }
+}
 
 /// Pure request handling for `meterbar serve`: authenticates, routes, and
 /// builds responses from the same DTOs `meterbar usage --json` / `cost --json`
@@ -24,10 +85,23 @@ nonisolated public enum ServeRouter {
             self.loadAccountMetrics = loadAccountMetrics
         }
 
+        private static let usageMetricsCache = ServeStatValidatedCache(
+            fileURL: { SharedMetricsStore.metricsFileURL },
+            load: { SharedDataStore.shared.loadMetrics() }
+        )
+        private static let costSummaryCache = ServeStatValidatedCache(
+            fileURL: { CostSummaryStore.cacheURL },
+            load: { CostSummaryStore.load() }
+        )
+        private static let accountMetricsCache = ServeStatValidatedCache(
+            fileURL: { SharedMetricsStore.accountMetricsFileURL },
+            load: { SharedDataStore.shared.loadAccountMetrics() }
+        )
+
         public static let liveCache = DataSource(
-            loadUsageMetrics: { SharedDataStore.shared.loadMetrics() },
-            loadCostCache: { CostSummaryStore.load() },
-            loadAccountMetrics: { SharedDataStore.shared.loadAccountMetrics() }
+            loadUsageMetrics: { usageMetricsCache.value() },
+            loadCostCache: { costSummaryCache.value() },
+            loadAccountMetrics: { accountMetricsCache.value() }
         )
     }
 

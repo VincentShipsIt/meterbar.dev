@@ -36,6 +36,7 @@ final class ClaudePlatformService: ObservableObject, SimpleUsageProviding {
     private let fetch: @Sendable (URLRequest) async throws -> Response
     private let settingsDirectory: URL?
     private let now: @Sendable () -> Date
+    private let accessCache = BriefAccessCache()
 
     init(
         keychain: KeychainManager = .shared,
@@ -60,6 +61,13 @@ final class ClaudePlatformService: ObservableObject, SimpleUsageProviding {
         return hasSessionKey
     }
 
+    /// Main-actor UI access probe backed by `BriefAccessCache`. Checks
+    /// in-memory `lastError` immediately and caches only the Keychain probe.
+    var cachedHasAccess: Bool {
+        if case .notAuthenticated? = lastError { return false }
+        return accessCache.value { hasSessionKey }
+    }
+
     /// An authored explanation for an account the Console cannot report on,
     /// shown on the empty card instead of the generic setup prompt.
     var statusNote: String? {
@@ -75,6 +83,7 @@ final class ClaudePlatformService: ObservableObject, SimpleUsageProviding {
         guard let value = ClaudePlatformSessionKey.normalized(pasted), apiKeyStore.save(value) else {
             return false
         }
+        accessCache.invalidate()
         objectWillChange.send()
         lastError = nil
         return true
@@ -83,6 +92,7 @@ final class ClaudePlatformService: ObservableObject, SimpleUsageProviding {
     @discardableResult
     func removeSessionKey() -> Bool {
         let removed = apiKeyStore.remove()
+        accessCache.invalidate()
         objectWillChange.send()
         lastError = nil
         clearClassification()
