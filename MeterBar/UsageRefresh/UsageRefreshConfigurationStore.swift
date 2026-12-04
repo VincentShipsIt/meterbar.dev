@@ -1,5 +1,6 @@
 import Foundation
 import MeterBarShared
+import os
 
 /// Cross-process provider configuration needed for a safe CLI refresh.
 ///
