@@ -109,12 +109,12 @@ final class MenuBarPopoverGeometryTests: XCTestCase {
     }
 
     func testMaximumHeightSubtractsScreenPaddingOnBothEdges() {
-        // 600 - (8 * 2) = 584, below the 760 cap and above the 180 floor.
+        // 600 - (8 * 2) = 584, below the 760 cap and above the 220 floor.
         XCTAssertEqual(MenuBarPopoverGeometry.maximumHeight(visibleScreenHeight: 600), 584)
     }
 
     func testMaximumHeightNeverDropsBelowTheMinimumPopoverHeight() {
-        XCTAssertEqual(MenuBarPopoverGeometry.maximumHeight(visibleScreenHeight: 100), 180)
+        XCTAssertEqual(MenuBarPopoverGeometry.maximumHeight(visibleScreenHeight: 100), 220)
     }
 
     func testScrollHeightFloorsAtTheMinimumScrollHeight() {
@@ -133,7 +133,7 @@ final class MenuBarPopoverGeometryTests: XCTestCase {
 
     func testPopoverHeightAddsChromeAndClampsToTheMinimum() {
         let height = MenuBarPopoverGeometry.popoverHeight(scrollHeight: 80, maximumHeight: 760)
-        XCTAssertEqual(height, MenuBarPopoverGeometry.minimumHeight, "The compact footer plus 80 is below the 180 floor")
+        XCTAssertEqual(height, MenuBarPopoverGeometry.minimumHeight, "The pinned pills plus 80 is below the 220 floor")
     }
 
     func testPopoverHeightClampsToTheMaximum() {

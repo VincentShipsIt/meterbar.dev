@@ -427,10 +427,15 @@ extension UsageStatus {
 struct MeterBarDetailBackground: View {
   @Environment(\.accessibilityReduceTransparency)
   private var reduceTransparency
+  @Environment(\.meterBarThemeTokens)
+  private var themeTokens
 
   var body: some View {
     Group {
-      if reduceTransparency {
+      if let themeTokens {
+        // The chosen palette's ground, full-bleed like the material it replaces.
+        themeTokens.ground.color
+      } else if reduceTransparency {
         // Opaque fallback fills the whole window, bar region included.
         MeterBarTheme.Surface.chromeOpaqueFallback
       } else {

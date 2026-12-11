@@ -16,6 +16,8 @@ struct DashboardTile<Content: View>: View {
   @ViewBuilder let content: Content
   @Environment(\.meterBarTileSurface)
   private var surface
+  @Environment(\.meterBarThemeTokens)
+  private var themeTokens
 
   init(
     cornerRadius: CGFloat = MeterBarTheme.Radius.card,
@@ -37,11 +39,19 @@ struct DashboardTile<Content: View>: View {
     let framed = content
       .padding(padding.value)
       .frame(maxWidth: .infinity, minHeight: minHeight, maxHeight: maxHeight, alignment: alignment)
-    switch surface {
-    case .content:
-      framed.meterBarCardSurface(cornerRadius: cornerRadius)
-    case .glass:
-      framed.meterBarGlassCard(cornerRadius: cornerRadius)
+    if let themeTokens {
+      // A themed surface is opaque palette colour, never glass.
+      framed.background(
+        themeTokens.surface.color,
+        in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+      )
+    } else {
+      switch surface {
+      case .content:
+        framed.meterBarCardSurface(cornerRadius: cornerRadius)
+      case .glass:
+        framed.meterBarGlassCard(cornerRadius: cornerRadius)
+      }
     }
   }
 }

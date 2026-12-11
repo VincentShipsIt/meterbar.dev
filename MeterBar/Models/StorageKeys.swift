@@ -38,6 +38,10 @@ nonisolated enum StorageKeys {
     /// Explicit opt-in for holding a user-idle system-sleep assertion while a
     /// tracked provider still has session quota. Missing means off.
     static let stayAwakeEnabled = "StayAwakeEnabled"
+    /// `AppearanceMode` token: "system", "light" or "dark". Missing means system.
+    static let appAppearance = "AppAppearance"
+    /// `ThemePalette` token for the popover and dashboard. Missing means indigo.
+    static let themePalette = "ThemePalette"
     /// `RoutingTaskID` token shown in the popover routing line. Missing means Implementation.
     static let popoverRoutingTask = "PopoverRoutingTask"
     /// Stable provider/account/window key pinned into the menu bar title. Missing means Auto.
