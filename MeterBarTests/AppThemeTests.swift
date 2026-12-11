@@ -53,7 +53,10 @@ final class AppThemeTests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(tokens.ink.contrastRatio(with: tokens.surface), 7, "\(name) ink on surface")
                 XCTAssertGreaterThanOrEqual(tokens.mute.contrastRatio(with: tokens.surface), 4.5, "\(name) mute on surface")
                 XCTAssertGreaterThanOrEqual(tokens.mute.contrastRatio(with: tokens.raised), 4.5, "\(name) mute on raised")
-                XCTAssertGreaterThanOrEqual(tokens.accent.contrastRatio(with: tokens.ground), 3, "\(name) accent on ground")
+                // The accent tints text (borderless buttons such as "Show all"),
+                // so it holds body-text contrast, not just the 3:1 graphics floor.
+                XCTAssertGreaterThanOrEqual(tokens.accent.contrastRatio(with: tokens.ground), 4.5, "\(name) accent on ground")
+                XCTAssertGreaterThanOrEqual(tokens.accent.contrastRatio(with: tokens.surface), 4.5, "\(name) accent on surface")
             }
         }
     }

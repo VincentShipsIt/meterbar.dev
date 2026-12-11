@@ -162,7 +162,7 @@ struct FillVial: View {
         .frame(maxWidth: .infinity)
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(content.title)
+        .accessibilityLabel(content.displayTitle)
         .accessibilityValue([content.headline, content.caption].compactMap { $0 }.joined(separator: ", "))
     }
 
@@ -240,7 +240,9 @@ struct FillChip: View {
     var body: some View {
         HStack(spacing: 6) {
             Circle().fill(accent).frame(width: 7, height: 7)
-            Text(chipTitle)
+            // The title gives way first: a long account name truncates so the
+            // countdown and the refill clock always stay readable.
+            Text(content.displayTitle)
                 .font(.caption)
                 .lineLimit(1)
             if let countdown = content.countdown {
@@ -248,11 +250,14 @@ struct FillChip: View {
                     .font(.caption)
                     .fontWeight(.semibold)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .layoutPriority(1)
                 if let clock = content.refillClock {
                     Text(clock)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .layoutPriority(1)
                 }
             } else {
                 Text(content.headline)
@@ -267,14 +272,10 @@ struct FillChip: View {
         .overlay(Capsule(style: .continuous).strokeBorder(accent.opacity(0.65), lineWidth: 1.5))
         .contentShape(Capsule(style: .continuous))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(chipTitle)
+        .accessibilityLabel(content.displayTitle)
         .accessibilityValue(
             [content.caption ?? content.headline, content.refillClock].compactMap { $0 }.joined(separator: ", ")
         )
-    }
-
-    private var chipTitle: String {
-        [content.title, content.planLabel].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -294,7 +295,7 @@ struct FillChipFlow: Layout {
         for row in arrange(width: bounds.width, subviews: subviews) {
             var x = bounds.minX
             for index in row.indices {
-                let size = subviews[index].sizeThatFits(.unspecified)
+                let size = subviews[index].sizeThatFits(Self.proposal(width: bounds.width))
                 subviews[index].place(
                     at: CGPoint(x: x, y: y + (row.height - size.height) / 2),
                     proposal: ProposedViewSize(size)
@@ -311,11 +312,17 @@ struct FillChipFlow: Layout {
         var height: CGFloat = 0
     }
 
+    /// Offers each chip the full row, so a chip wider than the row shrinks
+    /// (its title truncates) instead of overflowing the strip.
+    private static func proposal(width: CGFloat) -> ProposedViewSize {
+        ProposedViewSize(width: width.isFinite ? width : nil, height: nil)
+    }
+
     private func arrange(width: CGFloat, subviews: Subviews) -> [Row] {
         var rows: [Row] = []
         var current = Row()
         for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
+            let size = subviews[index].sizeThatFits(Self.proposal(width: width))
             let needed = current.indices.isEmpty ? size.width : current.width + spacing + size.width
             if needed > width, !current.indices.isEmpty {
                 rows.append(current)

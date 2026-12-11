@@ -191,6 +191,14 @@ final class FillVialTests: XCTestCase {
         XCTAssertEqual(plan.columns, 1)
     }
 
+    func testDisplayTitleNamesThePlanWhenThereIsOne() {
+        var withPlan = snapshot("Work", used: 40)
+        withPlan.planLabel = "Max"
+        let items = contents([withPlan, snapshot("Personal", used: 40)])
+        XCTAssertEqual(items[0].displayTitle, "Work · Max")
+        XCTAssertEqual(items[1].displayTitle, "Personal")
+    }
+
     // MARK: - Rendering
 
     func testVialsAndChipsLayOutAtEverySize() {
@@ -235,5 +243,32 @@ final class FillVialTests: XCTestCase {
         let narrow = NSHostingView(rootView: flow.frame(width: 140))
         narrow.layoutSubtreeIfNeeded()
         XCTAssertGreaterThan(narrow.fittingSize.height, wide.fittingSize.height)
+    }
+
+    func testChipFlowShrinksAChipWiderThanTheRow() {
+        let probe = WidthProbe()
+        let flow = FillChipFlow(spacing: 6) {
+            Color.red
+                .frame(minWidth: 0, idealWidth: 400, maxWidth: .infinity)
+                .frame(height: 20)
+                .background {
+                    GeometryReader { proxy in
+                        let _ = probe.record(proxy.size.width)
+                        Color.clear
+                    }
+                }
+        }
+        let host = NSHostingView(rootView: flow.frame(width: 140))
+        host.layoutSubtreeIfNeeded()
+        XCTAssertFalse(probe.widths.isEmpty)
+        XCTAssertLessThanOrEqual(probe.widths.last ?? .infinity, 140.5, "the chip is offered the row, not its ideal width")
+    }
+}
+
+private final class WidthProbe {
+    private(set) var widths: [CGFloat] = []
+
+    func record(_ width: CGFloat) {
+        widths.append(width)
     }
 }

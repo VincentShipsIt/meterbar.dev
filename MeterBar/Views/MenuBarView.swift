@@ -291,7 +291,7 @@ struct MenuBarView: View {
       openDashboard: openDashboard,
       openStatusDetail: openStatusDetail,
       hoverStatusDetail: hoverStatusDetailChanged,
-      hoverControl: { hoverControlChanged(id: PopoverCardID.footer, isHovered: $0) }
+      hoverControl: { hoverControlChanged(id: $0, isHovered: $1) }
     )
     .padding(.horizontal, MenuBarPopoverGeometry.cardInset)
     .padding(.bottom, MenuBarPopoverGeometry.cardInset)
@@ -367,7 +367,7 @@ struct MenuBarView: View {
     reconcileDetailDismissal()
   }
 
-  /// Stay Awake, Session Wake and the footer own no detail panel, so pointing at
+  /// Stay Awake, Session Wake, Refresh and Dashboard own no detail panel, so pointing at
   /// one closes whichever panel is open (after the usual short grace period).
   private func hoverControlChanged(id: String, isHovered: Bool) {
     hoverOwnership.updateSource(id: id, isHovered: isHovered)

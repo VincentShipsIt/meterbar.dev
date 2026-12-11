@@ -77,6 +77,12 @@ struct FillVialContent: Equatable, Identifiable {
         }
     }
 
+    /// The account and its plan, as one line: "Work · Max". Chips show it, and
+    /// VoiceOver reads it for a vial so two accounts of one provider differ.
+    var displayTitle: String {
+        [title, planLabel].compactMap { $0 }.joined(separator: " · ")
+    }
+
     var isRefilling: Bool {
         if case .refilling = state { return true }
         return false

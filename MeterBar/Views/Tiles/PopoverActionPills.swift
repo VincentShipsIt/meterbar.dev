@@ -17,21 +17,23 @@ struct PopoverActionPills: View {
     let openDashboard: () -> Void
     let openStatusDetail: () -> Void
     var hoverStatusDetail: ((Bool) -> Void)?
-    var hoverControl: ((Bool) -> Void)?
+    /// Hover on a pill that owns no detail panel, keyed by its `PopoverCardID`
+    /// so a late exit from one pill cannot clear the next one's ownership.
+    var hoverControl: ((String, Bool) -> Void)?
 
     var body: some View {
         Grid(horizontalSpacing: Self.spacing, verticalSpacing: Self.spacing) {
             GridRow {
                 StayAwakePill()
-                    .onHover { hoverControl?($0) }
+                    .onHover { hoverControl?(PopoverCardID.stayAwake, $0) }
                 ProviderStatusPill(openDetail: openStatusDetail, hoverChanged: hoverStatusDetail)
                     .reportPopoverCardFrame(id: PopoverCardID.providerStatus)
             }
             GridRow {
                 refreshPill
-                    .onHover { hoverControl?($0) }
+                    .onHover { hoverControl?(PopoverCardID.refresh, $0) }
                 dashboardPill
-                    .onHover { hoverControl?($0) }
+                    .onHover { hoverControl?(PopoverCardID.dashboard, $0) }
             }
         }
     }

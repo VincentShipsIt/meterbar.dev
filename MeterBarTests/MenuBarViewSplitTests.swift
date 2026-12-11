@@ -417,9 +417,21 @@ final class PopoverInteractionTests: XCTestCase {
         var ownership = PopoverHoverOwnership()
         ownership.isOverPopover = true
         ownership.updateSource(id: PopoverCardID.stayAwake, isHovered: true)
-        ownership.updateSource(id: PopoverCardID.footer, isHovered: true)
+        ownership.updateSource(id: PopoverCardID.refresh, isHovered: true)
         ownership.updateSource(id: PopoverCardID.stayAwake, isHovered: false)
-        XCTAssertTrue(ownership.shouldDismiss(detailID: "codex"), "the footer still owns hover")
+        XCTAssertTrue(ownership.shouldDismiss(detailID: "codex"), "Refresh still owns hover")
+    }
+
+    func testEveryActionPillHasItsOwnHoverSource() {
+        let ids = [PopoverCardID.stayAwake, PopoverCardID.sessionWake, PopoverCardID.refresh, PopoverCardID.dashboard]
+        XCTAssertEqual(Set(ids).count, ids.count)
+
+        var ownership = PopoverHoverOwnership()
+        ownership.isOverPopover = true
+        ownership.updateSource(id: PopoverCardID.refresh, isHovered: true)
+        ownership.updateSource(id: PopoverCardID.dashboard, isHovered: true)
+        ownership.updateSource(id: PopoverCardID.refresh, isHovered: false)
+        XCTAssertTrue(ownership.shouldDismiss(detailID: "codex"), "a late Refresh exit leaves Dashboard owning hover")
     }
 
     func testGapBetweenSourceCardsKeepsCurrentDetailsOpen() {
