@@ -164,9 +164,9 @@ final class ClaudeCodeCLIUsageServiceTests: XCTestCase {
     /// #549 (1): the async wrapper wires a `ManagedProcess.Cancellation`
     /// through `withTaskCancellationHandler`, the same way
     /// `WakeProcessRunner.spawn` does. Cancelling the enclosing task must kill
-    /// the child's process group immediately rather than waiting out the 12s
+    /// the child's process group immediately rather than waiting out the 30s
     /// `commandTimeout` — otherwise toggling Session Wake off, or quitting,
-    /// stalls for up to 12 seconds and holds any cross-process lock the
+    /// stalls for up to 30 seconds and holds any cross-process lock the
     /// caller took around this call.
     func testTaskCancellationKillsTheSubprocessAndThrowsPromptly() async throws {
         let pidFile = tempDirectory.appendingPathComponent("cancel-child.pid")
@@ -201,7 +201,7 @@ final class ClaudeCodeCLIUsageServiceTests: XCTestCase {
         }
         XCTAssertLessThan(
             Date().timeIntervalSince(cancelledAt), 5,
-            "cancellation must not wait out the 12s commandTimeout"
+            "cancellation must not wait out the 30s commandTimeout"
         )
 
         let childPid = try pid(from: pidFile)

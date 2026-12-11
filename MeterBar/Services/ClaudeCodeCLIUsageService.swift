@@ -7,7 +7,10 @@ import MeterBarShared
 nonisolated final class ClaudeCodeCLIUsageService: Sendable {
     static let shared = ClaudeCodeCLIUsageService()
 
-    static let commandTimeout: TimeInterval = 12
+    /// Cold `claude` launches routinely take 10-15s (Node startup plus config and
+    /// plugin loading), so 12s timed out on healthy machines. 30s matches
+    /// `ClaudeCodeLocalService.usageRequestTimeout` for the OAuth path.
+    static let commandTimeout: TimeInterval = 30
 
     /// The usage screen is a few KB. This cap only bounds a pathological child;
     /// truncation keeps the leading bytes, which is exactly where the windows are.
