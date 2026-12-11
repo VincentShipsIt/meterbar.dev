@@ -33,5 +33,4 @@ extension View {
     func meterBarThemed(store: AppThemeStore = .shared) -> some View {
         modifier(MeterBarThemedModifier(store: store))
     }
-
 }
