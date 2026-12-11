@@ -110,13 +110,36 @@ struct RunwayTickLabelPlacement: Equatable {
     let x: CGFloat
     let leadsTick: Bool
 
+    /// The label's left edge, whichever side of the tick it sits on.
+    let minX: CGFloat
+    /// The label's right edge.
+    let maxX: CGFloat
+
     init(tickX: CGFloat, labelWidth: CGFloat, canvasWidth: CGFloat) {
         if tickX + Self.gap + labelWidth <= canvasWidth {
             x = tickX + Self.gap
             leadsTick = false
+            minX = x
+            maxX = x + labelWidth
         } else {
             x = tickX - Self.gap
             leadsTick = true
+            minX = x - labelWidth
+            maxX = x
+        }
+    }
+
+    /// Places every tick's label left to right and drops (nil) any label that
+    /// would touch the one before it, so a label flipped left at the edge, or a
+    /// long weekday name in another locale, never overprints its neighbour.
+    /// The gridline still draws; only the text is skipped.
+    static func layout(ticks: [(x: CGFloat, labelWidth: CGFloat)], canvasWidth: CGFloat) -> [Self?] {
+        var previousMaxX = -CGFloat.infinity
+        return ticks.map { tick in
+            let placement = Self(tickX: tick.x, labelWidth: tick.labelWidth, canvasWidth: canvasWidth)
+            guard placement.minX >= previousMaxX + gap else { return nil }
+            previousMaxX = placement.maxX
+            return placement
         }
     }
 }
@@ -152,20 +175,20 @@ private struct RunwayChart: View {
             let geometry = content.geometry
             let dash = StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [3, 3])
 
-            for tick in content.ticks {
-                let x = plot.minX + tick.x * plot.width
+            let tickXs = content.ticks.map { plot.minX + $0.x * plot.width }
+            let labels = content.ticks.map { context.resolve(axisText($0.label)) }
+            let placements = RunwayTickLabelPlacement.layout(
+                ticks: zip(tickXs, labels).map { (x: $0, labelWidth: $1.measure(in: size).width) },
+                canvasWidth: size.width
+            )
+            for (index, x) in tickXs.enumerated() {
                 var line = Path()
                 line.move(to: CGPoint(x: x, y: plot.minY))
                 line.addLine(to: CGPoint(x: x, y: plot.maxY))
                 context.stroke(line, with: .color(.secondary.opacity(0.18)), lineWidth: 1)
-                let label = context.resolve(axisText(tick.label))
-                let placement = RunwayTickLabelPlacement(
-                    tickX: x,
-                    labelWidth: label.measure(in: size).width,
-                    canvasWidth: size.width
-                )
+                guard let placement = placements[index] else { continue }
                 context.draw(
-                    label,
+                    labels[index],
                     at: CGPoint(x: placement.x, y: plot.maxY + 5),
                     anchor: placement.leadsTick ? .topTrailing : .topLeading
                 )
