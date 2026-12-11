@@ -25,7 +25,12 @@ struct FillVialStack: View {
         return VStack(spacing: MenuBarPopoverGeometry.cardGap) {
             if !plan.vialIDs.isEmpty {
                 LazyVGrid(
-                    columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: plan.columns),
+                    // Top-aligned so every vial starts at the same height even
+                    // when one figure ("100") or caption runs longer.
+                    columns: Array(
+                        repeating: GridItem(.flexible(), spacing: 4, alignment: .top),
+                        count: plan.columns
+                    ),
                     spacing: 8
                 ) {
                     ForEach(plan.vialIDs, id: \.self) { id in
@@ -178,6 +183,9 @@ struct FillVial: View {
         .foregroundStyle(ink)
         .lineLimit(1)
         .minimumScaleFactor(0.7)
+        // A fixed line box: a figure scaled down to fit "100" keeps the same
+        // height, so its vial lines up with its neighbours.
+        .frame(height: ceil(metrics.figure * 1.2), alignment: .bottom)
     }
 
     private var vial: some View {
@@ -295,7 +303,7 @@ struct FillChipFlow: Layout {
         for row in arrange(width: bounds.width, subviews: subviews) {
             var x = bounds.minX
             for index in row.indices {
-                let size = subviews[index].sizeThatFits(Self.proposal(width: bounds.width))
+                let size = Self.size(of: subviews[index], rowWidth: bounds.width)
                 subviews[index].place(
                     at: CGPoint(x: x, y: y + (row.height - size.height) / 2),
                     proposal: ProposedViewSize(size)
@@ -312,17 +320,20 @@ struct FillChipFlow: Layout {
         var height: CGFloat = 0
     }
 
-    /// Offers each chip the full row, so a chip wider than the row shrinks
-    /// (its title truncates) instead of overflowing the strip.
-    private static func proposal(width: CGFloat) -> ProposedViewSize {
-        ProposedViewSize(width: width.isFinite ? width : nil, height: nil)
+    /// A chip's own (ideal) size, so chips sit side by side. Only a chip wider
+    /// than the row is offered the row instead, so its title truncates rather
+    /// than the chip overflowing the strip.
+    private static func size(of subview: LayoutSubview, rowWidth: CGFloat) -> CGSize {
+        let ideal = subview.sizeThatFits(.unspecified)
+        guard rowWidth.isFinite, ideal.width > rowWidth else { return ideal }
+        return subview.sizeThatFits(ProposedViewSize(width: rowWidth, height: nil))
     }
 
     private func arrange(width: CGFloat, subviews: Subviews) -> [Row] {
         var rows: [Row] = []
         var current = Row()
         for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(Self.proposal(width: width))
+            let size = Self.size(of: subviews[index], rowWidth: width)
             let needed = current.indices.isEmpty ? size.width : current.width + spacing + size.width
             if needed > width, !current.indices.isEmpty {
                 rows.append(current)

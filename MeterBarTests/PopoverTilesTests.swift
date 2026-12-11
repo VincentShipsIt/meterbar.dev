@@ -282,6 +282,13 @@ final class PopoverTilesTests: XCTestCase {
         )
     }
 
+    func testFreshnessNeverSaysAFreshFetchIsInTheFuture() {
+        let ahead = PopoverActionPills.freshnessText(updatedAt: now.addingTimeInterval(45), isRefreshing: false, now: now)
+        let recent = PopoverActionPills.freshnessText(updatedAt: now.addingTimeInterval(-20), isRefreshing: false, now: now)
+        XCTAssertEqual(ahead, "Updated just now")
+        XCTAssertEqual(recent, "Updated just now")
+    }
+
     // MARK: - Right-click commands
 
     func testTilePlacementsLeadTheContextMenu() {

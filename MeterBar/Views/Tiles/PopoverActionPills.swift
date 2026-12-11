@@ -78,6 +78,9 @@ struct PopoverActionPills: View {
     static func freshnessText(updatedAt: Date?, isRefreshing: Bool, now: Date) -> String {
         if isRefreshing { return "Refreshing…" }
         guard let updatedAt else { return "Not updated yet" }
+        // The timeline ticks on a schedule, so a fetch that just landed can be
+        // stamped after `now`: that is "just now", never "in 45 sec".
+        guard now.timeIntervalSince(updatedAt) >= 60 else { return "Updated just now" }
         return "Updated \(UsageFormat.relative(updatedAt, to: now))"
     }
 }

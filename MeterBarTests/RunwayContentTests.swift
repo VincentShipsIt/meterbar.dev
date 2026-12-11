@@ -218,4 +218,19 @@ final class RunwayContentTests: XCTestCase {
         XCTAssertTrue(runway.headline.hasPrefix("Out by Tue 9"), runway.headline)
         XCTAssertTrue(runway.detail.hasPrefix("Resets Fri 11"), runway.detail)
     }
+
+    // MARK: - Tick labels
+
+    func testTickLabelSitsRightOfItsGridlineWhenItFits() {
+        let placement = RunwayTickLabelPlacement(tickX: 100, labelWidth: 30, canvasWidth: 300)
+        XCTAssertFalse(placement.leadsTick)
+        XCTAssertEqual(placement.x, 103)
+    }
+
+    func testTickLabelNearTheRightEdgeFlipsLeftInsteadOfClipping() {
+        let placement = RunwayTickLabelPlacement(tickX: 290, labelWidth: 30, canvasWidth: 300)
+        XCTAssertTrue(placement.leadsTick)
+        XCTAssertEqual(placement.x, 287)
+        XCTAssertLessThanOrEqual(placement.x, 300)
+    }
 }

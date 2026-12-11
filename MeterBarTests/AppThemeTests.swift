@@ -112,4 +112,16 @@ final class AppThemeTests: XCTestCase {
         XCTAssertEqual(store.appearance, .system)
         XCTAssertEqual(store.palette, .indigo)
     }
+
+    // MARK: - Status colours
+
+    func testLightStatusColoursAreReadableOnEveryLightGround() {
+        for status in [StatusTextLight.success, StatusTextLight.warning, StatusTextLight.danger] {
+            for palette in ThemePalette.allCases {
+                let tokens = palette.tokens(isDark: false)
+                XCTAssertGreaterThanOrEqual(status.contrastRatio(with: tokens.ground), 4.5, "\(status) on \(palette.title) ground")
+                XCTAssertGreaterThanOrEqual(status.contrastRatio(with: tokens.surface), 4.5, "\(status) on \(palette.title) surface")
+            }
+        }
+    }
 }

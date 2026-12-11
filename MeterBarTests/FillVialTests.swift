@@ -245,6 +245,20 @@ final class FillVialTests: XCTestCase {
         XCTAssertGreaterThan(narrow.fittingSize.height, wide.fittingSize.height)
     }
 
+    func testChipFlowKeepsChipsAtTheirOwnWidthSideBySide() {
+        let flow = FillChipFlow(spacing: 6) {
+            ForEach(0..<3) { index in
+                Color.red
+                    .frame(minWidth: 0, idealWidth: 60, maxWidth: .infinity)
+                    .frame(height: 20)
+                    .id(index)
+            }
+        }
+        let host = NSHostingView(rootView: flow.frame(width: 300))
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(host.fittingSize.height, 20, accuracy: 0.5, "three 60pt chips share one 300pt row")
+    }
+
     func testChipFlowShrinksAChipWiderThanTheRow() {
         let probe = WidthProbe()
         let flow = FillChipFlow(spacing: 6) {

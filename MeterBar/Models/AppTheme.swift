@@ -144,6 +144,8 @@ nonisolated struct ThemeRGB: Equatable, Sendable {
 
     var color: Color { Color(.sRGB, red: red, green: green, blue: blue, opacity: 1) }
 
+    var nsColor: NSColor { NSColor(srgbRed: red, green: green, blue: blue, alpha: 1) }
+
     /// WCAG 2.x relative luminance.
     var relativeLuminance: Double {
         func linear(_ channel: Double) -> Double {
@@ -157,4 +159,14 @@ nonisolated struct ThemeRGB: Equatable, Sendable {
         let darker = min(relativeLuminance, other.relativeLuminance)
         return (lighter + 0.05) / (darker + 0.05)
     }
+}
+
+/// Quota status colours for light appearances. The system green and orange
+/// measure about 2.2:1 on white, too faint for the caption text that carries
+/// them, so light mode uses these darker shades: each holds 4.5:1 on white and
+/// on every palette's light ground. Dark mode keeps the system colours.
+nonisolated enum StatusTextLight {
+    static let success = ThemeRGB(hex: 0x1E7B34)
+    static let warning = ThemeRGB(hex: 0xA85200)
+    static let danger = ThemeRGB(hex: 0xC4221A)
 }

@@ -26,6 +26,9 @@ private struct MeterBarThemedModifier: ViewModifier {
         content
             .environment(\.meterBarThemeTokens, tokens)
             .tint(tokens.accent.color)
+            // `.secondary` text resolves to the palette's mute, which holds
+            // 4.5:1 on its surfaces; the system grey is fainter on tinted grounds.
+            .foregroundStyle(tokens.ink.color, tokens.mute.color)
     }
 }
 

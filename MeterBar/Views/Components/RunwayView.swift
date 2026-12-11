@@ -99,6 +99,28 @@ struct RunwayLegend: View {
     }
 }
 
+/// Where a runway tick's label sits: just right of its gridline, or just left
+/// of it when the label would run past the chart's right edge ("6 PM" near the
+/// reset must not clip to "6").
+struct RunwayTickLabelPlacement: Equatable {
+    static let gap: CGFloat = 3
+
+    /// The label's anchor x: its leading edge, or its trailing edge when
+    /// `leadsTick` is true.
+    let x: CGFloat
+    let leadsTick: Bool
+
+    init(tickX: CGFloat, labelWidth: CGFloat, canvasWidth: CGFloat) {
+        if tickX + Self.gap + labelWidth <= canvasWidth {
+            x = tickX + Self.gap
+            leadsTick = false
+        } else {
+            x = tickX - Self.gap
+            leadsTick = true
+        }
+    }
+}
+
 private struct RunwayChart: View {
     /// Tall enough that the annotations do not crowd the lines: the plot is the
     /// height minus the axis row.
@@ -136,10 +158,16 @@ private struct RunwayChart: View {
                 line.move(to: CGPoint(x: x, y: plot.minY))
                 line.addLine(to: CGPoint(x: x, y: plot.maxY))
                 context.stroke(line, with: .color(.secondary.opacity(0.18)), lineWidth: 1)
+                let label = context.resolve(axisText(tick.label))
+                let placement = RunwayTickLabelPlacement(
+                    tickX: x,
+                    labelWidth: label.measure(in: size).width,
+                    canvasWidth: size.width
+                )
                 context.draw(
-                    axisText(tick.label),
-                    at: CGPoint(x: x + 3, y: plot.maxY + 5),
-                    anchor: .topLeading
+                    label,
+                    at: CGPoint(x: placement.x, y: plot.maxY + 5),
+                    anchor: placement.leadsTick ? .topTrailing : .topLeading
                 )
             }
 
