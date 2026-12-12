@@ -29,6 +29,7 @@ struct MeterBarApp: App {
         Window("MeterBar", id: UsageDashboardWindowController.windowID) {
             UsageDashboardView()
                 .frame(minWidth: 900, minHeight: 600)
+                .meterBarThemed()
         }
         .defaultSize(width: 1040, height: 700)
         .defaultPosition(.center)
@@ -127,6 +128,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppLog.app.info("MeterBar finished launching")
         SoftwareUpdateController.shared.refreshState()
+        // Light, dark or system, as chosen in Settings > General > Appearance.
+        AppThemeStore.shared.applyAppearance()
 
         // Reconnect scripts are generated on demand and executed by Terminal;
         // sweep any the previous run left behind.

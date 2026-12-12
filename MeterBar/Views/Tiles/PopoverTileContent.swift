@@ -142,34 +142,3 @@ struct PopoverTileContent: Equatable {
         return (nil, false)
     }
 }
-
-/// How the popover deals its tiles: the tightest provider gets the wide hero
-/// tile, everyone else shares a two-column grid in display order.
-enum PopoverTileLayout {
-    struct Plan: Equatable {
-        let heroID: String?
-        let gridIDs: [String]
-    }
-
-    static func plan(for snapshots: [ProviderSnapshot], now: Date = Date()) -> Plan {
-        let hero = heroSnapshot(in: snapshots, now: now)
-        return Plan(
-            heroID: hero?.id,
-            gridIDs: snapshots.map(\.id).filter { $0 != hero?.id }
-        )
-    }
-
-    /// The provider with the least measured headroom. A provider without a
-    /// reading never takes the hero: there is no number to lead with.
-    /// Ties keep display order.
-    static func heroSnapshot(in snapshots: [ProviderSnapshot], now: Date = Date()) -> ProviderSnapshot? {
-        var best: (snapshot: ProviderSnapshot, percentLeft: Int)?
-        for snapshot in snapshots {
-            guard let percentLeft = PopoverTileContent(snapshot: snapshot, now: now).percentLeft else { continue }
-            if best == nil || percentLeft < (best?.percentLeft ?? Int.max) {
-                best = (snapshot, percentLeft)
-            }
-        }
-        return best?.snapshot
-    }
-}

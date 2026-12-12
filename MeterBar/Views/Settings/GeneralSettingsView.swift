@@ -10,6 +10,7 @@ struct GeneralSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            AppearanceSettingsSection()
             refreshSection
             menuBarDisplaySection
             menuBarAccountsSection

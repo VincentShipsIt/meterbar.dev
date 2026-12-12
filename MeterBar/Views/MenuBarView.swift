@@ -63,6 +63,7 @@ struct MenuBarView: View {
     ZStack(alignment: .topTrailing) {
       mainColumn
         .frame(width: MenuBarPopoverGeometry.width, height: popoverHeight)
+        .background { PopoverShellBackground() }
         .environment(\.meterBarTileSurface, .glass)
 
       if let detail {
@@ -70,6 +71,7 @@ struct MenuBarView: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+    .meterBarThemed()
     .background(
       MeterBarMenuWindowAccessor { window in
         menuWindow = window
@@ -181,14 +183,6 @@ struct MenuBarView: View {
           showsRoutingLine: true
         )
 
-        // Stay Awake and provider status are tiles beside the providers,
-        // not pills in a footer.
-        PopoverControlTiles(
-          openStatusDetail: openStatusDetail,
-          hoverStatusDetail: hoverStatusDetailChanged,
-          hoverControl: { hoverControlChanged(id: PopoverCardID.stayAwake, isHovered: $0) }
-        )
-
         if SessionWakeMenuControl.shouldShow(
           featureEnabled: sessionWakeStore.featureEnabled,
           isOn: sessionWakeStore.isOn,
@@ -287,17 +281,20 @@ struct MenuBarView: View {
     )
   }
 
-  /// Freshness on the left; refresh and the dashboard as plain text actions.
+  /// Stay awake, status, refresh and the dashboard as one set of pills,
+  /// pinned under the scrolling providers so they never scroll away.
   private func popoverFooter(snapshots: [ProviderSnapshot]) -> some View {
-    PopoverFooterLine(
+    PopoverActionPills(
       updatedAt: snapshots.compactMap(\.updatedAt).max(),
       isRefreshing: dataManager.isLoading,
       refresh: { Task { await dataManager.refreshForExplicitAction(.manualRefresh) } },
-      openDashboard: openDashboard
+      openDashboard: openDashboard,
+      openStatusDetail: openStatusDetail,
+      hoverStatusDetail: hoverStatusDetailChanged,
+      hoverControl: { hoverControlChanged(id: $0, isHovered: $1) }
     )
-    .onHover { hoverControlChanged(id: PopoverCardID.footer, isHovered: $0) }
-    .padding(.horizontal, MenuBarPopoverGeometry.cardInset + MeterBarTheme.Spacing.xs)
-    .padding(.bottom, MenuBarPopoverGeometry.cardGap)
+    .padding(.horizontal, MenuBarPopoverGeometry.cardInset)
+    .padding(.bottom, MenuBarPopoverGeometry.cardInset)
   }
 
   private func openDashboard() {
@@ -370,7 +367,7 @@ struct MenuBarView: View {
     reconcileDetailDismissal()
   }
 
-  /// Stay Awake, Session Wake and the footer own no detail panel, so pointing at
+  /// Stay Awake, Session Wake, Refresh and Dashboard own no detail panel, so pointing at
   /// one closes whichever panel is open (after the usual short grace period).
   private func hoverControlChanged(id: String, isHovered: Bool) {
     hoverOwnership.updateSource(id: id, isHovered: isHovered)
@@ -466,5 +463,21 @@ private struct MenuContentHeightPreferenceKey: PreferenceKey {
 
   static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
     value = max(value, nextValue())
+  }
+}
+
+/// The popover's own surface: the palette ground with a hairline edge. No
+/// glass, so the vials read the same over any wallpaper.
+private struct PopoverShellBackground: View {
+  @Environment(\.meterBarThemeTokens)
+  private var themeTokens
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: MeterBarTheme.Radius.shell, style: .continuous)
+    if let themeTokens {
+      shape
+        .fill(themeTokens.ground.color)
+        .overlay(shape.strokeBorder(themeTokens.ink.color.opacity(0.12), lineWidth: 1))
+    }
   }
 }

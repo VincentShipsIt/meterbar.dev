@@ -218,4 +218,39 @@ final class RunwayContentTests: XCTestCase {
         XCTAssertTrue(runway.headline.hasPrefix("Out by Tue 9"), runway.headline)
         XCTAssertTrue(runway.detail.hasPrefix("Resets Fri 11"), runway.detail)
     }
+
+    // MARK: - Tick labels
+
+    func testTickLabelSitsRightOfItsGridlineWhenItFits() {
+        let placement = RunwayTickLabelPlacement(tickX: 100, labelWidth: 30, canvasWidth: 300)
+        XCTAssertFalse(placement.leadsTick)
+        XCTAssertEqual(placement.x, 103)
+    }
+
+    func testTickLabelNearTheRightEdgeFlipsLeftInsteadOfClipping() {
+        let placement = RunwayTickLabelPlacement(tickX: 290, labelWidth: 30, canvasWidth: 300)
+        XCTAssertTrue(placement.leadsTick)
+        XCTAssertEqual(placement.x, 287)
+        XCTAssertLessThanOrEqual(placement.x, 300)
+    }
+
+    func testFlippedEdgeLabelThatWouldOverlapItsNeighbourIsDropped() {
+        // Ticks 44pt apart; the last sits 1pt from the edge and flips left.
+        let placements = RunwayTickLabelPlacement.layout(
+            ticks: [(x: 211, labelWidth: 30), (x: 255, labelWidth: 30), (x: 299, labelWidth: 30)],
+            canvasWidth: 300
+        )
+        XCTAssertNotNil(placements[0])
+        XCTAssertNotNil(placements[1])
+        XCTAssertNil(placements[2], "a flipped label that would overprint the one before it is skipped")
+    }
+
+    func testShortEdgeLabelThatClearsItsNeighbourStillFlipsIn() {
+        let placements = RunwayTickLabelPlacement.layout(
+            ticks: [(x: 200, labelWidth: 20), (x: 299, labelWidth: 20)],
+            canvasWidth: 300
+        )
+        XCTAssertEqual(placements[1]?.leadsTick, true)
+        XCTAssertEqual(placements[1]?.x, 296)
+    }
 }

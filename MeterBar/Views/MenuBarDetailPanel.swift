@@ -583,19 +583,49 @@ struct HoverWindowTiles: View {
 struct HoverCardSurface<Content: View>: View {
   let revealed: Bool
   let reduceMotion: Bool
-  var compact = false
-  @ViewBuilder let content: Content
+  let compact: Bool
+  let content: Content
+  @Environment(\.meterBarThemeTokens)
+  private var themeTokens
+
+  // Explicit: the private environment storage would lower the memberwise
+  // initializer to file-private, and status hovers build these elsewhere.
+  init(
+    revealed: Bool,
+    reduceMotion: Bool,
+    compact: Bool = false,
+    @ViewBuilder content: () -> Content
+  ) {
+    self.revealed = revealed
+    self.reduceMotion = reduceMotion
+    self.compact = compact
+    self.content = content()
+  }
 
   var body: some View {
-    content
-      .padding(.horizontal, MeterBarTheme.CardPadding.popover.value)
-      .padding(.vertical, compact ? 6 : MeterBarTheme.CardPadding.popover.value)
-      .frame(maxWidth: .infinity, minHeight: compact ? 30 : nil, alignment: .topLeading)
-      .meterBarGlassCard()
+    surfaced(
+      content
+        .padding(.horizontal, MeterBarTheme.CardPadding.popover.value)
+        .padding(.vertical, compact ? 6 : MeterBarTheme.CardPadding.popover.value)
+        .frame(maxWidth: .infinity, minHeight: compact ? 30 : nil, alignment: .topLeading)
+    )
       .opacity(revealed ? 1 : 0)
       .allowsHitTesting(revealed)
       .accessibilityHidden(!revealed)
       .animation(MeterBarTheme.Motion.resolve(.easeOut(duration: 0.12), reduceMotion: reduceMotion), value: revealed)
+  }
+
+  /// Palette surface when themed, glass otherwise.
+  @ViewBuilder
+  private func surfaced(_ view: some View) -> some View {
+    if let themeTokens {
+      view.background(
+        themeTokens.surface.color,
+        in: RoundedRectangle(cornerRadius: MeterBarTheme.Radius.card, style: .continuous)
+      )
+    } else {
+      view.meterBarGlassCard()
+    }
   }
 }
 

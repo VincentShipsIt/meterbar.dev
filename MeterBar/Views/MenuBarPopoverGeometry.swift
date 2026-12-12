@@ -11,9 +11,11 @@ import Foundation
 /// assertable without hosting a view.
 enum MenuBarPopoverGeometry {
     static let width: CGFloat = 390
-    static let minimumHeight: CGFloat = 180
-    /// The footer text line (freshness, refresh, dashboard) with 6pt below.
-    static let chromeHeight: CGFloat = 28
+    /// The pinned action pills plus room for at least one row of content.
+    static let minimumHeight: CGFloat = 220
+    /// The pinned action pills: two 44pt rows, an 8pt gap, and the bottom
+    /// inset. Kept equal to `PopoverActionPills.height` by a test.
+    static let chromeHeight: CGFloat = 108
     /// Breathing room kept between the popover and each screen edge.
     static let screenPadding: CGFloat = 8
     /// Main provider stack ceiling. Hover details use the available screen height.
