@@ -137,7 +137,12 @@ struct FillVial: View {
 
     var body: some View {
         VStack(spacing: 5) {
-            figure
+            VStack(spacing: 0) {
+                if let title = content.windowTitle {
+                    windowLabel(title)
+                }
+                figure
+            }
             vial
             VStack(spacing: 1) {
                 Text(content.title)
@@ -156,11 +161,24 @@ struct FillVial: View {
                         .font(.system(size: 10))
                         .foregroundStyle(captionStyle)
                         .multilineTextAlignment(.center)
-                        .lineLimit(2)
+                        .lineLimit(2, reservesSpace: content.companion != nil)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(maxWidth: .infinity)
+            if let other = content.companion {
+                VStack(spacing: 1) {
+                    windowLabel(other.title)
+                    Text(other.valueText)
+                        .font(.caption.weight(.bold))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .padding(.top, 3)
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .top) { Divider().opacity(0.45) }
+            }
         }
         .padding(.vertical, 6)
         .padding(.horizontal, 2)
@@ -168,7 +186,15 @@ struct FillVial: View {
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(content.displayTitle)
-        .accessibilityValue([content.headline, content.caption].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityValue(content.accessibilityValue)
+    }
+
+    private func windowLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
     }
 
     private var figure: some View {

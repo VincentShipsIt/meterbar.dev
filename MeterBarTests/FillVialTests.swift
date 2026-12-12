@@ -54,9 +54,56 @@ final class FillVialTests: XCTestCase {
 
     // MARK: - Content
 
+    private func codex(session: Double, weekly: Double) -> ProviderSnapshot {
+        ProviderSnapshotBuilder.snapshot(
+            title: "Codex",
+            service: .codexCli,
+            metrics: UsageMetrics(
+                service: .codexCli,
+                sessionLimit: UsageLimit(used: session, total: 100, resetTime: now.addingTimeInterval(3600)),
+                weeklyLimit: UsageLimit(used: weekly, total: 100, resetTime: now.addingTimeInterval(86400)),
+                codeReviewLimit: UsageLimit(used: 99, total: 100, resetTime: nil),
+                lastUpdated: now
+            ),
+            emptyDetail: "No data"
+        )
+    }
+
+    func testWeeklyVialAlsoNamesSessionAndIgnoresCodeReview() {
+        let content = FillVialContent(snapshot: codex(session: 61, weekly: 82), now: now)
+        XCTAssertEqual(content.windowTitle, "Weekly")
+        XCTAssertEqual(content.percentLeft, 18)
+        XCTAssertEqual(content.companion?.title, "Session")
+        XCTAssertEqual(content.companion?.valueText, "39% left")
+        XCTAssertTrue(content.accessibilityValue.contains("Weekly, 18% left"))
+        XCTAssertTrue(content.accessibilityValue.contains("Session, 39% left"))
+    }
+
+    func testSessionLeadsWhenTighterAndStaleDataHidesBothNumbers() {
+        var card = codex(session: 82, weekly: 61)
+        let content = FillVialContent(snapshot: card, now: now)
+        XCTAssertEqual(content.windowTitle, "Session")
+        XCTAssertEqual(content.percentLeft, 18)
+        XCTAssertEqual(content.companion?.title, "Weekly")
+        XCTAssertEqual(content.companion?.valueText, "39% left")
+
+        card.authNotice = .stale(since: now)
+        let stale = FillVialContent(snapshot: card, now: now)
+        XCTAssertNil(stale.percentLeft)
+        XCTAssertNil(stale.companion)
+    }
+
+    func testBothExhaustedWaitForTheLastBlockingReset() {
+        let content = FillVialContent(snapshot: codex(session: 100, weekly: 100), now: now)
+        XCTAssertEqual(content.windowTitle, "Weekly")
+        XCTAssertEqual(content.state, .refilling(resetAt: now.addingTimeInterval(86400)))
+        XCTAssertEqual(content.companion?.valueText, "0% left")
+    }
+
     func testMeasuredVialFillsToTheShareLeft() {
         let content = FillVialContent(snapshot: snapshot("Ultra", used: 12), now: now)
 
+        XCTAssertNil(content.companion)
         XCTAssertEqual(content.percentLeft, 88)
         XCTAssertEqual(content.headline, "88% left")
         guard case let .measured(fraction, evenPace) = content.state else {

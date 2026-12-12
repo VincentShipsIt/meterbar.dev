@@ -26,6 +26,8 @@ struct FillVialContent: Equatable, Identifiable {
     /// The plan ("Ultra", "Pro Lite"), which tells same-named accounts apart.
     let planLabel: String?
     let state: State
+    let windowTitle: String?
+    let companion: PopoverTileContent.WindowChip?
     /// Whole-number percent left for a measured or refilling vial.
     let percentLeft: Int?
     /// "52% left", "$4.10 left", or a status word. Spoken and shown on chips.
@@ -46,8 +48,16 @@ struct FillVialContent: Equatable, Identifiable {
         title = tile.title
         planLabel = tile.planLabel
 
-        if snapshot.hasExhaustedLimit,
-           let reset = snapshot.resetWindows.compactMap(\.limit.resetTime).filter({ $0 > now }).min() {
+        let primary = snapshot.presentationPrimaryLimit(now: now)
+        windowTitle = tile.windowTitle
+        // Use the tile's filtered readings so stale and signed-out accounts
+        // cannot expose cached numbers. Model-specific pools stay in details.
+        companion = tile.otherWindows.first { chip in
+            snapshot.limits.contains { $0.id == chip.id && $0.isProviderBlocking }
+        }
+
+        if snapshot.hasExhaustedLimit, snapshot.showsQuotaReset,
+           let reset = primary?.usageLimit.resetTime, reset > now {
             let remaining = UsageDurationText.short(seconds: reset.timeIntervalSince(now))
             state = .refilling(resetAt: reset)
             percentLeft = 0
@@ -68,8 +78,7 @@ struct FillVialContent: Equatable, Identifiable {
             percentLeft = percent
             state = .measured(
                 fractionLeft: fraction,
-                evenPaceLeft: snapshot.presentationPrimaryLimit(now: now)
-                    .flatMap { Self.evenPaceLeft(for: $0.usageLimit, now: now) }
+                evenPaceLeft: primary.flatMap { Self.evenPaceLeft(for: $0.usageLimit, now: now) }
             )
         } else {
             percentLeft = nil
@@ -81,6 +90,11 @@ struct FillVialContent: Equatable, Identifiable {
     /// VoiceOver reads it for a vial so two accounts of one provider differ.
     var displayTitle: String {
         [title, planLabel].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    var accessibilityValue: String {
+        let other = companion.map { "\($0.title), \($0.valueText)" }
+        return [windowTitle, headline, caption, other].compactMap { $0 }.joined(separator: ", ")
     }
 
     var isRefilling: Bool {

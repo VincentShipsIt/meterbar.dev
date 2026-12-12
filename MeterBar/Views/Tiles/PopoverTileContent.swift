@@ -130,7 +130,10 @@ struct PopoverTileContent: Equatable {
         snapshot: ProviderSnapshot,
         now: Date
     ) -> (text: String?, isShortfall: Bool) {
-        if snapshot.hasExhaustedLimit, let reset = snapshot.resetWindows.compactMap(\.limit.resetTime).min() {
+        if snapshot.hasExhaustedLimit {
+            guard snapshot.showsQuotaReset, let reset = limit.usageLimit.resetTime, reset > now else {
+                return (nil, false)
+            }
             return ("Back in \(UsageDurationText.short(seconds: reset.timeIntervalSince(now)))", true)
         }
         if let runway = RunwayContent(limit: limit.usageLimit, now: now) {
