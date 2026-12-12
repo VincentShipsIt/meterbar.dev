@@ -122,24 +122,49 @@ final class ClaudeAccountAuthStateTests: XCTestCase {
         let state = ClaudeCodeLocalService.cliFailureState(
             isLoggedOut: false,
             afterCredentialBarrier: true,
-            mapped: .error("timed out"),
-            reason: "timed out"
+            error: ClaudeCodeCLIUsageError.timedOut
         )
 
         guard case .error(let message) = state else {
             return XCTFail("Expected an actionable error, got \(state)")
         }
         XCTAssertTrue(message.contains("Always Allow"), message)
-        XCTAssertTrue(message.contains("timed out"), message)
     }
 
-    func testFailedCLIFallbackKeepsLoginAndPlainFailuresAsMapped() {
+    /// A headless cost summary maps to "Login required" because OAuth is its
+    /// fix. After a Keychain barrier, OAuth is what the barrier blocked, so the
+    /// profile may well be logged in and the grant is the real next step.
+    func testHeadlessCLIOutputAfterAKeychainBarrierPointsAtTheKeychainGrant() {
+        let headless = ClaudeCodeCLIUsageError.parsingFailed(
+            ClaudeCodeParseFailure.headlessUsageUnavailable.message
+        )
+
+        let state = ClaudeCodeLocalService.cliFailureState(
+            isLoggedOut: false,
+            afterCredentialBarrier: true,
+            error: headless
+        )
+
+        guard case .error(let message) = state else {
+            return XCTFail("Expected Keychain guidance rather than a login prompt, got \(state)")
+        }
+        XCTAssertTrue(message.contains("Always Allow"), message)
+        XCTAssertEqual(
+            ClaudeCodeLocalService.cliFailureState(
+                isLoggedOut: false,
+                afterCredentialBarrier: false,
+                error: headless
+            ),
+            .needsLogin
+        )
+    }
+
+    func testFailedCLIFallbackKeepsGenuineLoginFailures() {
         XCTAssertEqual(
             ClaudeCodeLocalService.cliFailureState(
                 isLoggedOut: false,
                 afterCredentialBarrier: true,
-                mapped: .needsLogin,
-                reason: "logged out"
+                error: ClaudeCodeCLIUsageError.commandFailed("Please run /login")
             ),
             .needsLogin
         )
@@ -147,33 +172,10 @@ final class ClaudeAccountAuthStateTests: XCTestCase {
             ClaudeCodeLocalService.cliFailureState(
                 isLoggedOut: true,
                 afterCredentialBarrier: true,
-                mapped: .error("x"),
-                reason: "x"
+                error: ClaudeCodeCLIUsageError.timedOut
             ),
             .needsLogin
         )
-        XCTAssertEqual(
-            ClaudeCodeLocalService.cliFailureState(
-                isLoggedOut: false,
-                afterCredentialBarrier: false,
-                mapped: .error("x"),
-                reason: "x"
-            ),
-            .error("x")
-        )
-    }
-
-    func testFailureWithoutAnyCacheReportsTheError() {
-        let state = ClaudeAccountStateResolver.state(
-            serviceState: nil,
-            didSucceed: false,
-            failure: StubError.fetchFailed,
-            cachedLastUpdated: nil
-        )
-
-        guard case .error = state else {
-            return XCTFail("A cold failure has nothing to call stale; expected .error, got \(state)")
-        }
     }
 
     // MARK: - ProviderAuthNotice

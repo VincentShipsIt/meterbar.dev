@@ -618,8 +618,7 @@ class ClaudeCodeLocalService: ObservableObject {
             let state = Self.cliFailureState(
                 isLoggedOut: isLoggedOut,
                 afterCredentialBarrier: afterCredentialBarrier,
-                mapped: authState(from: error),
-                reason: serviceError.localizedDescription
+                error: error
             )
             await MainActor.run {
                 self.accountErrors[account.id] = serviceError
@@ -640,20 +639,30 @@ class ClaudeCodeLocalService: ObservableObject {
     /// is the Keychain grant: Claude Code rewrites its credentials item when it
     /// refreshes a token, which can drop MeterBar's "Always Allow". Saying only
     /// what the CLI reported would send the user after the wrong problem.
-    nonisolated static func cliFailureState(
+    ///
+    /// Only a CLI that itself reports an auth failure keeps `.needsLogin`. A
+    /// headless cost summary also maps to `.needsLogin`, but only because OAuth
+    /// is its fix, and here OAuth is exactly what the Keychain barrier blocked.
+    static func cliFailureState(
         isLoggedOut: Bool,
         afterCredentialBarrier: Bool,
-        mapped: ClaudeCodeAuthState,
-        reason: String
+        error: Error
     ) -> ClaudeCodeAuthState {
         if isLoggedOut { return .needsLogin }
+        let mapped = ClaudeCodeCLIFailureMapping.authState(from: error)
         guard afterCredentialBarrier else { return mapped }
-        if case .needsLogin = mapped { return mapped }
+        if case .needsLogin = mapped, !Self.isHeadlessUsageUnavailable(error) { return mapped }
+        let reason = ClaudeCodeCLIFailureMapping.serviceError(from: error).localizedDescription
         return .error(
             "MeterBar could not read this profile's Claude Code login from the Keychain, "
                 + "and the Claude CLI fallback failed (\(reason)). "
                 + "Click Refresh and choose Always Allow when macOS asks."
         )
+    }
+
+    private static func isHeadlessUsageUnavailable(_ error: Error) -> Bool {
+        guard case let .parsingFailed(message) = error as? ClaudeCodeCLIUsageError else { return false }
+        return ClaudeCodeParseFailure(message: message) == .headlessUsageUnavailable
     }
 
     /// OAuth (`/api/oauth/usage`) is the primary Claude Code usage source and is
