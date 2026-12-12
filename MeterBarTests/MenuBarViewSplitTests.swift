@@ -109,12 +109,12 @@ final class MenuBarPopoverGeometryTests: XCTestCase {
     }
 
     func testMaximumHeightSubtractsScreenPaddingOnBothEdges() {
-        // 600 - (8 * 2) = 584, below the 760 cap and above the 180 floor.
+        // 600 - (8 * 2) = 584, below the 760 cap and above the 220 floor.
         XCTAssertEqual(MenuBarPopoverGeometry.maximumHeight(visibleScreenHeight: 600), 584)
     }
 
     func testMaximumHeightNeverDropsBelowTheMinimumPopoverHeight() {
-        XCTAssertEqual(MenuBarPopoverGeometry.maximumHeight(visibleScreenHeight: 100), 180)
+        XCTAssertEqual(MenuBarPopoverGeometry.maximumHeight(visibleScreenHeight: 100), 220)
     }
 
     func testScrollHeightFloorsAtTheMinimumScrollHeight() {
@@ -133,7 +133,7 @@ final class MenuBarPopoverGeometryTests: XCTestCase {
 
     func testPopoverHeightAddsChromeAndClampsToTheMinimum() {
         let height = MenuBarPopoverGeometry.popoverHeight(scrollHeight: 80, maximumHeight: 760)
-        XCTAssertEqual(height, MenuBarPopoverGeometry.minimumHeight, "The compact footer plus 80 is below the 180 floor")
+        XCTAssertEqual(height, MenuBarPopoverGeometry.minimumHeight, "The pinned pills plus 80 is below the 220 floor")
     }
 
     func testPopoverHeightClampsToTheMaximum() {
@@ -417,9 +417,21 @@ final class PopoverInteractionTests: XCTestCase {
         var ownership = PopoverHoverOwnership()
         ownership.isOverPopover = true
         ownership.updateSource(id: PopoverCardID.stayAwake, isHovered: true)
-        ownership.updateSource(id: PopoverCardID.footer, isHovered: true)
+        ownership.updateSource(id: PopoverCardID.refresh, isHovered: true)
         ownership.updateSource(id: PopoverCardID.stayAwake, isHovered: false)
-        XCTAssertTrue(ownership.shouldDismiss(detailID: "codex"), "the footer still owns hover")
+        XCTAssertTrue(ownership.shouldDismiss(detailID: "codex"), "Refresh still owns hover")
+    }
+
+    func testEveryActionPillHasItsOwnHoverSource() {
+        let ids = [PopoverCardID.stayAwake, PopoverCardID.sessionWake, PopoverCardID.refresh, PopoverCardID.dashboard]
+        XCTAssertEqual(Set(ids).count, ids.count)
+
+        var ownership = PopoverHoverOwnership()
+        ownership.isOverPopover = true
+        ownership.updateSource(id: PopoverCardID.refresh, isHovered: true)
+        ownership.updateSource(id: PopoverCardID.dashboard, isHovered: true)
+        ownership.updateSource(id: PopoverCardID.refresh, isHovered: false)
+        XCTAssertTrue(ownership.shouldDismiss(detailID: "codex"), "a late Refresh exit leaves Dashboard owning hover")
     }
 
     func testGapBetweenSourceCardsKeepsCurrentDetailsOpen() {

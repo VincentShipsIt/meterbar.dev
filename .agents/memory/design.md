@@ -1,5 +1,5 @@
 ---
-last_verified: 2026-11-01
+last_verified: 2026-12-11
 status: active
 ---
 
@@ -14,23 +14,18 @@ Native macOS 26 utility. It should feel like Mail / Finder / System Settings: na
 
 Keep both lean. No decorative heroes, no nested-card theater, no copy that does not change a decision.
 
-## Liquid Glass
+## Themes, not glass
 
-Glass is the **chrome** layer (menu bar, popover, toolbar, sidebar, occasional floating control). Adopt by subtraction:
-
-- Do not paint popover/window backgrounds. Let the system surface supply glass.
-- Do not paint content cards with product-colored washes. Use `MeterBarTheme.Surface.content`.
-- Content is not glass. Never stack material on material.
-- For a genuinely free-floating custom control only: one `.glassEffect(.regular, in:)` inside a `GlassEffectContainer`.
+Since 2026-12-11 the popover, hover cards, floating tiles and dashboard background are opaque palette colours, not Liquid Glass. The user picks Light, Dark or System and a palette (Indigo default, Graphite, Ocean, Forest, Rose) in Settings > General > Appearance. Views read `meterBarThemeTokens` (ground, surface, raised, ink, mute, accent) and fall back to the old system surfaces when it is unset. Never hard-code a palette colour in a view; add a token. See [decisions.md](decisions.md).
 
 ## Shape and hierarchy
 
 - Concentric corners: `Radius.shell` (24) minus the popover inset (`Spacing.md`, 12) equals `Radius.card` (12). Change one, change the others.
-- Popover is **Tiles** (2026-11-01, Control Center style). The tightest measured provider is a wide hero tile; the rest share a two-column grid in display order (`PopoverTileLayout`). A blocked account with a banked reset keeps the full `ProviderStatusCard` so its reset-credit action stays reachable.
-- Stay Awake and provider status are tiles under the providers (`PopoverControlTiles`). No glass pills. The bottom `safeAreaInset` is one plain text line: freshness left, refresh icon and "Open dashboard" right. `chromeHeight` is that line's height.
+- Popover is **Fill** (2026-12-11): a row of vials dealt by `FillVialLayout` (large for 1–3, one row up to 6, a Refilling strip past 6). A blocked account with a banked reset keeps the full `ProviderStatusCard` so its reset-credit action stays reachable.
+- Stay awake, Status, Refresh and Dashboard are four identical pills pinned in the bottom `safeAreaInset` (`PopoverActionPills`). `chromeHeight` is their height.
 - Every figure names its direction: "52% left" / "48% used", never a bare percent. A bare number beside a ring was misread as usage.
 - Right-click a tile: "Add to desktop as widget…" (macOS cannot place widgets itself; it explains the widget gallery and reloads timelines), "Float on screen" (an always-on-top panel, persisted, restored at launch), then the card commands.
-- Tiles are content cards (`DashboardTile`, `Radius.card`), never nested inside another card. Hover window tiles are separate surfaces, not tiles inside a card.
+- Hover cards are separate surfaces (`HoverCardSurface`), never nested inside another card.
 - Hover details grow within the available screen height independently of the main popover cap. One shared viewport scrolls only overflowing content, so the final footer stays reachable.
 - Usage hovers end with one compact footer: Extra usage and its read-only switch on the left, service health and its status-page link on the right, using the popover status monitor. Either side can appear alone; omit the footer when neither exists. Banked resets and peak/off-peak information remain above it.
 - Labels, section headers, table column headers and status chips are sentence case, never `.uppercased()` / `.textCase(.uppercase)`. Share-card artwork is the exception.
@@ -39,7 +34,7 @@ Glass is the **chrome** layer (menu bar, popover, toolbar, sidebar, occasional f
 
 Semantic system colors. Never fixed graphite hex.
 
-Custom colors are **only** provider accents (`AccentCodex`, `AccentClaude`, `AccentCursor`) and quota status (`StatusHealthy` / `StatusWarning` / `StatusDanger`) in `Assets.xcassets` with Any/Dark + High Contrast. Use them on glyphs, meter fills, compact labels — never as surface themes. Large metrics stay `.primary` unless exhausted.
+Custom colors are provider accents, quota status, and the palette tokens in `AppTheme.swift`. Provider accents fill vials, glyphs and chips; palette tokens paint surfaces. Large metrics use the palette ink.
 
 ## Type and layout
 
@@ -58,4 +53,4 @@ Disabled providers stop fetching, leave popover and dashboard, leave the menu-ba
 
 ## Don’t
 
-Force a color scheme. Fake-glass content cards. Generic SF provider icons when a logo exists. Web/shadcn/React. Heavy filesystem scans on first window presentation.
+Force a color scheme the user did not pick. Glass content cards. Generic SF provider icons when a logo exists. Web/shadcn/React. Heavy filesystem scans on first window presentation.

@@ -257,13 +257,15 @@ enum MeterBarTheme {
     darkHighContrast: NSColor(srgbRed: 0.16, green: 0.16, blue: 0.16, alpha: 0.20)
   )
 
-  // MARK: - Quota status (system colors; adapt to appearance + Increase Contrast)
+  // MARK: - Quota status (adapt to appearance + Increase Contrast)
 
-  static let success = Color(nsColor: .systemGreen)
-  // systemOrange (not systemYellow) keeps the amber "Tight" band visually
-  // distinct from green/red at caption sizes (PR #33).
-  static let warning = Color(nsColor: .systemOrange)
-  static let danger = Color(nsColor: .systemRed)
+  // Dark mode uses the system colours; light mode uses `StatusTextLight`, whose
+  // darker shades stay readable as caption text on white.
+  static let success = Color.adaptive(light: StatusTextLight.success.nsColor, dark: .systemGreen)
+  // Orange (not yellow) keeps the amber "Tight" band visually distinct from
+  // green/red at caption sizes (PR #33).
+  static let warning = Color.adaptive(light: StatusTextLight.warning.nsColor, dark: .systemOrange)
+  static let danger = Color.adaptive(light: StatusTextLight.danger.nsColor, dark: .systemRed)
 
   // MARK: - Pace overlay (drawn *over* a provider accent, so contrast is by luminance)
 
@@ -427,10 +429,15 @@ extension UsageStatus {
 struct MeterBarDetailBackground: View {
   @Environment(\.accessibilityReduceTransparency)
   private var reduceTransparency
+  @Environment(\.meterBarThemeTokens)
+  private var themeTokens
 
   var body: some View {
     Group {
-      if reduceTransparency {
+      if let themeTokens {
+        // The chosen palette's ground, full-bleed like the material it replaces.
+        themeTokens.ground.color
+      } else if reduceTransparency {
         // Opaque fallback fills the whole window, bar region included.
         MeterBarTheme.Surface.chromeOpaqueFallback
       } else {

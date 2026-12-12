@@ -218,6 +218,7 @@ struct FloatingTileView: View {
             }
         }
         .environment(\.meterBarTileSurface, .glass)
+        .meterBarThemed()
         .frame(width: FloatingTileController.tileSize.width, height: FloatingTileController.tileSize.height)
         .onHover { isHovering = $0 }
     }

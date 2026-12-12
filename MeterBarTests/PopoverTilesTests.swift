@@ -5,8 +5,7 @@ import SwiftUI
 import MeterBarShared
 import XCTest
 
-/// The Tiles popover: what each tile says, which provider leads, the control
-/// tiles that replaced the footer pills, floating tiles and the Tiles widget.
+/// Popover tile copy, the pinned action pills, floating tiles and the Tiles widget.
 final class PopoverTilesTests: XCTestCase {
     private let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
 
@@ -100,40 +99,6 @@ final class PopoverTilesTests: XCTestCase {
 
     // MARK: - Layout
 
-    func testTightestMeasuredProviderTakesTheHeroTile() {
-        let codex = snapshot(title: "Codex", service: .codexCli, weeklyUsed: 36)
-        let claude = snapshot(title: "Claude", service: .claudeCode, weeklyUsed: 48)
-        let grok = snapshot(title: "Grok", service: .xai, weeklyUsed: 10)
-
-        let plan = PopoverTileLayout.plan(for: [codex, claude, grok], now: now)
-
-        XCTAssertEqual(plan.heroID, claude.id)
-        XCTAssertEqual(plan.gridIDs, [codex.id, grok.id], "the grid keeps display order")
-    }
-
-    func testProviderWithoutAReadingNeverTakesTheHero() {
-        let offline = snapshot(title: "Codex", service: .codexCli, hasMetrics: false)
-        let grok = snapshot(title: "Grok", service: .xai, weeklyUsed: 10)
-
-        XCTAssertEqual(PopoverTileLayout.plan(for: [offline, grok], now: now).heroID, grok.id)
-        XCTAssertNil(PopoverTileLayout.plan(for: [offline], now: now).heroID)
-        XCTAssertEqual(PopoverTileLayout.plan(for: [offline], now: now).gridIDs, [offline.id])
-    }
-
-    func testHeroTieKeepsDisplayOrder() {
-        let first = snapshot(title: "Codex", service: .codexCli, weeklyUsed: 50)
-        let second = snapshot(title: "Grok", service: .xai, weeklyUsed: 50)
-
-        XCTAssertEqual(PopoverTileLayout.plan(for: [first, second], now: now).heroID, first.id)
-    }
-
-    func testGridPairsTilesIntoRowsOfTwo() {
-        let tiles = (0..<5).map { snapshot(title: "P\($0)", service: .xai, weeklyUsed: 10) }
-
-        XCTAssertEqual(PopoverOverviewPanel.gridRows(tiles).map(\.count), [2, 2, 1])
-        XCTAssertTrue(PopoverOverviewPanel.gridRows([]).isEmpty)
-    }
-
     func testOnlyABlockedAccountWithABankedResetKeepsTheFullCard() {
         let healthy = snapshot(title: "Codex", service: .codexCli, weeklyUsed: 10)
         XCTAssertFalse(PopoverOverviewPanel.keepsFullCard(healthy))
@@ -189,12 +154,26 @@ final class PopoverTilesTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(host.fittingSize.height, ProviderTile.compactMinHeight)
     }
 
-    func testFooterLineLaysOut() {
-        let footer = PopoverFooterLine(updatedAt: now, isRefreshing: false, refresh: {}, openDashboard: {})
-        let host = NSHostingView(rootView: footer.frame(width: 366))
+    func testActionPillsFitTheReservedChrome() {
+        XCTAssertEqual(
+            PopoverActionPills.height,
+            MenuBarPopoverGeometry.chromeHeight,
+            "the geometry reserves exactly the pinned pills"
+        )
+        let pills = PopoverActionPills(
+            updatedAt: now,
+            isRefreshing: false,
+            refresh: {},
+            openDashboard: {},
+            openStatusDetail: {}
+        )
+        let host = NSHostingView(rootView: pills.frame(width: 366))
         host.layoutSubtreeIfNeeded()
         XCTAssertGreaterThan(host.fittingSize.height, 0)
-        XCTAssertLessThanOrEqual(host.fittingSize.height, MenuBarPopoverGeometry.chromeHeight)
+        XCTAssertLessThanOrEqual(
+            host.fittingSize.height,
+            MenuBarPopoverGeometry.chromeHeight - MenuBarPopoverGeometry.cardInset + 1
+        )
     }
 
     // MARK: - Tile copy
@@ -295,12 +274,19 @@ final class PopoverTilesTests: XCTestCase {
     }
 
     func testFooterFreshnessText() {
-        XCTAssertEqual(PopoverFooterLine.freshnessText(updatedAt: nil, isRefreshing: false, now: now), "Not updated yet")
-        XCTAssertEqual(PopoverFooterLine.freshnessText(updatedAt: now, isRefreshing: true, now: now), "Refreshing…")
+        XCTAssertEqual(PopoverActionPills.freshnessText(updatedAt: nil, isRefreshing: false, now: now), "Not updated yet")
+        XCTAssertEqual(PopoverActionPills.freshnessText(updatedAt: now, isRefreshing: true, now: now), "Refreshing…")
         XCTAssertTrue(
-            PopoverFooterLine.freshnessText(updatedAt: now.addingTimeInterval(-120), isRefreshing: false, now: now)
+            PopoverActionPills.freshnessText(updatedAt: now.addingTimeInterval(-120), isRefreshing: false, now: now)
                 .hasPrefix("Updated ")
         )
+    }
+
+    func testFreshnessNeverSaysAFreshFetchIsInTheFuture() {
+        let ahead = PopoverActionPills.freshnessText(updatedAt: now.addingTimeInterval(45), isRefreshing: false, now: now)
+        let recent = PopoverActionPills.freshnessText(updatedAt: now.addingTimeInterval(-20), isRefreshing: false, now: now)
+        XCTAssertEqual(ahead, "Updated just now")
+        XCTAssertEqual(recent, "Updated just now")
     }
 
     // MARK: - Right-click commands
