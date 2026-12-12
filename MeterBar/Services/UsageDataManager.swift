@@ -1599,12 +1599,23 @@ class UsageDataManager: ObservableObject {
                     cachedLastUpdated = cachedMetrics.lastUpdated
                 }
             }
-            accountStates[account.id] = ClaudeAccountStateResolver.state(
+            let resolvedState = ClaudeAccountStateResolver.state(
                 serviceState: serviceStates[account.id],
                 didSucceed: leg.metrics != nil,
                 failure: leg.error,
                 cachedLastUpdated: cachedLastUpdated
             )
+            accountStates[account.id] = resolvedState
+            if leg.metrics == nil {
+                // The card shows only "Stale"; the unified log keeps the why,
+                // so a failure can be diagnosed after the fact. The reason is
+                // a status message, never credential material.
+                let accountID = account.id.uuidString
+                let reason = resolvedState.guidanceText
+                AppLog.usage.error(
+                    "Claude account \(accountID, privacy: .public) refresh failed: \(reason, privacy: .public)"
+                )
+            }
         }
 
         // Parse health tracks integration health, not per-account health:

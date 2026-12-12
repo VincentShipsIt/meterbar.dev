@@ -70,4 +70,104 @@ final class KeychainInteractionGateTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(observedAfterInnerScope), false)
         XCTAssertEqual(LegacyKeychainInteractionGate.currentUserInteractionAllowed(), before)
     }
+
+    /// A dialog nobody answers held the lock indefinitely, so every later
+    /// read on another thread (Cursor, Muse, the next refresh) hung behind it.
+    func testReadOnAnotherThreadGivesUpWhileTheFlagIsHeld() {
+        let holder = LegacyKeychainInteractionGate()
+        let waiter = LegacyKeychainInteractionGate(lockWait: 0.05)
+        let entered = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let holderDone = DispatchSemaphore(value: 0)
+
+        Thread.detachNewThread {
+            _ = holder.withUserInteraction(allowed: true) {
+                entered.signal()
+                release.wait()
+                return errSecSuccess
+            }
+            holderDone.signal()
+        }
+        XCTAssertEqual(entered.wait(timeout: .now() + 5), .success)
+
+        var ran = false
+        let status = waiter.withUserInteraction(allowed: false) {
+            ran = true
+            return errSecSuccess
+        }
+
+        release.signal()
+        XCTAssertEqual(holderDone.wait(timeout: .now() + 5), .success)
+        XCTAssertEqual(status, KeychainInteractionStatus.busy)
+        XCTAssertFalse(ran, "A busy gate must not run the keychain operation.")
+    }
+
+    func testRevokedPermissionRunsAnAllowedReadWithInteractionSuppressed() throws {
+        let permission = KeychainPromptPermission()
+        permission.revoke()
+        let gate = LegacyKeychainInteractionGate(permission: permission)
+        var observedInside: Bool?
+
+        _ = gate.withUserInteraction(allowed: true) {
+            observedInside = LegacyKeychainInteractionGate.currentUserInteractionAllowed()
+            return errSecSuccess
+        }
+
+        XCTAssertFalse(permission.isGranted)
+        XCTAssertEqual(try XCTUnwrap(observedInside), false)
+    }
+
+    // MARK: - BoundedInteractiveRead
+
+    func testBoundedReadReturnsAValueThatArrivesInTime() {
+        let value = BoundedInteractiveRead.run(
+            timeout: 5,
+            read: { 42 },
+            onLateResult: { _ in XCTFail("An in-time value is never late.") }
+        )
+
+        XCTAssertEqual(value, 42)
+    }
+
+    func testBoundedReadGivesUpAtTheDeadlineAndHandsTheLateValueOn() {
+        let release = DispatchSemaphore(value: 0)
+        let late = expectation(description: "late result delivered")
+        let lateValue = LockedBox<Int?>(nil)
+
+        let value = BoundedInteractiveRead.run(
+            timeout: 0.05,
+            read: { () -> Int in
+                release.wait()
+                return 7
+            },
+            onLateResult: { value in
+                lateValue.set(value)
+                late.fulfill()
+            }
+        )
+
+        XCTAssertNil(value)
+        release.signal()
+        wait(for: [late], timeout: 5)
+        XCTAssertEqual(lateValue.get(), 7)
+    }
+}
+
+nonisolated private final class LockedBox<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+
+    init(_ value: Value) { self.value = value }
+
+    func get() -> Value {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+
+    func set(_ newValue: Value) {
+        lock.lock()
+        defer { lock.unlock() }
+        value = newValue
+    }
 }

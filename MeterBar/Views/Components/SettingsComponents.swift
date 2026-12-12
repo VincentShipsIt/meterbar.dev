@@ -218,6 +218,8 @@ struct SettingsStatusPresentation: Equatable {
     let text: String
     let systemImage: String
     let tone: Tone
+    /// Hover text explaining a degraded state, such as why a refresh failed.
+    var help: String?
 
     var color: Color {
         switch tone {
@@ -265,17 +267,19 @@ struct SettingsStatusPresentation: Equatable {
                 systemImage: "person.crop.circle.badge.exclamationmark",
                 tone: .warning
             )
-        case .error:
+        case let .error(message):
             return SettingsStatusPresentation(
                 text: "Needs Attention",
                 systemImage: "exclamationmark.triangle.fill",
-                tone: .warning
+                tone: .warning,
+                help: message
             )
-        case .stale:
+        case let .stale(_, reason):
             return SettingsStatusPresentation(
                 text: "Stale",
                 systemImage: "clock.badge.exclamationmark",
-                tone: .stale
+                tone: .stale,
+                help: state?.guidanceText ?? reason
             )
         case .unavailable:
             return SettingsStatusPresentation(text: "Not Connected", systemImage: "circle", tone: .neutral)
@@ -309,6 +313,7 @@ struct StatusPill: View {
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
             .layoutPriority(1)
+            .help(presentation.help ?? "")
     }
 }
 

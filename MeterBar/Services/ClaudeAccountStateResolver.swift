@@ -37,7 +37,7 @@ enum ClaudeAccountStateResolver {
         }
 
         if let cachedLastUpdated {
-            return .stale(since: cachedLastUpdated)
+            return .stale(since: cachedLastUpdated, reason: failureReason(serviceState: serviceState, failure: failure))
         }
 
         // A cold failure has nothing to call stale.
@@ -45,5 +45,18 @@ enum ClaudeAccountStateResolver {
             return serviceState
         }
         return .error(failure?.localizedDescription ?? "Refresh failed")
+    }
+
+    /// The service's own message wins: it can say *which* source failed (for
+    /// example a Keychain barrier followed by a CLI failure), where the thrown
+    /// error only describes the last step.
+    private static func failureReason(
+        serviceState: ClaudeCodeAuthState?,
+        failure: Error?
+    ) -> String? {
+        if case let .error(message) = serviceState, !message.isEmpty {
+            return message
+        }
+        return failure?.localizedDescription
     }
 }

@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import Security
 import MeterBarShared
+import os
 
 /// Where a Claude Code profile's OAuth credential can live, in the order it is
 /// worth looking. The Keychain is authoritative on macOS; the file is what
@@ -121,6 +122,12 @@ nonisolated struct ClaudeCredentialStore: Sendable {
     private let denialStore: ClaudeKeychainDenialStore
     private let isOAuthEnabled: @Sendable () -> Bool
     private let now: @Sendable () -> Date
+    private let interactiveReadTimeout: TimeInterval
+
+    /// How long an explicit Refresh waits on a Keychain approval dialog before
+    /// falling back to the CLI. Long enough to read the dialog and type a
+    /// password; the dialog itself stays up, and its answer is still recorded.
+    static let defaultInteractiveReadTimeout: TimeInterval = 20
 
     /// Compatibility initializer for pure candidate-order tests.
     init(
@@ -134,6 +141,7 @@ nonisolated struct ClaudeCredentialStore: Sendable {
         self.denialStore = ClaudeKeychainDenialStore()
         self.isOAuthEnabled = { true }
         self.now = { Date() }
+        self.interactiveReadTimeout = Self.defaultInteractiveReadTimeout
     }
 
     init(
@@ -144,13 +152,15 @@ nonisolated struct ClaudeCredentialStore: Sendable {
         readFile: @escaping @Sendable (String) -> Data?,
         denialStore: ClaudeKeychainDenialStore,
         isOAuthEnabled: @escaping @Sendable () -> Bool,
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        interactiveReadTimeout: TimeInterval = ClaudeCredentialStore.defaultInteractiveReadTimeout
     ) {
         self.readKeychainResult = readKeychainResult
         self.readFile = readFile
         self.denialStore = denialStore
         self.isOAuthEnabled = isOAuthEnabled
         self.now = now
+        self.interactiveReadTimeout = interactiveReadTimeout
     }
 
     /// The raw credentials JSON for `account`, or nil when no candidate holds
@@ -237,9 +247,11 @@ nonisolated struct ClaudeCredentialStore: Sendable {
             )
         }
 
-        switch readKeychainResult(service, queryMode) {
+        let outcome = read(service: service, mode: queryMode)
+        recordDenialState(for: outcome, service: service)
+
+        switch outcome {
         case let .value(payload):
-            denialStore.clearDenial(for: service)
             return payload.isEmpty
                 ? .continueWalk(
                     outcome: .notFound,
@@ -247,25 +259,58 @@ nonisolated struct ClaudeCredentialStore: Sendable {
                 )
                 : .value(payload)
         case .notFound:
-            denialStore.clearDenial(for: service)
             return .continueWalk(outcome: .notFound, consumedInteractivePrompt: false)
-        case .interactionRequired:
+        case .interactionRequired, .denied, .failure:
+            return .continueWalk(
+                outcome: outcome,
+                consumedInteractivePrompt: queryMode == .interactive
+            )
+        }
+    }
+
+    /// A background read returns in milliseconds. An interactive one waits on
+    /// the approval dialog, so it gets a deadline: past it the walk carries on
+    /// as a failure (no denial recorded, CLI fallback), and the user's eventual
+    /// answer is recorded when it arrives.
+    private func read(
+        service: String,
+        mode: ClaudeKeychainAccessMode
+    ) -> ClaudeKeychainReadOutcome<Data> {
+        guard mode == .interactive else {
+            return readKeychainResult(service, mode)
+        }
+        let readKeychainResult = self.readKeychainResult
+        let lateRecorder = self
+        let outcome = BoundedInteractiveRead.run(
+            timeout: interactiveReadTimeout,
+            read: { readKeychainResult(service, .interactive) },
+            onLateResult: { lateOutcome in
+                lateRecorder.recordDenialState(for: lateOutcome, service: service)
+            }
+        )
+        guard let outcome else {
+            AppLog.usage.notice(
+                "Keychain approval for a Claude credential is still pending; falling back to the CLI"
+            )
+            return .failure(KeychainInteractionStatus.promptTimedOut)
+        }
+        return outcome
+    }
+
+    /// The prompt-suppression bookkeeping for one read. A readable or absent
+    /// item clears the cooldown; a refused one starts it; a failure (including
+    /// a timeout or a busy gate) says nothing about the ACL and leaves it alone.
+    private func recordDenialState(
+        for outcome: ClaudeKeychainReadOutcome<Data>,
+        service: String
+    ) {
+        switch outcome {
+        case .value, .notFound:
+            denialStore.clearDenial(for: service)
+        case .interactionRequired, .denied:
             denialStore.recordDenial(for: service, at: now())
-            return .continueWalk(
-                outcome: .interactionRequired,
-                consumedInteractivePrompt: queryMode == .interactive
-            )
-        case .denied:
-            denialStore.recordDenial(for: service, at: now())
-            return .continueWalk(
-                outcome: .denied,
-                consumedInteractivePrompt: queryMode == .interactive
-            )
-        case let .failure(status):
-            return .continueWalk(
-                outcome: .failure(status),
-                consumedInteractivePrompt: queryMode == .interactive
-            )
+        case .failure:
+            break
         }
     }
 

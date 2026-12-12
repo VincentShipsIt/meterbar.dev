@@ -315,7 +315,11 @@ class ClaudeCodeLocalService: ObservableObject {
                 // The credential may exist behind an ACL that background
                 // access cannot satisfy. Preserve the CLI fallback without
                 // converting its failure into a false "Login required".
-                return try await fetchUsageViaCLI(account: account, isLoggedOut: false)
+                return try await fetchUsageViaCLI(
+                    account: account,
+                    isLoggedOut: false,
+                    afterCredentialBarrier: true
+                )
             }
             // No credential for this profile. Remember that, so a downstream
             // CLI parse failure reports "Login required" instead of a vague
@@ -576,7 +580,8 @@ class ClaudeCodeLocalService: ObservableObject {
     ///   out", not "something broke", and must be reported as such.
     private func fetchUsageViaCLI(
         account: ClaudeCodeAccount,
-        isLoggedOut: Bool = false
+        isLoggedOut: Bool = false,
+        afterCredentialBarrier: Bool = false
     ) async throws -> UsageMetrics {
         // Same ticket discipline as `fetchUsageViaOAuth`/`checkAccess()`: claim
         // it before the CLI call starts, commit only if still current.
@@ -610,7 +615,11 @@ class ClaudeCodeLocalService: ObservableObject {
             // failure ("Needs Attention") because `claude /usage` prints a cost
             // summary instead of the usage screen. That reads as a bug in
             // MeterBar rather than as the actionable "run claude login".
-            let state = isLoggedOut ? ClaudeCodeAuthState.needsLogin : authState(from: error)
+            let state = Self.cliFailureState(
+                isLoggedOut: isLoggedOut,
+                afterCredentialBarrier: afterCredentialBarrier,
+                error: error
+            )
             await MainActor.run {
                 self.accountErrors[account.id] = serviceError
                 self.accountAuthStates[account.id] = state
@@ -622,6 +631,38 @@ class ClaudeCodeLocalService: ObservableObject {
             }
             throw serviceError
         }
+    }
+
+    /// The state a failed CLI fallback leaves behind.
+    ///
+    /// After a Keychain barrier the CLI is only the fallback, and the real fix
+    /// is the Keychain grant: Claude Code rewrites its credentials item when it
+    /// refreshes a token, which can drop MeterBar's "Always Allow". Saying only
+    /// what the CLI reported would send the user after the wrong problem.
+    ///
+    /// Only a CLI that itself reports an auth failure keeps `.needsLogin`. A
+    /// headless cost summary also maps to `.needsLogin`, but only because OAuth
+    /// is its fix, and here OAuth is exactly what the Keychain barrier blocked.
+    static func cliFailureState(
+        isLoggedOut: Bool,
+        afterCredentialBarrier: Bool,
+        error: Error
+    ) -> ClaudeCodeAuthState {
+        if isLoggedOut { return .needsLogin }
+        let mapped = ClaudeCodeCLIFailureMapping.authState(from: error)
+        guard afterCredentialBarrier else { return mapped }
+        if case .needsLogin = mapped, !Self.isHeadlessUsageUnavailable(error) { return mapped }
+        let reason = ClaudeCodeCLIFailureMapping.serviceError(from: error).localizedDescription
+        return .error(
+            "MeterBar could not read this profile's Claude Code login from the Keychain, "
+                + "and the Claude CLI fallback failed (\(reason)). "
+                + "Click Refresh and choose Always Allow when macOS asks."
+        )
+    }
+
+    private static func isHeadlessUsageUnavailable(_ error: Error) -> Bool {
+        guard case let .parsingFailed(message) = error as? ClaudeCodeCLIUsageError else { return false }
+        return ClaudeCodeParseFailure(message: message) == .headlessUsageUnavailable
     }
 
     /// OAuth (`/api/oauth/usage`) is the primary Claude Code usage source and is
@@ -754,8 +795,9 @@ enum ClaudeCodeAuthState: Equatable {
     /// The last refresh failed but an earlier reading survives in cache. The
     /// numbers on screen are real, just old — distinct from `.error`, which has
     /// nothing to show, and from `.needsLogin`, which says why refreshing will
-    /// keep failing until the user acts.
-    case stale(since: Date)
+    /// keep failing until the user acts. `reason` is why the latest refresh
+    /// failed, so the card can say more than "Stale".
+    case stale(since: Date, reason: String? = nil)
 
     var statusText: String {
         switch self {
@@ -788,8 +830,10 @@ enum ClaudeCodeAuthState: Equatable {
             return "Run 'claude login' again."
         case let .error(message):
             return message
-        case let .stale(since):
-            return "Showing the last reading from \(UsageFormat.relative(since)); the latest refresh failed."
+        case let .stale(since, reason):
+            let summary = "Showing the last reading from \(UsageFormat.relative(since)); the latest refresh failed."
+            guard let reason, !reason.isEmpty else { return summary }
+            return "\(summary) \(reason)"
         }
     }
 }

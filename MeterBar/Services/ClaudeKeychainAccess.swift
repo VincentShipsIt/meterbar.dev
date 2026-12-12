@@ -5,13 +5,17 @@ import Security
 /// Whether a Claude credential read is allowed to involve the user.
 ///
 /// Background is deliberately the default at every call site. Interactive
-/// access is reserved for an explicit refresh/menu action.
+/// access is reserved for an explicit refresh/menu action, and only in a
+/// process allowed to prompt (the app, not the `meterbar` CLI).
 nonisolated enum ClaudeKeychainAccessMode: Equatable, Sendable {
     case background
     case interactive
 
-    init(trigger: ClaudeTokenRefreshTrigger) {
-        self = trigger == .userInitiated ? .interactive : .background
+    init(
+        trigger: ClaudeTokenRefreshTrigger,
+        permission: KeychainPromptPermission = .process
+    ) {
+        self = trigger == .userInitiated && permission.isGranted ? .interactive : .background
     }
 }
 

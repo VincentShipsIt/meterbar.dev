@@ -903,10 +903,11 @@ final class UsageDataManagerTests: XCTestCase {
 
         await manager.refreshAll()
 
-        XCTAssertEqual(
-            manager.claudeCodeAccountStates[ClaudeCodeAccount.defaultID],
-            .stale(since: cachedAt)
-        )
+        guard case .stale(let since, let reason) = manager.claudeCodeAccountStates[ClaudeCodeAccount.defaultID] else {
+            return XCTFail("Expected a stale state over the cached reading")
+        }
+        XCTAssertEqual(since, cachedAt)
+        XCTAssertNotNil(reason, "A stale card must say why the refresh failed.")
     }
 
     func testRefreshAllPreservesSharedClaudeAccountSnapshotOnColdCLICacheFailure() async throws {

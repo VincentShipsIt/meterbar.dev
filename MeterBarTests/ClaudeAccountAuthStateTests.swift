@@ -89,21 +89,93 @@ final class ClaudeAccountAuthStateTests: XCTestCase {
                 failure: StubError.fetchFailed,
                 cachedLastUpdated: cachedAt
             ),
-            .stale(since: cachedAt)
+            .stale(since: cachedAt, reason: StubError.fetchFailed.localizedDescription)
         )
     }
 
-    func testFailureWithoutAnyCacheReportsTheError() {
-        let state = ClaudeAccountStateResolver.state(
-            serviceState: nil,
-            didSucceed: false,
-            failure: StubError.fetchFailed,
-            cachedLastUpdated: nil
+    /// "Stale" alone left the user guessing; the service's own message is the
+    /// most specific reason there is, so it wins over the raw failure.
+    func testStaleStateCarriesTheServiceMessageAsItsReason() {
+        let cachedAt = Date(timeIntervalSince1970: 1_720_000_000)
+
+        XCTAssertEqual(
+            ClaudeAccountStateResolver.state(
+                serviceState: .error("Choose Always Allow"),
+                didSucceed: false,
+                failure: StubError.fetchFailed,
+                cachedLastUpdated: cachedAt
+            ),
+            .stale(since: cachedAt, reason: "Choose Always Allow")
+        )
+    }
+
+    func testStaleGuidanceNamesTheReadingAndTheReason() {
+        let state = ClaudeCodeAuthState.stale(since: Date(), reason: "The CLI timed out.")
+
+        XCTAssertTrue(state.guidanceText.contains("latest refresh failed"), state.guidanceText)
+        XCTAssertTrue(state.guidanceText.hasSuffix("The CLI timed out."), state.guidanceText)
+    }
+
+    // MARK: - CLI fallback failure
+
+    func testFailedCLIFallbackAfterAKeychainBarrierPointsAtTheKeychainGrant() {
+        let state = ClaudeCodeLocalService.cliFailureState(
+            isLoggedOut: false,
+            afterCredentialBarrier: true,
+            error: ClaudeCodeCLIUsageError.timedOut
         )
 
-        guard case .error = state else {
-            return XCTFail("A cold failure has nothing to call stale; expected .error, got \(state)")
+        guard case .error(let message) = state else {
+            return XCTFail("Expected an actionable error, got \(state)")
         }
+        XCTAssertTrue(message.contains("Always Allow"), message)
+    }
+
+    /// A headless cost summary maps to "Login required" because OAuth is its
+    /// fix. After a Keychain barrier, OAuth is what the barrier blocked, so the
+    /// profile may well be logged in and the grant is the real next step.
+    func testHeadlessCLIOutputAfterAKeychainBarrierPointsAtTheKeychainGrant() {
+        let headless = ClaudeCodeCLIUsageError.parsingFailed(
+            ClaudeCodeParseFailure.headlessUsageUnavailable.message
+        )
+
+        let state = ClaudeCodeLocalService.cliFailureState(
+            isLoggedOut: false,
+            afterCredentialBarrier: true,
+            error: headless
+        )
+
+        guard case .error(let message) = state else {
+            return XCTFail("Expected Keychain guidance rather than a login prompt, got \(state)")
+        }
+        XCTAssertTrue(message.contains("Always Allow"), message)
+        XCTAssertEqual(
+            ClaudeCodeLocalService.cliFailureState(
+                isLoggedOut: false,
+                afterCredentialBarrier: false,
+                error: headless
+            ),
+            .needsLogin
+        )
+    }
+
+    func testFailedCLIFallbackKeepsGenuineLoginFailures() {
+        XCTAssertEqual(
+            ClaudeCodeLocalService.cliFailureState(
+                isLoggedOut: false,
+                afterCredentialBarrier: true,
+                error: ClaudeCodeCLIUsageError.commandFailed("Please run /login")
+            ),
+            .needsLogin
+        )
+        XCTAssertEqual(
+            ClaudeCodeLocalService.cliFailureState(
+                isLoggedOut: true,
+                afterCredentialBarrier: true,
+                error: ClaudeCodeCLIUsageError.timedOut
+            ),
+            .needsLogin
+        )
     }
 
     // MARK: - ProviderAuthNotice
@@ -122,6 +194,17 @@ final class ClaudeAccountAuthStateTests: XCTestCase {
         XCTAssertEqual(ProviderAuthNotice.forState(.stale(since: staleSince)), .stale(since: staleSince))
         XCTAssertEqual(ProviderAuthNotice.forState(.error("boom")), .attention("boom"))
         XCTAssertEqual(ProviderAuthNotice.forState(.unavailable), .notConnected)
+        XCTAssertEqual(
+            ProviderAuthNotice.forState(.stale(since: staleSince, reason: "timed out")),
+            .stale(since: staleSince, reason: "timed out")
+        )
+    }
+
+    func testNoticeDetailIsTheHoverReason() {
+        XCTAssertEqual(ProviderAuthNotice.stale(since: Date(), reason: "timed out").detail, "timed out")
+        XCTAssertNil(ProviderAuthNotice.stale(since: Date()).detail)
+        XCTAssertEqual(ProviderAuthNotice.attention("boom").detail, "boom")
+        XCTAssertNil(ProviderAuthNotice.loginRequired.detail)
     }
 
     func testNoticeLabelsAreTheUserFacingWording() {
