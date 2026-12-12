@@ -315,7 +315,11 @@ class ClaudeCodeLocalService: ObservableObject {
                 // The credential may exist behind an ACL that background
                 // access cannot satisfy. Preserve the CLI fallback without
                 // converting its failure into a false "Login required".
-                return try await fetchUsageViaCLI(account: account, isLoggedOut: false)
+                return try await fetchUsageViaCLI(
+                    account: account,
+                    isLoggedOut: false,
+                    afterCredentialBarrier: true
+                )
             }
             // No credential for this profile. Remember that, so a downstream
             // CLI parse failure reports "Login required" instead of a vague
@@ -576,7 +580,8 @@ class ClaudeCodeLocalService: ObservableObject {
     ///   out", not "something broke", and must be reported as such.
     private func fetchUsageViaCLI(
         account: ClaudeCodeAccount,
-        isLoggedOut: Bool = false
+        isLoggedOut: Bool = false,
+        afterCredentialBarrier: Bool = false
     ) async throws -> UsageMetrics {
         // Same ticket discipline as `fetchUsageViaOAuth`/`checkAccess()`: claim
         // it before the CLI call starts, commit only if still current.
@@ -610,7 +615,12 @@ class ClaudeCodeLocalService: ObservableObject {
             // failure ("Needs Attention") because `claude /usage` prints a cost
             // summary instead of the usage screen. That reads as a bug in
             // MeterBar rather than as the actionable "run claude login".
-            let state = isLoggedOut ? ClaudeCodeAuthState.needsLogin : authState(from: error)
+            let state = Self.cliFailureState(
+                isLoggedOut: isLoggedOut,
+                afterCredentialBarrier: afterCredentialBarrier,
+                mapped: authState(from: error),
+                reason: serviceError.localizedDescription
+            )
             await MainActor.run {
                 self.accountErrors[account.id] = serviceError
                 self.accountAuthStates[account.id] = state
@@ -622,6 +632,28 @@ class ClaudeCodeLocalService: ObservableObject {
             }
             throw serviceError
         }
+    }
+
+    /// The state a failed CLI fallback leaves behind.
+    ///
+    /// After a Keychain barrier the CLI is only the fallback, and the real fix
+    /// is the Keychain grant: Claude Code rewrites its credentials item when it
+    /// refreshes a token, which can drop MeterBar's "Always Allow". Saying only
+    /// what the CLI reported would send the user after the wrong problem.
+    nonisolated static func cliFailureState(
+        isLoggedOut: Bool,
+        afterCredentialBarrier: Bool,
+        mapped: ClaudeCodeAuthState,
+        reason: String
+    ) -> ClaudeCodeAuthState {
+        if isLoggedOut { return .needsLogin }
+        guard afterCredentialBarrier else { return mapped }
+        if case .needsLogin = mapped { return mapped }
+        return .error(
+            "MeterBar could not read this profile's Claude Code login from the Keychain, "
+                + "and the Claude CLI fallback failed (\(reason)). "
+                + "Click Refresh and choose Always Allow when macOS asks."
+        )
     }
 
     /// OAuth (`/api/oauth/usage`) is the primary Claude Code usage source and is
@@ -754,8 +786,9 @@ enum ClaudeCodeAuthState: Equatable {
     /// The last refresh failed but an earlier reading survives in cache. The
     /// numbers on screen are real, just old — distinct from `.error`, which has
     /// nothing to show, and from `.needsLogin`, which says why refreshing will
-    /// keep failing until the user acts.
-    case stale(since: Date)
+    /// keep failing until the user acts. `reason` is why the latest refresh
+    /// failed, so the card can say more than "Stale".
+    case stale(since: Date, reason: String? = nil)
 
     var statusText: String {
         switch self {
@@ -788,8 +821,10 @@ enum ClaudeCodeAuthState: Equatable {
             return "Run 'claude login' again."
         case let .error(message):
             return message
-        case let .stale(since):
-            return "Showing the last reading from \(UsageFormat.relative(since)); the latest refresh failed."
+        case let .stale(since, reason):
+            let summary = "Showing the last reading from \(UsageFormat.relative(since)); the latest refresh failed."
+            guard let reason, !reason.isEmpty else { return summary }
+            return "\(summary) \(reason)"
         }
     }
 }

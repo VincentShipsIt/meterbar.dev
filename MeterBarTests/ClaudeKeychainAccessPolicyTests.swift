@@ -9,6 +9,22 @@ final class ClaudeKeychainAccessPolicyTests: XCTestCase {
         XCTAssertEqual(ClaudeKeychainAccessMode(trigger: .userInitiated), .interactive)
     }
 
+    /// The bundled CLI revokes the permission at launch: its refresh is still
+    /// user-initiated, but it must never put a dialog on screen.
+    func testRevokedPromptPermissionKeepsUserInitiatedReadsInTheBackground() {
+        let permission = KeychainPromptPermission()
+        permission.revoke()
+
+        XCTAssertEqual(
+            ClaudeKeychainAccessMode(trigger: .userInitiated, permission: permission),
+            .background
+        )
+        XCTAssertEqual(
+            ClaudeKeychainAccessMode(trigger: .background, permission: permission),
+            .background
+        )
+    }
+
     func testBackgroundReadQueriesWithoutUIWhenNoDenialExists() {
         XCTAssertEqual(
             ClaudeKeychainPromptPolicy.decision(

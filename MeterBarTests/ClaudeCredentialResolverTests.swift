@@ -587,6 +587,120 @@ final class ClaudeCredentialResolverTests: XCTestCase {
         XCTAssertEqual(data.flatMap { String(bytes: $0, encoding: .utf8) }, "file")
     }
 
+    /// The reported hang: an interactive read waited on an approval dialog
+    /// with no deadline, so Refresh never finished. Past the deadline the walk
+    /// moves on without calling the pending dialog a denial.
+    func testInteractiveReadPastItsDeadlineFallsThroughWithoutRecordingADenial() throws {
+        let fixture = try makeDenialStore()
+        let service = "Claude Code-credentials-c4394a73"
+        let release = DispatchSemaphore(value: 0)
+        addTeardownBlock { release.signal() }
+        let store = ClaudeCredentialStore(
+            readKeychainResult: { _, mode in
+                guard mode == .interactive else { return .notFound }
+                release.wait()
+                return .denied
+            },
+            readFile: { _ in nil },
+            denialStore: fixture.store,
+            isOAuthEnabled: { true },
+            interactiveReadTimeout: 0.05
+        )
+
+        let outcome = store.credentialsDataResult(
+            for: Self.workAccount,
+            mode: .interactive,
+            environment: [:],
+            realHomeDirectory: "/Users/tester"
+        )
+
+        XCTAssertEqual(outcome, .failure(KeychainInteractionStatus.promptTimedOut))
+        XCTAssertNil(fixture.store.deniedAt(for: service))
+    }
+
+    /// The dialog stays up after the refresh stops waiting; answering it must
+    /// still count, so the next background read sees the user's choice.
+    func testLateDenialFromAnAbandonedDialogStartsTheCooldown() throws {
+        let fixture = try makeDenialStore()
+        let service = "Claude Code-credentials-c4394a73"
+        let now = Date(timeIntervalSince1970: 10_000)
+        let release = DispatchSemaphore(value: 0)
+        let store = ClaudeCredentialStore(
+            readKeychainResult: { _, mode in
+                guard mode == .interactive else { return .notFound }
+                release.wait()
+                return .denied
+            },
+            readFile: { _ in nil },
+            denialStore: fixture.store,
+            isOAuthEnabled: { true },
+            now: { now },
+            interactiveReadTimeout: 0.05
+        )
+
+        _ = store.credentialsDataResult(
+            for: Self.workAccount,
+            mode: .interactive,
+            environment: [:],
+            realHomeDirectory: "/Users/tester"
+        )
+        release.signal()
+
+        XCTAssertTrue(
+            waitUntil { fixture.store.deniedAt(for: service) == now },
+            "A late denial must still start the cooldown."
+        )
+    }
+
+    func testLateApprovalFromAnAbandonedDialogClearsTheCooldown() throws {
+        let fixture = try makeDenialStore()
+        let service = "Claude Code-credentials-c4394a73"
+        let now = Date(timeIntervalSince1970: 10_000)
+        fixture.store.recordDenial(for: service, at: now)
+        let release = DispatchSemaphore(value: 0)
+        let store = ClaudeCredentialStore(
+            readKeychainResult: { _, mode in
+                guard mode == .interactive else { return .notFound }
+                release.wait()
+                return .value(Data("scoped".utf8))
+            },
+            readFile: { _ in nil },
+            denialStore: fixture.store,
+            isOAuthEnabled: { true },
+            now: { now.addingTimeInterval(1) },
+            interactiveReadTimeout: 0.05
+        )
+
+        _ = store.credentialsDataResult(
+            for: Self.workAccount,
+            mode: .interactive,
+            environment: [:],
+            realHomeDirectory: "/Users/tester"
+        )
+        XCTAssertEqual(fixture.store.deniedAt(for: service), now)
+        release.signal()
+
+        XCTAssertTrue(
+            waitUntil { fixture.store.deniedAt(for: service) == nil },
+            "Always Allow on a late dialog must end the cooldown."
+        )
+    }
+
+    private static let workAccount = ClaudeCodeAccount(
+        id: UUID(),
+        name: "Work",
+        configDirectory: "/Users/tester/.claude-work"
+    )
+
+    private func waitUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        return condition()
+    }
+
     private func makeDenialStore() throws -> (
         store: ClaudeKeychainDenialStore,
         defaults: UserDefaults

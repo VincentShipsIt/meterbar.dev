@@ -64,6 +64,17 @@ final class ClaudeAccountSettingsPresentationTests: XCTestCase {
         }
     }
 
+    func testDegradedPillsExplainThemselvesOnHover() {
+        let stale = SettingsStatusPresentation.claude(
+            .stale(since: Date(), reason: "The CLI timed out."),
+            isEnabled: true
+        )
+        XCTAssertTrue(stale.help?.contains("The CLI timed out.") == true, String(describing: stale.help))
+
+        XCTAssertEqual(SettingsStatusPresentation.claude(.error("boom"), isEnabled: true).help, "boom")
+        XCTAssertNil(SettingsStatusPresentation.claude(.connected(.oauth), isEnabled: true).help)
+    }
+
     func testDisabledAndUncheckedProfilesStayNeutral() {
         let disabled = SettingsStatusPresentation.claude(.connected(.oauth), isEnabled: false)
         XCTAssertEqual(disabled.text, "Disabled")

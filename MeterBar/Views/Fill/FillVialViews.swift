@@ -187,6 +187,7 @@ struct FillVial: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(content.displayTitle)
         .accessibilityValue(content.accessibilityValue)
+        .help(content.detail ?? "")
     }
 
     private func windowLabel(_ title: String) -> some View {
@@ -310,6 +311,7 @@ struct FillChip: View {
         .accessibilityValue(
             [content.caption ?? content.headline, content.refillClock].compactMap { $0 }.joined(separator: ", ")
         )
+        .help(content.detail ?? "")
     }
 }
 

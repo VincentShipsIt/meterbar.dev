@@ -40,6 +40,9 @@ struct FillVialContent: Equatable, Identifiable {
     let countdown: String?
     /// "Fri 11:49 AM", when a refilling vial is back.
     let refillClock: String?
+    /// Why the account shows a status word instead of numbers (for example
+    /// the reason its last refresh failed). Shown on hover.
+    let detail: String?
 
     init(snapshot: ProviderSnapshot, now: Date = Date(), locale: Locale = .current) {
         let tile = PopoverTileContent(snapshot: snapshot, now: now)
@@ -47,6 +50,7 @@ struct FillVialContent: Equatable, Identifiable {
         service = snapshot.service
         title = tile.title
         planLabel = tile.planLabel
+        detail = snapshot.authNotice?.detail
 
         let primary = snapshot.presentationPrimaryLimit(now: now)
         windowTitle = tile.windowTitle

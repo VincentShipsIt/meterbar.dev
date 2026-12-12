@@ -24,6 +24,26 @@ struct MeterBarCLI: AsyncParsableCommand {
         ],
         defaultSubcommand: Usage.self
     )
+
+    /// ArgumentParser's own entry point, with one step first: the CLI never
+    /// shows a Keychain approval dialog. A grant made here would belong to the
+    /// `meterbar` binary, not to MeterBar.app, so it would not fix the app; and
+    /// a script or launchd job has nobody to answer it, so the command would
+    /// hang until its timeout. Reads that would need a dialog fail fast and
+    /// fall back to the Claude CLI instead.
+    static func main() async {
+        KeychainPromptPermission.process.revoke()
+        do {
+            var command = try parseAsRoot()
+            if var asyncCommand = command as? AsyncParsableCommand {
+                try await asyncCommand.run()
+            } else {
+                try command.run()
+            }
+        } catch {
+            exit(withError: error)
+        }
+    }
 }
 
 private enum MeterBarCLIVersion {

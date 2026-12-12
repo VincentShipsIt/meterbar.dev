@@ -9,7 +9,7 @@ import Foundation
 /// status word or colour; the band itself keeps describing the numbers.
 enum ProviderAuthNotice: Equatable {
     case loginRequired
-    case stale(since: Date)
+    case stale(since: Date, reason: String? = nil)
     case attention(String)
     case notConnected
 
@@ -26,6 +26,19 @@ enum ProviderAuthNotice: Equatable {
         }
     }
 
+    /// Why the notice is up, for a tooltip or accessibility hint. Nil when the
+    /// short label already says everything known.
+    var detail: String? {
+        switch self {
+        case let .stale(_, reason):
+            return reason
+        case let .attention(message):
+            return message
+        case .loginRequired, .notConnected:
+            return nil
+        }
+    }
+
     /// `nil` for every healthy state, so a working card is untouched.
     static func forState(_ state: ClaudeCodeAuthState?) -> ProviderAuthNotice? {
         switch state {
@@ -33,8 +46,8 @@ enum ProviderAuthNotice: Equatable {
             return nil
         case .needsLogin:
             return .loginRequired
-        case let .stale(since):
-            return .stale(since: since)
+        case let .stale(since, reason):
+            return .stale(since: since, reason: reason)
         case let .error(message):
             return .attention(message)
         case .unavailable:
