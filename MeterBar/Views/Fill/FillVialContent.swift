@@ -21,6 +21,7 @@ struct FillVialContent: Equatable, Identifiable {
 
     let id: String
     let service: ServiceType
+    let providerName: String
     /// The account ("genfeedai", "shipshitdev").
     let title: String
     /// The plan ("Ultra", "Pro Lite"), which tells same-named accounts apart.
@@ -48,6 +49,8 @@ struct FillVialContent: Equatable, Identifiable {
         let tile = PopoverTileContent(snapshot: snapshot, now: now)
         id = snapshot.id
         service = snapshot.service
+        // A Cursor-only xAI snapshot has no Grok account.
+        providerName = snapshot.service == .xai && snapshot.accountID != nil ? "Grok" : snapshot.service.shortName
         title = tile.title
         planLabel = tile.planLabel
         detail = snapshot.authNotice?.detail
@@ -96,6 +99,14 @@ struct FillVialContent: Equatable, Identifiable {
         [title, planLabel].compactMap { $0 }.joined(separator: " · ")
     }
 
+    var accountName: String? {
+        title == service.shortName || title == providerName ? nil : title
+    }
+
+    var vialLabel: String {
+        [providerName, accountName, planLabel].compactMap { $0 }.joined(separator: " · ")
+    }
+
     var accessibilityValue: String {
         let other = companion.map { "\($0.title), \($0.valueText)" }
         return [windowTitle, headline, caption, other].compactMap { $0 }.joined(separator: ", ")
@@ -131,8 +142,8 @@ struct FillVialContent: Equatable, Identifiable {
 ///   ones collapse into a "Refilling" strip of chips, so the popover stops
 ///   growing taller with every account added.
 ///
-/// Measured vials lead, lowest share left first. Refilling accounts follow,
-/// soonest back first. Accounts with no percentage become chips at the end.
+/// Group vials by provider in order of their lowest measured share left.
+/// Within each group, refills follow measured accounts, soonest back first.
 enum FillVialLayout {
     enum Size: Equatable {
         case single
@@ -163,21 +174,24 @@ enum FillVialLayout {
                 let right = rhs.element.percentLeft ?? 0
                 return left == right ? lhs.offset < rhs.offset : left < right
             }
-            .map(\.element.id)
+            .map(\.element)
         let refilling = items.enumerated()
-            .compactMap { offset, item -> (offset: Int, id: String, reset: Date)? in
+            .compactMap { offset, item -> (offset: Int, item: FillVialContent, reset: Date)? in
                 guard case let .refilling(resetAt) = item.state else { return nil }
-                return (offset, item.id, resetAt)
+                return (offset, item, resetAt)
             }
             .sorted { $0.reset == $1.reset ? $0.offset < $1.offset : $0.reset < $1.reset }
-            .map(\.id)
+            .map(\.item)
         let others = items.filter { $0.state == .unmeasured }.map(\.id)
 
         let collapses = measured.count + refilling.count > maxVialsPerRow && !measured.isEmpty
         let vials = collapses ? measured : measured + refilling
+        let groups = Dictionary(grouping: vials, by: \.service)
+        var seen = Set<ServiceType>()
+        let providers = vials.map(\.service).filter { seen.insert($0).inserted }
         return Plan(
-            vialIDs: vials,
-            refillingChipIDs: collapses ? refilling : [],
+            vialIDs: providers.flatMap { groups[$0, default: []].map(\.id) },
+            refillingChipIDs: collapses ? refilling.map(\.id) : [],
             otherChipIDs: others,
             size: size(forVialCount: vials.count),
             columns: max(1, min(vials.count, maxVialsPerRow))
