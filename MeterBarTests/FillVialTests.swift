@@ -16,7 +16,8 @@ final class FillVialTests: XCTestCase {
         service: ServiceType = .claudeCode,
         used: Double,
         resetIn: TimeInterval? = nil,
-        window: TimeInterval? = nil
+        window: TimeInterval? = nil,
+        accountID: UUID? = nil
     ) -> ProviderSnapshot {
         ProviderSnapshotBuilder.snapshot(
             title: title,
@@ -31,7 +32,8 @@ final class FillVialTests: XCTestCase {
                 ),
                 lastUpdated: now
             ),
-            emptyDetail: "No data"
+            emptyDetail: "No data",
+            accountID: accountID
         )
     }
 
@@ -186,7 +188,18 @@ final class FillVialTests: XCTestCase {
         XCTAssertEqual(plan.vialIDs.count, 5)
     }
 
-    func testMeasuredVialsLeadLowestFirstAndRefillingFollowSoonestFirst() {
+    func testGroupsByLowestRemainingProviderKeepingEachAccountSeparate() {
+        let items = [
+            snapshot("Work", used: 3),
+            snapshot("Work", service: .codexCli, used: 13),
+            snapshot("Home", used: 72),
+            snapshot("Work", service: .xai, used: 75),
+        ]
+        let plan = FillVialLayout.plan(for: contents(items))
+        XCTAssertEqual(plan.vialIDs, [items[3].id, items[2].id, items[0].id, items[1].id])
+    }
+
+    func testRefillingVialStaysWithItsProvider() {
         let items = [
             snapshot("Ultra", used: 12),
             snapshot("Later", used: 100, resetIn: 48 * 3_600),
@@ -194,7 +207,7 @@ final class FillVialTests: XCTestCase {
             snapshot("Sooner", service: .xai, used: 100, resetIn: 3 * 3_600),
         ]
         let plan = FillVialLayout.plan(for: contents(items))
-        XCTAssertEqual(plan.vialIDs, [items[2].id, items[0].id, items[3].id, items[1].id])
+        XCTAssertEqual(plan.vialIDs, [items[2].id, items[0].id, items[1].id, items[3].id])
     }
 
     func testTenAccountsMoveRefillingIntoTheStrip() {
@@ -247,6 +260,29 @@ final class FillVialTests: XCTestCase {
     }
 
     // MARK: - Rendering
+
+    func testRipplePreservesMeanLevelAndStaysInsideVial() {
+        for fraction in [0.0, 0.01, 0.25, 0.87, 0.99, 1.0] {
+            for phase in [0.0, 1.2, 3.5] {
+                let wave = VialLiquid(fraction: fraction, phase: phase)
+                let heights = (0..<24).map { wave.surfaceY(at: Double($0) / 24, height: 140) }
+                XCTAssertTrue(heights.allSatisfy { (0...140).contains($0) })
+                XCTAssertEqual(heights.reduce(0, +) / 24, 140 * (1 - fraction), accuracy: 0.001)
+            }
+        }
+        let start = VialLiquid(fraction: 0.5, phase: 0)
+        let later = VialLiquid(fraction: 0.5, phase: .pi / 2)
+        XCTAssertNotEqual(start.surfaceY(at: 0, height: 140), later.surfaceY(at: 0, height: 140))
+    }
+
+    func testVialLabelsIdentifyGrokWithoutRelabelingCursorOrRepeatingTheProvider() {
+        let items = contents([
+            snapshot("Studio", service: .xai, used: 40, accountID: UUID()),
+            snapshot("xAI", service: .xai, used: 40),
+            snapshot("Antigravity", service: .antigravity, used: 0),
+        ])
+        XCTAssertEqual(items.map(\.vialLabel), ["Grok · Studio", "xAI", "Antigravity"])
+    }
 
     func testVialsAndChipsLayOutAtEverySize() {
         let items = contents([

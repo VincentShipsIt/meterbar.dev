@@ -5,6 +5,13 @@ final class KeyableMenuPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
 
+/// The panel keeps its hosting controller when ordered out, so view lifetime
+/// alone cannot tell an animation when to stop.
+@Observable
+final class MenuPanelPresentation {
+    var isPresented = false
+}
+
 @MainActor
 final class MeterBarMenuPanelController {
     private static let anchorRetryDelay: TimeInterval = 0.02
@@ -21,7 +28,11 @@ final class MeterBarMenuPanelController {
     /// Intent flag, flipped synchronously by `show()`/`dismiss()`. Drives
     /// `isShown` so the toggle logic stays correct while a fade animation is
     /// still in flight (the panel's `isVisible` lags the fade-out completion).
-    private var isPresented = false
+    private let presentation = MenuPanelPresentation()
+    private var isPresented: Bool {
+        get { presentation.isPresented }
+        set { presentation.isPresented = newValue }
+    }
 
     /// Bumped on every `show()`/`dismiss()`. Deferred anchor retries and fade-out
     /// completions only act while the token still matches, so stale work cannot
@@ -195,6 +206,7 @@ final class MeterBarMenuPanelController {
             rootView: MenuBarView { [weak self] size in
                 self?.resize(to: size)
             }
+            .environment(presentation)
         )
         // The window's frame is driven only by `resize(to:)`, which keeps the
         // top pinned under the menu bar. Left to size itself, the hosting

@@ -36,7 +36,11 @@ struct FillVialStack: View {
                     ForEach(plan.vialIDs, id: \.self) { id in
                         if let item = itemsByID[id], let snapshot = snapshotsByID[id] {
                             interactive(snapshot) {
-                                FillVial(content: item, size: plan.size, accent: snapshot.accentColor)
+                                FillVial(
+                                    content: item,
+                                    size: plan.size,
+                                    accent: MeterBarTheme.vialAccent(for: item.service)
+                                )
                             }
                         }
                     }
@@ -70,7 +74,7 @@ struct FillVialStack: View {
                 ForEach(ids, id: \.self) { id in
                     if let item = items[id], let snapshot = snapshots[id] {
                         interactive(snapshot) {
-                            FillChip(content: item, accent: snapshot.accentColor)
+                            FillChip(content: item, accent: MeterBarTheme.vialAccent(for: item.service))
                         }
                     }
                 }
@@ -145,11 +149,16 @@ struct FillVial: View {
             }
             vial
             VStack(spacing: 1) {
-                Text(content.title)
-                    .font(.caption2)
-                    .fontWeight(.semibold)
+                Text(content.providerName)
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(accent)
                     .lineLimit(1)
-                    .truncationMode(.tail)
+                    .minimumScaleFactor(0.75)
+                if let account = content.accountName {
+                    Text(account)
+                        .font(.caption2.weight(.semibold))
+                        .lineLimit(1)
+                }
                 if let plan = content.planLabel {
                     Text(plan)
                         .font(.caption2)
@@ -185,7 +194,7 @@ struct FillVial: View {
         .frame(maxWidth: .infinity)
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(content.displayTitle)
+        .accessibilityLabel(content.vialLabel)
         .accessibilityValue(content.accessibilityValue)
         .help(content.detail ?? "")
     }
@@ -196,6 +205,7 @@ struct FillVial: View {
             .foregroundStyle(.secondary)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
+            .frame(height: 13)
     }
 
     private var figure: some View {
@@ -221,15 +231,17 @@ struct FillVial: View {
             shape.fill(ink.opacity(0.06))
             switch content.state {
             case let .measured(fractionLeft, evenPaceLeft):
-                Rectangle()
-                    .fill(accent)
-                    .frame(height: metrics.height * fractionLeft)
+                VialLiquidView(fraction: fractionLeft, accent: accent, id: content.id)
                 if let evenPaceLeft {
-                    FillEvenPaceMarker()
-                        .stroke(ink.opacity(0.85), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
-                        .frame(height: 1.5)
-                        .offset(y: -metrics.height * evenPaceLeft)
-                        .accessibilityHidden(true)
+                    ZStack {
+                        FillEvenPaceMarker()
+                            .stroke(.black.opacity(0.35), style: StrokeStyle(lineWidth: 2.5, dash: [3, 3]))
+                        FillEvenPaceMarker()
+                            .stroke(ink.opacity(0.9), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                    }
+                    .frame(height: 1.5)
+                    .offset(y: -metrics.height * evenPaceLeft)
+                    .accessibilityHidden(true)
                 }
             case .refilling:
                 VStack(spacing: 2) {
@@ -252,6 +264,20 @@ struct FillVial: View {
         }
         .frame(width: metrics.width, height: metrics.height)
         .clipShape(shape)
+        .overlay(alignment: .bottom) {
+            let diameter = min(30, metrics.width * 0.52)
+            ProviderLogoView(
+                kind: .forService(content.service),
+                size: diameter * 0.7,
+                foregroundColor: accent
+            )
+            // The bundled xAI wordmark is wide. ProviderLogoView uses a square frame.
+            .scaleEffect(y: content.service == .xai ? 831.0 / 2176 : 1)
+            .frame(width: diameter, height: diameter)
+            .background(themeTokens?.ground.color ?? Color(nsColor: .windowBackgroundColor), in: Circle())
+            .padding(.bottom, 7)
+            .allowsHitTesting(false)
+        }
         .overlay(shape.strokeBorder(ink.opacity(0.22), lineWidth: 1.5))
     }
 }
