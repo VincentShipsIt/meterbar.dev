@@ -224,6 +224,28 @@ final class CodexResetCreditsTests: XCTestCase {
 
     // MARK: - Post-redemption action visibility
 
+    func testRedemptionSurvivesCardReplacementAndConcurrentPolling() {
+        let store = CodexResetCreditConsumptionStore()
+        for id in [CodexAccount.defaultID, GrokAccount.defaultID] {
+            XCTAssertTrue(store.begin(accountID: id, snapshotUpdatedAt: nil))
+            XCTAssertFalse(store.begin(accountID: id, snapshotUpdatedAt: .distantFuture))
+            XCTAssertTrue(store.inFlight.contains(id))
+        }
+        store.finish(accountID: CodexAccount.defaultID)
+        XCTAssertTrue(store.begin(accountID: CodexAccount.defaultID, snapshotUpdatedAt: nil))
+        XCTAssertFalse(store.begin(accountID: GrokAccount.defaultID, snapshotUpdatedAt: nil))
+    }
+
+    func testUnconfirmedRedemptionRejectsAlreadyOpenConfirmation() {
+        let store = CodexResetCreditConsumptionStore()
+        let id = UUID()
+        XCTAssertTrue(store.begin(accountID: id, snapshotUpdatedAt: nil))
+        store.markConsumed(accountID: id, at: MetricsFixtures.referenceDate)
+        store.finish(accountID: id)
+        XCTAssertFalse(store.begin(accountID: id, snapshotUpdatedAt: MetricsFixtures.referenceDate))
+        XCTAssertTrue(store.begin(accountID: id, snapshotUpdatedAt: .distantFuture))
+    }
+
     /// Baseline: a blocked account with banked credits offers the action.
     func testActionIsOfferedForABlockedCardWithBankedCredits() {
         let store = CodexResetCreditConsumptionStore()

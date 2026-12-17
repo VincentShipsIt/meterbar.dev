@@ -3,7 +3,7 @@ import Foundation
 
 // MARK: - CodexResetCreditConsumptionStore
 
-/// Tracks Codex reset credits that were spent but are not yet reflected in any
+/// Tracks Codex and Grok reset credits that were spent but are not yet reflected in any
 /// snapshot, keyed by account.
 ///
 /// `consumeResetCredit` can succeed and still fail to refetch usage, in which
@@ -26,10 +26,26 @@ import Foundation
 /// pruned — reads happen from `body`, which must not mutate — and there is one
 /// entry per Codex account at worst. Nothing is persisted; a relaunch refetches
 /// usage before any card can offer the action.
+@MainActor
 final class CodexResetCreditConsumptionStore: ObservableObject {
     // MARK: Internal
 
     static let shared = CodexResetCreditConsumptionStore()
+
+    /// A request outlives its presenting card. A poll during the request
+    /// cannot release this guard, even if it supplies a newer snapshot.
+    @Published private(set) var inFlight: Set<UUID> = []
+
+    func begin(accountID: UUID, snapshotUpdatedAt: Date?) -> Bool {
+        guard !hasPendingConsumption(accountID: accountID, snapshotUpdatedAt: snapshotUpdatedAt) else {
+            return false
+        }
+        return inFlight.insert(accountID).inserted
+    }
+
+    func finish(accountID: UUID) {
+        inFlight.remove(accountID)
+    }
 
     /// Completion instant of the last unconfirmed redemption per account.
     @Published private(set) var consumedAt: [UUID: Date] = [:]

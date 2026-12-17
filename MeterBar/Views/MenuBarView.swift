@@ -39,6 +39,7 @@ struct MenuBarView: View {
   @StateObject private var costTracker = CostTracker.shared
   @StateObject private var parseHealthStore = ProviderParseHealthStore.shared
 
+  @State private var setupReports: [ProviderReadiness] = []
   @State private var contentHeight: CGFloat = 320
   @State private var detail: DetailPresentation?
   /// False while the open hover plays its exit, before `detail` is cleared.
@@ -162,6 +163,7 @@ struct MenuBarView: View {
       VStack(spacing: MenuBarPopoverGeometry.cardGap) {
         PopoverOverviewPanel(
           snapshots: currentSnapshots,
+          setupReports: $setupReports,
           openDashboard: openDashboard,
           openStatusDetail: openStatusDetail,
           openProviderOverview: { openProviderDetail($0, isSelected: true) },
@@ -308,6 +310,13 @@ struct MenuBarView: View {
     }
   }
 
+  static func selectedSnapshot(
+    id: String, snapshots: [ProviderSnapshot], reports: [ProviderReadiness]
+  ) -> ProviderSnapshot? {
+    guard let current = snapshots.first(where: { $0.id == id }) else { return nil }
+    return PopoverOverviewPanel.attachingIssues(to: [current], from: reports).first
+  }
+
   private func openProviderDetail(_ snapshot: ProviderSnapshot, isSelected: Bool = false) {
     // Bucketed here, at hover time, rather than inside the panel: the panel's
     // `body` re-runs on every hover tick, and it is hosted in tests that must
@@ -323,7 +332,9 @@ struct MenuBarView: View {
     presentDetail(id: snapshot.id) { isPresented in
       // A selected account may spend a credit. Follow its refreshed metrics
       // so the panel cannot offer the same credit again after redemption.
-      let current = isSelected ? snapshots.first { $0.id == snapshot.id } : snapshot
+      let current = isSelected
+        ? Self.selectedSnapshot(id: snapshot.id, snapshots: snapshots, reports: setupReports)
+        : snapshot
       guard let current else { return AnyView(EmptyView()) }
       return AnyView(
         MenuBarProviderDetailContent(

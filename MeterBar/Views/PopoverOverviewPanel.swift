@@ -32,7 +32,7 @@ struct PopoverOverviewPanel: View {
     /// and tests never read the shared routing files.
     let showsRoutingLine: Bool
 
-    @State private var setupReports: [ProviderReadiness] = []
+    @Binding private var setupReports: [ProviderReadiness]
     @StateObject private var onboarding = FirstRunOnboardingStore.shared
     @Environment(\.accessibilityReduceMotion)
     private var reduceMotion
@@ -42,6 +42,7 @@ struct PopoverOverviewPanel: View {
     // panel constructible from the smoke-test target (and other modules).
     init(
         snapshots: [ProviderSnapshot],
+        setupReports: Binding<[ProviderReadiness]> = .constant([]),
         openDashboard: @escaping () -> Void,
         openStatusDetail: @escaping () -> Void,
         openProviderOverview: @escaping (ProviderSnapshot) -> Void,
@@ -59,6 +60,7 @@ struct PopoverOverviewPanel: View {
         showsRoutingLine: Bool = false
     ) {
         self.snapshots = snapshots
+        self._setupReports = setupReports
         self.openDashboard = openDashboard
         self.openStatusDetail = openStatusDetail
         self.openProviderOverview = openProviderOverview

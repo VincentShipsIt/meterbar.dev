@@ -26,10 +26,7 @@ struct ProviderStatusCard: View {
     // that was already spent.
     @StateObject private var resetCreditConsumptions = CodexResetCreditConsumptionStore.shared
     @State private var isResetCreditAuthenticated = false
-    @State private var isConsumingResetCredit = false
     @State private var showingResetCreditConfirmation = false
-    @State private var resetCreditAlertTitle = ProviderCardResetCreditOutcome.failureTitle
-    @State private var resetCreditAlertMessage: String?
 
     // `onSelect` stays last so trailing-closure call sites keep binding to it.
     init(
@@ -80,17 +77,6 @@ struct ProviderStatusCard: View {
                         availableCredits: snapshot.resetCreditsAvailable
                     )
                 )
-            }
-            .alert(
-                resetCreditAlertTitle,
-                isPresented: Binding(
-                    get: { resetCreditAlertMessage != nil },
-                    set: { if !$0 { resetCreditAlertMessage = nil } }
-                )
-            ) {
-                Button("OK") { resetCreditAlertMessage = nil }
-            } message: {
-                Text(resetCreditAlertMessage ?? "")
             }
     }
 
@@ -343,11 +329,18 @@ struct ProviderStatusCard: View {
         isResetCreditAuthenticated = false
     }
 
+    private var isConsumingResetCredit: Bool {
+        guard let id = snapshot.accountID else { return false }
+        return resetCreditConsumptions.inFlight.contains(id)
+    }
+
     private func consumeResetCredit() {
-        guard resetCreditAccountID != nil, !isConsumingResetCredit else { return }
-        isConsumingResetCredit = true
+        let store = resetCreditConsumptions
+        guard let id = resetCreditAccountID, showsResetCreditAction,
+              store.begin(accountID: id, snapshotUpdatedAt: snapshot.updatedAt) else { return }
 
         Task {
+            defer { store.finish(accountID: id) }
             do {
                 if snapshot.service == .codexCli, let codexAccount {
                     try await consumeCodexResetCredit(account: codexAccount)
@@ -357,7 +350,6 @@ struct ProviderStatusCard: View {
             } catch {
                 present(ProviderCardResetCreditOutcome.alert(for: error))
             }
-            isConsumingResetCredit = false
         }
     }
 
@@ -388,7 +380,13 @@ struct ProviderStatusCard: View {
     }
 
     private func present(_ alert: ProviderCardResetCreditOutcome.Alert) {
-        resetCreditAlertTitle = alert.title
-        resetCreditAlertMessage = alert.message
+        // The user may already have left the hover column or closed the
+        // popover. Present independently of the original SwiftUI hierarchy.
+        NSApp.activate()
+        let panel = NSAlert()
+        panel.messageText = alert.title
+        panel.informativeText = [snapshot.title, alert.message].compactMap { $0 }.joined(separator: "\n")
+        panel.addButton(withTitle: "OK")
+        panel.runModal()
     }
 }
