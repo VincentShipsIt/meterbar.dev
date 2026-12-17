@@ -43,8 +43,21 @@ final class CodexResetCreditConsumptionStore: ObservableObject {
         return inFlight.insert(accountID).inserted
     }
 
-    func finish(accountID: UUID) {
+    struct Notice: Equatable {
+        let title: String
+        let message: String?
+    }
+
+    /// Outcomes survive card dismissal, independently of request eligibility.
+    @Published private(set) var notices: [UUID: Notice] = [:]
+
+    func finish(accountID: UUID, notice: Notice? = nil) {
         inFlight.remove(accountID)
+        notices[accountID] = notice
+    }
+
+    func dismissNotice(accountID: UUID) {
+        notices.removeValue(forKey: accountID)
     }
 
     /// Completion instant of the last unconfirmed redemption per account.
@@ -74,5 +87,6 @@ final class CodexResetCreditConsumptionStore: ObservableObject {
 
     func clearAll() {
         consumedAt.removeAll()
+        notices.removeAll()
     }
 }

@@ -340,20 +340,21 @@ struct ProviderStatusCard: View {
               store.begin(accountID: id, snapshotUpdatedAt: snapshot.updatedAt) else { return }
 
         Task {
-            defer { store.finish(accountID: id) }
+            var notice: ProviderCardResetCreditOutcome.Alert?
+            defer { store.finish(accountID: id, notice: notice) }
             do {
                 if snapshot.service == .codexCli, let codexAccount {
-                    try await consumeCodexResetCredit(account: codexAccount)
+                    notice = try await consumeCodexResetCredit(account: codexAccount)
                 } else if snapshot.service == .xai, let grokAccount {
-                    try await consumeGrokResetCredit(account: grokAccount)
+                    notice = try await consumeGrokResetCredit(account: grokAccount)
                 }
             } catch {
-                present(ProviderCardResetCreditOutcome.alert(for: error))
+                notice = ProviderCardResetCreditOutcome.alert(for: error)
             }
         }
     }
 
-    private func consumeCodexResetCredit(account: CodexAccount) async throws {
+    private func consumeCodexResetCredit(account: CodexAccount) async throws -> ProviderCardResetCreditOutcome.Alert? {
         let result = try await codexService.consumeResetCredit(account: account)
         if let refreshedMetrics = result.refreshedMetrics {
             resetCreditConsumptions.clear(accountID: account.id)
@@ -361,12 +362,10 @@ struct ProviderStatusCard: View {
         } else {
             resetCreditConsumptions.markConsumed(accountID: account.id)
         }
-        if let alert = ProviderCardResetCreditOutcome.alert(for: result) {
-            present(alert)
-        }
+        return ProviderCardResetCreditOutcome.alert(for: result)
     }
 
-    private func consumeGrokResetCredit(account: GrokAccount) async throws {
+    private func consumeGrokResetCredit(account: GrokAccount) async throws -> ProviderCardResetCreditOutcome.Alert? {
         let result = try await grokService.consumeResetCredit(account: account)
         if let refreshedMetrics = result.refreshedMetrics {
             resetCreditConsumptions.clear(accountID: account.id)
@@ -374,19 +373,6 @@ struct ProviderStatusCard: View {
         } else {
             resetCreditConsumptions.markConsumed(accountID: account.id)
         }
-        if let alert = ProviderCardResetCreditOutcome.alert(for: result) {
-            present(alert)
-        }
-    }
-
-    private func present(_ alert: ProviderCardResetCreditOutcome.Alert) {
-        // The user may already have left the hover column or closed the
-        // popover. Present independently of the original SwiftUI hierarchy.
-        NSApp.activate()
-        let panel = NSAlert()
-        panel.messageText = alert.title
-        panel.informativeText = [snapshot.title, alert.message].compactMap { $0 }.joined(separator: "\n")
-        panel.addButton(withTitle: "OK")
-        panel.runModal()
+        return ProviderCardResetCreditOutcome.alert(for: result)
     }
 }

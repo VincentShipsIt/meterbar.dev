@@ -161,6 +161,7 @@ struct MenuBarView: View {
     // The footer reserves its own space beneath the scrolling cards.
     return ScrollView {
       VStack(spacing: MenuBarPopoverGeometry.cardGap) {
+        ResetCreditNotices(snapshots: currentSnapshots)
         PopoverOverviewPanel(
           snapshots: currentSnapshots,
           setupReports: $setupReports,

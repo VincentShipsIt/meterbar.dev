@@ -236,6 +236,24 @@ final class CodexResetCreditsTests: XCTestCase {
         XCTAssertFalse(store.begin(accountID: GrokAccount.defaultID, snapshotUpdatedAt: nil))
     }
 
+    func testNoticeSurvivesDismissalWithoutHoldingTheRequestReservation() {
+        let store = CodexResetCreditConsumptionStore()
+        let id = UUID()
+        let other = UUID()
+        let failure = ProviderCardResetCreditOutcome.alert(for: CodexResetCreditError.noAvailableCredit)
+        XCTAssertTrue(store.begin(accountID: id, snapshotUpdatedAt: nil))
+        store.finish(accountID: id, notice: failure)
+        XCTAssertEqual(store.notices[id], failure)
+        XCTAssertTrue(store.begin(accountID: id, snapshotUpdatedAt: nil))
+        store.dismissNotice(accountID: id)
+        XCTAssertNil(store.notices[id])
+        XCTAssertTrue(store.inFlight.contains(id))
+        XCTAssertTrue(store.begin(accountID: other, snapshotUpdatedAt: nil))
+        store.finish(accountID: other, notice: failure)
+        store.finish(accountID: id)
+        XCTAssertEqual(store.notices[other], failure)
+    }
+
     func testUnconfirmedRedemptionRejectsAlreadyOpenConfirmation() {
         let store = CodexResetCreditConsumptionStore()
         let id = UUID()
