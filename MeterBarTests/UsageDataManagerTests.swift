@@ -1878,10 +1878,11 @@ final class UsageDataManagerTests: XCTestCase {
                 let cached = service == .codexCli ? manager.codexAccountMetrics[id] : manager.grokAccountMetrics[id]
                 XCTAssertEqual(cached?.weeklyLimit?.used, 20)
                 let store = CodexResetCreditConsumptionStore()
+                let profile = CodexResetCreditConsumptionStore.Profile(service: service, id: id)
                 let notice = ProviderCardResetCreditOutcome.recordRedemption(
-                    accountID: id, accepted: accepted, refreshError: nil, store: store
+                    profile: profile, accepted: accepted, refreshError: nil, store: store
                 )
-                XCTAssertEqual(store.hasPendingConsumption(accountID: id, snapshotUpdatedAt: nil), malformedBlocking)
+                XCTAssertEqual(store.hasPendingConsumption(profile: profile, snapshotUpdatedAt: nil), malformedBlocking)
                 if malformedBlocking {
                     XCTAssertEqual(notice?.title, ProviderCardResetCreditOutcome.partialSuccessTitle)
                     XCTAssertEqual(notice?.message?.contains("Do not retry"), true)

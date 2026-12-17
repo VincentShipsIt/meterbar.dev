@@ -285,11 +285,11 @@ struct ProviderStatusCard: View {
         ProviderCardPresentation.showsResetCreditAction(
             snapshot: snapshot,
             hasPendingConsumption: resetCreditConsumptions.hasPendingConsumption(
-                accountID: snapshot.accountID,
+                profile: resetCreditProfile,
                 snapshotUpdatedAt: snapshot.updatedAt
             ),
             isAuthenticated: isResetCreditAuthenticated,
-            hasResolvedAccount: resetCreditAccountID != nil
+            hasResolvedAccount: resetCreditProfile != nil
         )
     }
 
@@ -303,10 +303,8 @@ struct ProviderStatusCard: View {
         return grokAccounts.accounts.first { $0.id == accountID }
     }
 
-    private var resetCreditAccountID: UUID? {
-        if snapshot.service == .codexCli { return codexAccount?.id }
-        if snapshot.service == .xai { return grokAccount?.id }
-        return nil
+    private var resetCreditProfile: CodexResetCreditConsumptionStore.Profile? {
+        .resolve(service: snapshot.service, id: snapshot.accountID, codex: codexAccounts, grok: grokAccounts)
     }
 
     /// The profile name the redemption will hit — the same label Settings shows,
@@ -330,17 +328,16 @@ struct ProviderStatusCard: View {
     }
 
     private var isConsumingResetCredit: Bool {
-        guard let id = snapshot.accountID else { return false }
-        return resetCreditConsumptions.inFlight.contains(id)
+        guard let profile = resetCreditProfile else { return false }
+        return resetCreditConsumptions.inFlight.contains(profile)
     }
 
     private func consumeResetCredit() {
         let store = resetCreditConsumptions
         let codex = codexAccount
         let grok = grokAccount
-        typealias Profile = CodexResetCreditConsumptionStore.Profile
-        guard let profile = codex.map(Profile.init) ?? grok.map(Profile.init), showsResetCreditAction,
-              store.begin(accountID: profile.id, snapshotUpdatedAt: snapshot.updatedAt) else { return }
+        guard let profile = resetCreditProfile, showsResetCreditAction,
+              store.begin(profile: profile, snapshotUpdatedAt: snapshot.updatedAt) else { return }
 
         Task {
             var notice: ProviderCardResetCreditOutcome.Alert?
@@ -351,20 +348,24 @@ struct ProviderStatusCard: View {
                 if let codex {
                     let result = try await codexService.consumeResetCredit(account: codex)
                     refreshError = result.usageRefreshErrorDescription
-                    accepted = codexAccount.map(Profile.init) == profile && result.refreshedMetrics.map {
-                        dataManager.applyCodexResetCreditRefresh($0, accountID: profile.id)
-                    } == true
+                    accepted = resetCreditProfile == profile
+                        && codexAccount?.homeDirectory == codex.homeDirectory
+                        && result.refreshedMetrics.map {
+                            dataManager.applyCodexResetCreditRefresh($0, accountID: profile.id)
+                        } == true
                 } else if let grok {
                     let result = try await grokService.consumeResetCredit(account: grok)
                     refreshError = result.usageRefreshErrorDescription
-                    accepted = grokAccount.map(Profile.init) == profile && result.refreshedMetrics.map {
-                        dataManager.applyGrokResetCreditRefresh($0, accountID: profile.id)
-                    } == true
+                    accepted = resetCreditProfile == profile
+                        && grokAccount?.homeDirectory == grok.homeDirectory
+                        && result.refreshedMetrics.map {
+                            dataManager.applyGrokResetCreditRefresh($0, accountID: profile.id)
+                        } == true
                 } else {
                     return
                 }
                 notice = ProviderCardResetCreditOutcome.recordRedemption(
-                    accountID: profile.id, accepted: accepted, refreshError: refreshError, store: store
+                    profile: profile, accepted: accepted, refreshError: refreshError, store: store
                 )
             } catch {
                 notice = ProviderCardResetCreditOutcome.alert(for: error)

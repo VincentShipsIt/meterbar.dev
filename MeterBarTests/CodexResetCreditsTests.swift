@@ -224,60 +224,91 @@ final class CodexResetCreditsTests: XCTestCase {
 
     // MARK: - Post-redemption action visibility
 
+    private typealias Profile = CodexResetCreditConsumptionStore.Profile
+    private let codexProfile = Profile(service: .codexCli, id: CodexAccount.defaultID)
+    private let grokProfile = Profile(service: .xai, id: GrokAccount.defaultID)
+
     func testRedemptionSurvivesCardReplacementAndConcurrentPolling() {
         let store = CodexResetCreditConsumptionStore()
-        for id in [CodexAccount.defaultID, GrokAccount.defaultID] {
-            XCTAssertTrue(store.begin(accountID: id, snapshotUpdatedAt: nil))
-            XCTAssertFalse(store.begin(accountID: id, snapshotUpdatedAt: .distantFuture))
-            XCTAssertTrue(store.inFlight.contains(id))
+        for profile in [codexProfile, grokProfile] {
+            XCTAssertTrue(store.begin(profile: profile, snapshotUpdatedAt: nil))
+            XCTAssertFalse(store.begin(profile: profile, snapshotUpdatedAt: .distantFuture))
+            XCTAssertTrue(store.inFlight.contains(profile))
         }
-        store.finish(profile: .init(CodexAccount.defaultAccount))
-        XCTAssertTrue(store.begin(accountID: CodexAccount.defaultID, snapshotUpdatedAt: nil))
-        XCTAssertFalse(store.begin(accountID: GrokAccount.defaultID, snapshotUpdatedAt: nil))
+        store.finish(profile: codexProfile)
+        XCTAssertTrue(store.begin(profile: codexProfile, snapshotUpdatedAt: nil))
+        XCTAssertFalse(store.begin(profile: grokProfile, snapshotUpdatedAt: nil))
     }
 
     func testNoticeSurvivesDismissalWithoutHoldingTheRequestReservation() {
         let store = CodexResetCreditConsumptionStore()
-        let profile = CodexResetCreditConsumptionStore.Profile(CodexAccount.defaultAccount)
-        let id = profile.id
-        let other = CodexResetCreditConsumptionStore.Profile(GrokAccount.defaultAccount)
+        let profile = codexProfile
+        let other = grokProfile
         let failure = ProviderCardResetCreditOutcome.alert(for: CodexResetCreditError.noAvailableCredit)
-        XCTAssertTrue(store.begin(accountID: id, snapshotUpdatedAt: nil))
+        XCTAssertTrue(store.begin(profile: profile, snapshotUpdatedAt: nil))
         store.finish(profile: profile, notice: failure)
-        XCTAssertEqual(store.notice(for: profile), failure)
-        XCTAssertTrue(store.begin(accountID: id, snapshotUpdatedAt: nil))
-        store.dismissNotice(accountID: id)
-        XCTAssertNil(store.notice(for: profile))
-        XCTAssertTrue(store.inFlight.contains(id))
-        XCTAssertTrue(store.begin(accountID: other.id, snapshotUpdatedAt: nil))
+        XCTAssertEqual(store.notices[profile], failure)
+        XCTAssertTrue(store.begin(profile: profile, snapshotUpdatedAt: nil))
+        store.dismissNotice(profile: profile)
+        XCTAssertNil(store.notices[profile])
+        XCTAssertTrue(store.inFlight.contains(profile))
+        XCTAssertTrue(store.begin(profile: other, snapshotUpdatedAt: nil))
         store.finish(profile: other, notice: failure)
         store.finish(profile: profile)
-        XCTAssertEqual(store.notice(for: other), failure)
+        XCTAssertEqual(store.notices[other], failure)
     }
 
     func testUnconfirmedRedemptionRejectsAlreadyOpenConfirmation() {
         let store = CodexResetCreditConsumptionStore()
-        let profile = CodexResetCreditConsumptionStore.Profile(CodexAccount.defaultAccount)
-        let id = profile.id
-        XCTAssertTrue(store.begin(accountID: id, snapshotUpdatedAt: nil))
-        store.markConsumed(accountID: id, at: MetricsFixtures.referenceDate)
+        let profile = codexProfile
+        XCTAssertTrue(store.begin(profile: profile, snapshotUpdatedAt: nil))
+        store.markConsumed(profile: profile, at: MetricsFixtures.referenceDate)
         store.finish(profile: profile)
-        XCTAssertFalse(store.begin(accountID: id, snapshotUpdatedAt: MetricsFixtures.referenceDate))
-        XCTAssertTrue(store.begin(accountID: id, snapshotUpdatedAt: .distantFuture))
+        XCTAssertFalse(store.begin(profile: profile, snapshotUpdatedAt: MetricsFixtures.referenceDate))
+        XCTAssertTrue(store.begin(profile: profile, snapshotUpdatedAt: .distantFuture))
     }
 
-    func testNoticeCannotFollowAReplacementCredentialDirectory() {
+    func testFailoverPreservesNoticeButSettingsRedirectIsolatesOldSpend() throws {
+        let suite = "ResetProfileTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let codex = CodexAccountStore(userDefaults: defaults)
+        let grok = GrokAccountStore(userDefaults: defaults)
+        codex.addAccount(name: "Work", homeDirectory: "/work")
+        grok.addAccount(name: "Work", homeDirectory: "/work")
+        let work = try XCTUnwrap(codex.customAccounts.first)
+        let other = try XCTUnwrap(grok.customAccounts.first)
         let store = CodexResetCreditConsumptionStore()
-        let id = UUID()
-        let original = CodexAccount(id: id, name: "Work", homeDirectory: "original")
-        let replacement = CodexAccount(id: id, name: "Work", homeDirectory: "replacement")
-        let grok = GrokAccount(id: id, name: "Work", homeDirectory: "original")
-        let failure = ProviderCardResetCreditOutcome.alert(for: CodexResetCreditError.noAvailableCredit)
-        XCTAssertTrue(store.begin(accountID: id, snapshotUpdatedAt: nil))
-        store.finish(profile: .init(original), notice: failure)
-        XCTAssertEqual(store.notice(for: .init(original)), failure)
-        XCTAssertNil(store.notice(for: .init(replacement)))
-        XCTAssertNil(store.notice(for: .init(grok)))
+        func resolve(_ service: ServiceType, _ id: UUID) throws -> Profile {
+            try XCTUnwrap(Profile.resolve(service: service, id: id, codex: codex, grok: grok))
+        }
+        let original = try resolve(.codexCli, work.id)
+        XCTAssertTrue(store.begin(profile: original, snapshotUpdatedAt: nil))
+        XCTAssertTrue(codex.exchangeCredentialLocations(
+            from: CodexAccount.defaultID, to: work.id, expectedSource: nil, expectedTarget: "/work"
+        ))
+        let moved = try resolve(.codexCli, work.id)
+        XCTAssertEqual(moved, original)
+        let warning = ProviderCardResetCreditOutcome.recordRedemption(
+            profile: original, accepted: false, refreshError: "timeout", store: store
+        )
+        store.finish(profile: original, notice: warning)
+        XCTAssertEqual(store.notices[moved]?.title, ProviderCardResetCreditOutcome.partialSuccessTitle)
+        XCTAssertFalse(store.begin(profile: moved, snapshotUpdatedAt: nil))
+
+        for profile in [moved, codexProfile, try resolve(.xai, other.id)] {
+            if profile.service == .codexCli {
+                codex.updateAccount(id: profile.id, name: "New", homeDirectory: "/new")
+            } else {
+                grok.updateAccount(id: profile.id, name: "New", homeDirectory: "/new")
+            }
+            let replacement = try resolve(profile.service, profile.id)
+            XCTAssertNotEqual(replacement, profile)
+            store.markConsumed(profile: profile)
+            store.finish(profile: profile, notice: warning)
+            XCTAssertNil(store.notices[replacement])
+            XCTAssertTrue(store.begin(profile: replacement, snapshotUpdatedAt: nil))
+        }
     }
 
     /// Baseline: a blocked account with banked credits offers the action.
@@ -296,7 +327,7 @@ final class CodexResetCreditsTests: XCTestCase {
         let accountID = UUID()
         let snapshot = blockedSnapshot(accountID: accountID)
 
-        store.markConsumed(accountID: accountID, at: MetricsFixtures.referenceDate)
+        store.markConsumed(profile: .init(service: .codexCli, id: accountID), at: MetricsFixtures.referenceDate)
 
         XCTAssertFalse(showsAction(snapshot, store: store))
     }
@@ -308,7 +339,7 @@ final class CodexResetCreditsTests: XCTestCase {
         let store = CodexResetCreditConsumptionStore()
         let accountID = UUID()
 
-        store.markConsumed(accountID: accountID, at: MetricsFixtures.referenceDate)
+        store.markConsumed(profile: .init(service: .codexCli, id: accountID), at: MetricsFixtures.referenceDate)
 
         // A freshly constructed snapshot for the same account — what a torn-down
         // and re-created card evaluates against.
@@ -322,7 +353,7 @@ final class CodexResetCreditsTests: XCTestCase {
         let spender = UUID()
         let bystander = UUID()
 
-        store.markConsumed(accountID: spender, at: MetricsFixtures.referenceDate)
+        store.markConsumed(profile: .init(service: .codexCli, id: spender), at: MetricsFixtures.referenceDate)
 
         XCTAssertTrue(showsAction(blockedSnapshot(accountID: bystander), store: store))
     }
@@ -335,7 +366,7 @@ final class CodexResetCreditsTests: XCTestCase {
         let store = CodexResetCreditConsumptionStore()
         let accountID = UUID()
 
-        store.markConsumed(accountID: accountID, at: MetricsFixtures.referenceDate)
+        store.markConsumed(profile: .init(service: .codexCli, id: accountID), at: MetricsFixtures.referenceDate)
 
         let polled = blockedSnapshot(
             accountID: accountID,
@@ -353,8 +384,8 @@ final class CodexResetCreditsTests: XCTestCase {
         let store = CodexResetCreditConsumptionStore()
         let accountID = UUID()
 
-        store.markConsumed(accountID: accountID, at: MetricsFixtures.referenceDate)
-        store.clear(accountID: accountID)
+        store.markConsumed(profile: .init(service: .codexCli, id: accountID), at: MetricsFixtures.referenceDate)
+        store.clear(profile: .init(service: .codexCli, id: accountID))
 
         XCTAssertTrue(showsAction(blockedSnapshot(accountID: accountID, resetCreditsAvailable: 1), store: store))
     }
@@ -365,7 +396,7 @@ final class CodexResetCreditsTests: XCTestCase {
         let store = CodexResetCreditConsumptionStore()
         let accountID = UUID()
 
-        store.clear(accountID: accountID)
+        store.clear(profile: .init(service: .codexCli, id: accountID))
 
         XCTAssertFalse(showsAction(blockedSnapshot(accountID: accountID, resetCreditsAvailable: 0), store: store))
     }
@@ -377,24 +408,24 @@ final class CodexResetCreditsTests: XCTestCase {
     func testUndatedSnapshotNeverSupersedesARecordedSpend() {
         let store = CodexResetCreditConsumptionStore()
         let accountID = UUID()
-        store.markConsumed(accountID: accountID, at: MetricsFixtures.referenceDate)
+        store.markConsumed(profile: .init(service: .codexCli, id: accountID), at: MetricsFixtures.referenceDate)
 
-        XCTAssertTrue(store.hasPendingConsumption(accountID: accountID, snapshotUpdatedAt: nil))
+        XCTAssertTrue(store.hasPendingConsumption(profile: .init(service: .codexCli, id: accountID), snapshotUpdatedAt: nil))
     }
 
     /// Metrics that predate the spend describe the world before it happened.
     func testOlderMetricsDoNotSupersedeARecordedSpend() {
         let store = CodexResetCreditConsumptionStore()
         let accountID = UUID()
-        store.markConsumed(accountID: accountID, at: MetricsFixtures.referenceDate)
+        store.markConsumed(profile: .init(service: .codexCli, id: accountID), at: MetricsFixtures.referenceDate)
 
         XCTAssertTrue(store.hasPendingConsumption(
-            accountID: accountID,
+            profile: .init(service: .codexCli, id: accountID),
             snapshotUpdatedAt: MetricsFixtures.referenceDate.addingTimeInterval(-60)
         ))
         // A fetch that completed at the same instant proves nothing either.
         XCTAssertTrue(store.hasPendingConsumption(
-            accountID: accountID,
+            profile: .init(service: .codexCli, id: accountID),
             snapshotUpdatedAt: MetricsFixtures.referenceDate
         ))
     }
@@ -403,22 +434,22 @@ final class CodexResetCreditsTests: XCTestCase {
     /// never match a record, and must not read as pending.
     func testAccountlessSnapshotsHaveNoPendingConsumption() {
         let store = CodexResetCreditConsumptionStore()
-        store.markConsumed(accountID: UUID(), at: MetricsFixtures.referenceDate)
+        store.markConsumed(profile: .init(service: .codexCli, id: UUID()), at: MetricsFixtures.referenceDate)
 
-        XCTAssertFalse(store.hasPendingConsumption(accountID: nil, snapshotUpdatedAt: nil))
+        XCTAssertFalse(store.hasPendingConsumption(profile: nil, snapshotUpdatedAt: nil))
     }
 
     func testClearAllDropsEveryRecordedSpend() {
         let store = CodexResetCreditConsumptionStore()
         let first = UUID()
         let second = UUID()
-        store.markConsumed(accountID: first, at: MetricsFixtures.referenceDate)
-        store.markConsumed(accountID: second, at: MetricsFixtures.referenceDate)
+        store.markConsumed(profile: .init(service: .codexCli, id: first), at: MetricsFixtures.referenceDate)
+        store.markConsumed(profile: .init(service: .codexCli, id: second), at: MetricsFixtures.referenceDate)
 
         store.clearAll()
 
-        XCTAssertFalse(store.hasPendingConsumption(accountID: first, snapshotUpdatedAt: nil))
-        XCTAssertFalse(store.hasPendingConsumption(accountID: second, snapshotUpdatedAt: nil))
+        XCTAssertFalse(store.hasPendingConsumption(profile: .init(service: .codexCli, id: first), snapshotUpdatedAt: nil))
+        XCTAssertFalse(store.hasPendingConsumption(profile: .init(service: .codexCli, id: second), snapshotUpdatedAt: nil))
     }
 
     // MARK: - Confirmation copy
@@ -707,7 +738,7 @@ final class CodexResetCreditsTests: XCTestCase {
         ProviderCardPresentation.showsResetCreditAction(
             snapshot: snapshot,
             hasPendingConsumption: store.hasPendingConsumption(
-                accountID: snapshot.accountID,
+                profile: snapshot.accountID.map { .init(service: snapshot.service, id: $0) },
                 snapshotUpdatedAt: snapshot.updatedAt
             ),
             isAuthenticated: true,

@@ -21,16 +21,16 @@ enum ProviderCardResetCreditOutcome {
     /// Only accepted post-spend metrics can make the credit count authoritative.
     @MainActor
     static func recordRedemption(
-        accountID: UUID,
+        profile: CodexResetCreditConsumptionStore.Profile,
         accepted: Bool,
         refreshError: String?,
         store: CodexResetCreditConsumptionStore
     ) -> Alert? {
         if accepted {
-            store.clear(accountID: accountID)
+            store.clear(profile: profile)
             return nil
         }
-        store.markConsumed(accountID: accountID)
+        store.markConsumed(profile: profile)
         let refreshError = refreshError ?? "no valid usage data was received"
         let message = "The credit was used, but usage could not refresh (\(refreshError)). "
             + "Do not retry; refresh later."
@@ -47,20 +47,12 @@ struct ResetCreditNotices: View {
     @ObservedObject private var grokAccounts = GrokAccountStore.shared
 
     private func profile(for snapshot: ProviderSnapshot) -> CodexResetCreditConsumptionStore.Profile? {
-        guard let id = snapshot.accountID else { return nil }
-        switch snapshot.service {
-        case .codexCli:
-            return codexAccounts.accounts.first { $0.id == id }.map { .init($0) }
-        case .xai:
-            return grokAccounts.accounts.first { $0.id == id }.map { .init($0) }
-        default:
-            return nil
-        }
+        .resolve(service: snapshot.service, id: snapshot.accountID, codex: codexAccounts, grok: grokAccounts)
     }
 
     var body: some View {
         ForEach(snapshots) { snapshot in
-            if let profile = profile(for: snapshot), let notice = store.notice(for: profile) {
+            if let profile = profile(for: snapshot), let notice = store.notices[profile] {
                 DashboardTile(padding: .popover) {
                     HStack(alignment: .top, spacing: 8) {
                         VStack(alignment: .leading, spacing: 4) {
@@ -74,7 +66,7 @@ struct ResetCreditNotices: View {
                         }
                         Spacer(minLength: 0)
                         Button("Dismiss", systemImage: "xmark") {
-                            store.dismissNotice(accountID: profile.id)
+                            store.dismissNotice(profile: profile)
                         }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.plain)
