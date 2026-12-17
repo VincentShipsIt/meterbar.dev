@@ -48,8 +48,9 @@ public struct UsageMetrics: Codable, Identifiable, Sendable {
     public let modelLimitLabel: String?
     public let extraUsage: ExtraUsageStatus?
     /// Number of banked rate-limit resets the account can trigger on demand.
-    /// Codex (OpenAI reset credits) and Grok (usage-limit reset tokens). `nil`
-    /// when the provider did not report the feature.
+    /// Claude Code (limit resets), Codex (OpenAI reset credits), and Grok
+    /// (usage-limit reset tokens). `nil` when the provider did not report the
+    /// feature.
     public let resetCreditsAvailable: Int?
     /// Extra readable periods that did not fit the three legacy slots.
     ///

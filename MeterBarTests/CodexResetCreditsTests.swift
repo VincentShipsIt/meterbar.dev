@@ -61,18 +61,56 @@ final class CodexResetCreditsTests: XCTestCase {
         XCTAssertNil(response.resetCreditsAvailable)
     }
 
-    /// #580: OpenAI now reports two counts — `available_count` (total banked)
+    /// #580: OpenAI reports two counts — `available_count` (total banked)
     /// and `applicable_available_count` (banked *and* applicable to the limit
-    /// type actually reached). Only the second predicts whether
-    /// `consumeResetCredit`'s `status == "available" && reset_type ==
-    /// "codex_rate_limits"` filter will find a match, so eligibility and the
-    /// displayed count must follow it, not the larger legacy total.
-    func testPrefersApplicableCountWhenBothPresentAndDisagreeing() throws {
+    /// type actually reached). Once blocked (`limit_reached: true`), only the
+    /// second predicts whether `consumeResetCredit` will find a match, so
+    /// eligibility and the displayed count must follow it, not the larger total.
+    func testPrefersApplicableCountWhenBlockedAndCountsDisagree() throws {
         let response = try decode(#"""
         {
           "plan_type": "pro",
-          "rate_limit": null,
+          "rate_limit": {
+            "allowed": false, "limit_reached": true,
+            "primary_window": { "used_percent": 100, "limit_window_seconds": 18000, "reset_after_seconds": 3600, "reset_at": 1781959611 }
+          },
           "rate_limit_reset_credits": { "available_count": 3, "applicable_available_count": 1 }
+        }
+        """#)
+        XCTAssertEqual(response.resetCreditsAvailable, 1)
+    }
+
+    /// #580 strict gate: when blocked and none of the banked resets apply to
+    /// the reached limit (`applicable_available_count: 0`), surface `0` so the
+    /// "Use reset credit" button cannot fire an doomed redemption.
+    func testZeroApplicableCountWhenBlockedHidesInapplicableBankedCredit() throws {
+        let response = try decode(#"""
+        {
+          "plan_type": "prolite",
+          "rate_limit": {
+            "allowed": false, "limit_reached": true,
+            "primary_window": { "used_percent": 100, "limit_window_seconds": 18000, "reset_after_seconds": 3600, "reset_at": 1781959611 }
+          },
+          "rate_limit_reset_credits": { "available_count": 1, "applicable_available_count": 0 }
+        }
+        """#)
+        XCTAssertEqual(response.resetCreditsAvailable, 0)
+    }
+
+    /// Live-captured unblocked shape (2026-12-17): while `limit_reached` is
+    /// false, OpenAI reports `applicable_available_count: 0` alongside
+    /// `available_count: 1` because no limit has been hit yet. Surface the
+    /// banked count so the user can see their available reset before hitting a wall.
+    func testUsesAvailableCountWhenUnblockedAndApplicableCountIsZero() throws {
+        let response = try decode(#"""
+        {
+          "plan_type": "prolite",
+          "rate_limit": {
+            "allowed": true, "limit_reached": false,
+            "primary_window": { "used_percent": 6, "limit_window_seconds": 18000, "reset_after_seconds": 12000, "reset_at": 1781959611 },
+            "secondary_window": { "used_percent": 48, "limit_window_seconds": 604800, "reset_after_seconds": 250000, "reset_at": 1782367907 }
+          },
+          "rate_limit_reset_credits": { "available_count": 1, "applicable_available_count": 0 }
         }
         """#)
         XCTAssertEqual(response.resetCreditsAvailable, 1)

@@ -17,6 +17,7 @@ final class FillVialTests: XCTestCase {
         used: Double,
         resetIn: TimeInterval? = nil,
         window: TimeInterval? = nil,
+        resetCreditsAvailable: Int? = nil,
         accountID: UUID? = nil
     ) -> ProviderSnapshot {
         ProviderSnapshotBuilder.snapshot(
@@ -30,6 +31,7 @@ final class FillVialTests: XCTestCase {
                     resetTime: resetIn.map { now.addingTimeInterval($0) },
                     windowSeconds: window
                 ),
+                resetCreditsAvailable: resetCreditsAvailable,
                 lastUpdated: now
             ),
             emptyDetail: "No data",
@@ -284,10 +286,27 @@ final class FillVialTests: XCTestCase {
         XCTAssertEqual(items.map(\.vialLabel), ["Grok · Studio", "xAI", "Antigravity"])
     }
 
+    func testResetCreditsAppearOnHealthyVialAndSuppressWhenZeroOrStale() {
+        var card = snapshot("Pro Lite", service: .codexCli, used: 48, resetCreditsAvailable: 1)
+        let healthy = FillVialContent(snapshot: card, now: now)
+        XCTAssertEqual(healthy.resetCreditsAvailable, 1)
+        XCTAssertTrue(healthy.accessibilityValue.contains("1 reset available"))
+        XCTAssertEqual(FillVial.resetBadgeText(count: 1, size: .regular), "1 reset")
+        XCTAssertEqual(FillVial.resetBadgeText(count: 2, size: .pair), "2 resets")
+        XCTAssertEqual(FillVial.resetBadgeText(count: 2, size: .compact), "2")
+
+        let zero = FillVialContent(snapshot: snapshot("Zero", service: .codexCli, used: 48, resetCreditsAvailable: 0), now: now)
+        XCTAssertNil(zero.resetCreditsAvailable)
+
+        card.authNotice = .stale(since: now)
+        let stale = FillVialContent(snapshot: card, now: now)
+        XCTAssertNil(stale.resetCreditsAvailable)
+    }
+
     func testVialsAndChipsLayOutAtEverySize() {
         let items = contents([
-            snapshot("Ultra", used: 12, resetIn: 6 * 86_400, window: week),
-            snapshot("Premium", service: .xai, used: 100, resetIn: 3_600),
+            snapshot("Ultra", used: 12, resetIn: 6 * 86_400, window: week, resetCreditsAvailable: 1),
+            snapshot("Premium", service: .xai, used: 100, resetIn: 3_600, resetCreditsAvailable: 2),
             balance("OpenRouter"),
         ])
         for size in [FillVialLayout.Size.single, .pair, .triple, .regular, .compact] {

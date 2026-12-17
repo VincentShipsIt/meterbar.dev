@@ -55,10 +55,12 @@ class ClaudeCodeLocalService: ObservableObject {
     nonisolated static let shared = ClaudeCodeLocalService()
 
     /// Authenticated Claude Code usage endpoint — the same data Claude Code's
-    /// own `/usage` screen reads. `nonisolated static` so the side-effect-free
-    /// fetch (used by the background session-wake quota gate) can reach it
-    /// without touching main-actor state.
-    nonisolated static let defaultUsageEndpoint = "https://api.anthropic.com/api/oauth/usage"
+    /// own `/usage` screen reads. `cedar_ember=1` opts in to the banked
+    /// rate-limit reset status block without skipping `extra_usage`/`spend`.
+    /// `nonisolated static` so the side-effect-free fetch (used by the
+    /// background session-wake quota gate) can reach it without touching
+    /// main-actor state.
+    nonisolated static let defaultUsageEndpoint = "https://api.anthropic.com/api/oauth/usage?cedar_ember=1"
 
     /// Timeout for the metrics fetch — the user-visible reading, worth waiting on.
     nonisolated static let usageRequestTimeout: TimeInterval = 30.0
@@ -603,12 +605,14 @@ class ClaudeCodeLocalService: ObservableObject {
                 self.accountErrors.removeValue(forKey: account.id)
                 self.accountAuthStates[account.id] = .connected(.cli)
             }
-            // The CLI output does not expose the "extra usage" toggle. Only read
-            // Claude's OAuth keychain item when OAuth is enabled; ad-hoc local
-            // installs otherwise trigger a keychain approval prompt on every
-            // rebuilt binary.
-            let extraUsage = await fetchExtraUsageStatus(account: account)
-            return metrics.withExtraUsage(extraUsage)
+            // The CLI output does not expose the "extra usage" toggle or banked
+            // rate-limit resets. Only read Claude's OAuth keychain item when
+            // OAuth is enabled; ad-hoc local installs otherwise trigger a
+            // keychain approval prompt on every rebuilt binary.
+            let supplemental = await fetchOAuthSupplementalStatus(account: account)
+            return metrics
+                .withExtraUsage(supplemental.extraUsage)
+                .withResetCreditsAvailable(supplemental.resetCreditsAvailable)
         } catch {
             let serviceError = serviceError(from: error)
             // Without the OAuth hint, a logged-out profile surfaces as a parse
@@ -683,7 +687,10 @@ class ClaudeCodeLocalService: ObservableObject {
     /// Maps an `/api/oauth/usage` response onto the shared `UsageMetrics`.
     /// Session = 5-hour window, weekly = 7-day (all models), code-review =
     /// the provider-named model weekly window when the server emits one.
-    nonisolated static func metrics(from response: ClaudeCodeUsageResponse) -> UsageMetrics {
+    nonisolated static func metrics(
+        from response: ClaudeCodeUsageResponse,
+        now: Date = Date()
+    ) -> UsageMetrics {
         let sessionLimit = response.fiveHour.map {
             UsageLimit(
                 used: $0.utilization,
@@ -726,25 +733,34 @@ class ClaudeCodeLocalService: ObservableObject {
             weeklyLimit: weeklyLimit,
             codeReviewLimit: codeReviewLimit,
             modelLimitLabel: modelWindow?.label,
-            extraUsage: response.extraUsageStatus
+            extraUsage: response.extraUsageStatus,
+            resetCreditsAvailable: response.resetCreditsAvailable(now: now)
         )
     }
 
-    /// Best-effort fetch of the Claude "extra usage" on/off state from the OAuth usage endpoint.
+    private struct OAuthSupplementalStatus: Sendable {
+        let extraUsage: ExtraUsageStatus
+        let resetCreditsAvailable: Int?
+
+        static let unavailable = Self(extraUsage: .unknown, resetCreditsAvailable: nil)
+    }
+
+    /// Best-effort fetch of Claude "extra usage" and banked reset availability
+    /// from the OAuth usage endpoint.
     ///
     /// Resolves that profile's own credential, so a scoped account reports its own
-    /// toggle rather than the unscoped identity's. Reads credentials without mutating
+    /// state rather than the unscoped identity's. Reads credentials without mutating
     /// published state and never throws — any missing token, expired token, network
-    /// failure, or decode failure resolves to `.unknown`.
-    private func fetchExtraUsageStatus(account: ClaudeCodeAccount) async -> ExtraUsageStatus {
-        guard isOAuthFallbackEnabled else { return .unknown }
+    /// failure, or decode failure resolves to `.unavailable`.
+    private func fetchOAuthSupplementalStatus(account: ClaudeCodeAccount) async -> OAuthSupplementalStatus {
+        guard isOAuthFallbackEnabled else { return .unavailable }
         // Keychain read — off the main actor, same as the fallback-token path.
         let storedCredentials = await Task.detached(priority: .utility) { [self] in
             getCredentials(for: account)
         }.value
         guard let credentials = storedCredentials,
               !OAuthTokenExpiry.isExpired(unixTimestamp: credentials.claudeAiOauth.expiresAt) else {
-            return .unknown
+            return .unavailable
         }
 
         let token = credentials.claudeAiOauth.accessToken
@@ -753,7 +769,7 @@ class ClaudeCodeLocalService: ObservableObject {
             endpoint: usageEndpoint,
             timeout: Self.extraUsageRequestTimeout
         ) else {
-            return .unknown
+            return .unavailable
         }
 
         do {
@@ -761,10 +777,13 @@ class ClaudeCodeLocalService: ObservableObject {
             return try await ServiceSupport.detached(priority: .utility) {
                 let data = try await Self.fetchUsageData(request, token: token, session: session)
                 let usageResponse = try Self.decodeUsageResponse(from: data)
-                return usageResponse.extraUsageStatus
+                return OAuthSupplementalStatus(
+                    extraUsage: usageResponse.extraUsageStatus,
+                    resetCreditsAvailable: usageResponse.resetCreditsAvailable()
+                )
             }
         } catch {
-            return .unknown
+            return .unavailable
         }
     }
 
@@ -864,6 +883,8 @@ nonisolated struct ClaudeCodeUsageResponse: Codable {
     let sevenDayFable: UsageWindow?
     let extraUsage: ClaudeExtraUsage?
     let spend: ClaudeSpend?
+    let cedarEmber: ClaudeCedarEmberStatus?
+    let juniperTide: ClaudeJuniperTideStatus?
 
     enum CodingKeys: String, CodingKey {
         case fiveHour = "five_hour"
@@ -872,6 +893,8 @@ nonisolated struct ClaudeCodeUsageResponse: Codable {
         case sevenDayFable = "seven_day_fable"
         case extraUsage = "extra_usage"
         case spend
+        case cedarEmber = "cedar_ember"
+        case juniperTide = "juniper_tide"
     }
 
     init(from decoder: Decoder) throws {
@@ -882,10 +905,21 @@ nonisolated struct ClaudeCodeUsageResponse: Codable {
         sevenDayFable = try? container.decodeIfPresent(UsageWindow.self, forKey: .sevenDayFable)
         extraUsage = try? container.decodeIfPresent(ClaudeExtraUsage.self, forKey: .extraUsage)
         spend = try? container.decodeIfPresent(ClaudeSpend.self, forKey: .spend)
+        cedarEmber = try? container.decodeIfPresent(ClaudeCedarEmberStatus.self, forKey: .cedarEmber)
+        juniperTide = try? container.decodeIfPresent(ClaudeJuniperTideStatus.self, forKey: .juniperTide)
     }
 
     var hasUsageWindow: Bool {
         fiveHour != nil || sevenDay != nil || sevenDaySonnet != nil || sevenDayFable != nil
+    }
+
+    /// Number of banked or weekly rate-limit resets available on this Claude
+    /// account, or `nil` when neither `cedar_ember` nor `juniper_tide` decoded.
+    func resetCreditsAvailable(now: Date = Date()) -> Int? {
+        let banked = cedarEmber?.availableCount(now: now)
+        let weeklyFiveHour = juniperTide?.availableCount(now: now)
+        guard banked != nil || weeklyFiveHour != nil else { return nil }
+        return (banked ?? 0) + (weeklyFiveHour ?? 0)
     }
 
     /// Maps the Claude `extra_usage`/`spend` payload onto the shared extra-usage status.
@@ -1020,7 +1054,10 @@ nonisolated struct UsageWindow: Codable {
 
     /// ISO 8601 with or without fractional seconds and any offset, or a Unix
     /// timestamp in seconds or milliseconds (as a number or a numeric string).
-    private static func date(_ container: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> Date? {
+    static func decodeFlexibleDate<Key: CodingKey>(
+        _ container: KeyedDecodingContainer<Key>,
+        _ key: Key
+    ) -> Date? {
         if let text = try? container.decode(String.self, forKey: key) {
             if let date = FlexibleISO8601.date(from: text) {
                 return date
@@ -1030,10 +1067,157 @@ nonisolated struct UsageWindow: Codable {
         return (try? container.decode(Double.self, forKey: key)).flatMap(epoch)
     }
 
+    static func decodeFlexibleInt<Key: CodingKey>(
+        _ container: KeyedDecodingContainer<Key>,
+        _ key: Key
+    ) -> Int? {
+        if let value = try? container.decode(Int.self, forKey: key) {
+            return value
+        }
+        if let text = try? container.decode(String.self, forKey: key) {
+            return Int(text)
+        }
+        return nil
+    }
+
+    private static func date(_ container: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> Date? {
+        decodeFlexibleDate(container, key)
+    }
+
     private static func epoch(_ value: Double) -> Date? {
         guard value.isFinite, value > 0 else {
             return nil
         }
         return Date(timeIntervalSince1970: value > 100_000_000_000 ? value / 1000 : value)
+    }
+}
+
+/// Claude `cedar_ember` banked rate-limit reset block from
+/// `/api/oauth/usage?cedar_ember=1`. Decodes leniently so unknown or retyped
+/// fields never cost the usage windows alongside it.
+nonisolated struct ClaudeCedarEmberStatus: Codable {
+    let resetsLeftTotal: Int?
+    let resetsLeft: Int?
+    let persistentGrants: [ClaudeResetGrant]?
+    let grants: [ClaudeResetGrant]?
+
+    enum CodingKeys: String, CodingKey {
+        case resetsLeftTotal = "resets_left_total"
+        case resetsLeft = "resets_left"
+        case persistentGrants = "persistent_grants"
+        case grants
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        resetsLeftTotal = UsageWindow.decodeFlexibleInt(container, .resetsLeftTotal)
+        resetsLeft = UsageWindow.decodeFlexibleInt(container, .resetsLeft)
+        persistentGrants = Self.decodeLossyGrants(container, .persistentGrants)
+        grants = Self.decodeLossyGrants(container, .grants)
+    }
+
+    func availableCount(now: Date) -> Int? {
+        if let total = resetsLeftTotal {
+            return max(0, total)
+        }
+        if let left = resetsLeft {
+            return max(0, left)
+        }
+        if let activeGrants = persistentGrants ?? grants {
+            return activeGrants.reduce(0) { sum, grant in
+                sum + grant.availableCount(now: now)
+            }
+        }
+        return nil
+    }
+
+    private static func decodeLossyGrants(
+        _ container: KeyedDecodingContainer<CodingKeys>,
+        _ key: CodingKeys
+    ) -> [ClaudeResetGrant]? {
+        guard container.contains(key),
+              let items = try? container.decode([LossyClaudeGrant].self, forKey: key) else {
+            return nil
+        }
+        return items.compactMap(\.value)
+    }
+}
+
+nonisolated private struct LossyClaudeGrant: Decodable {
+    let value: ClaudeResetGrant?
+
+    init(from decoder: Decoder) throws {
+        value = try? ClaudeResetGrant(from: decoder)
+    }
+}
+
+/// One grant inside Claude's `cedar_ember.persistent_grants` array.
+nonisolated struct ClaudeResetGrant: Codable {
+    let resetsLeftTotal: Int?
+    let resetsLeft: Int?
+    let usableNow: Bool?
+    let startsAt: Date?
+    let endsAt: Date?
+
+    enum CodingKeys: String, CodingKey {
+        case resetsLeftTotal = "resets_left_total"
+        case resetsLeft = "resets_left"
+        case usableNow = "usable_now"
+        case startsAt = "starts_at"
+        case endsAt = "ends_at"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        resetsLeftTotal = UsageWindow.decodeFlexibleInt(container, .resetsLeftTotal)
+        resetsLeft = UsageWindow.decodeFlexibleInt(container, .resetsLeft)
+        usableNow = try? container.decodeIfPresent(Bool.self, forKey: .usableNow)
+        startsAt = UsageWindow.decodeFlexibleDate(container, .startsAt)
+        endsAt = UsageWindow.decodeFlexibleDate(container, .endsAt)
+    }
+
+    func availableCount(now: Date) -> Int {
+        if let startsAt, startsAt > now { return 0 }
+        if let endsAt, endsAt <= now { return 0 }
+        if let total = resetsLeftTotal { return max(0, total) }
+        if let left = resetsLeft { return max(0, left) }
+        return usableNow == true ? 1 : 0
+    }
+}
+
+/// Claude `juniper_tide` weekly 5-hour limit reset block, when present on
+/// `/api/oauth/usage`.
+nonisolated struct ClaudeJuniperTideStatus: Codable {
+    let inExperiment: Bool?
+    let usableNow: Bool?
+    let useRequiresLimit: Bool?
+    let nextAvailableAt: Date?
+    let cooldownUntil: Date?
+
+    enum CodingKeys: String, CodingKey {
+        case inExperiment = "in_experiment"
+        case usableNow = "usable_now"
+        case useRequiresLimit = "use_requires_limit"
+        case nextAvailableAt = "next_available_at"
+        case cooldownUntil = "cooldown_until"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        inExperiment = try? container.decodeIfPresent(Bool.self, forKey: .inExperiment)
+        usableNow = try? container.decodeIfPresent(Bool.self, forKey: .usableNow)
+        useRequiresLimit = try? container.decodeIfPresent(Bool.self, forKey: .useRequiresLimit)
+        nextAvailableAt = UsageWindow.decodeFlexibleDate(container, .nextAvailableAt)
+        cooldownUntil = UsageWindow.decodeFlexibleDate(container, .cooldownUntil)
+    }
+
+    func availableCount(now: Date) -> Int? {
+        if inExperiment == false { return 0 }
+        if usableNow == true { return 1 }
+        if let nextAvailableAt, nextAvailableAt > now { return 0 }
+        if let cooldownUntil, cooldownUntil > now { return 0 }
+        if inExperiment == true, useRequiresLimit == true { return 1 }
+        if usableNow == false { return 0 }
+        return nil
     }
 }

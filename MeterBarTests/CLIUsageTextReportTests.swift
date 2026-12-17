@@ -226,6 +226,30 @@ final class CLIUsageTextReportTests: XCTestCase {
         XCTAssertTrue(platform.contains(": $50.00 left"), platform)
     }
 
+    func testResetCreditsAvailablePrintsOnlyWhenPositive() {
+        let withReset = render(
+            .codexCli,
+            metric: UsageMetrics(
+                service: .codexCli,
+                weeklyLimit: UsageLimit(used: 48, total: 100, resetTime: nil),
+                resetCreditsAvailable: 1,
+                lastUpdated: referenceDate
+            )
+        )
+        XCTAssertTrue(withReset.contains("Resets available: 1"), withReset)
+
+        let zeroReset = render(
+            .codexCli,
+            metric: UsageMetrics(
+                service: .codexCli,
+                weeklyLimit: UsageLimit(used: 48, total: 100, resetTime: nil),
+                resetCreditsAvailable: 0,
+                lastUpdated: referenceDate
+            )
+        )
+        XCTAssertFalse(zeroReset.contains("Resets available:"), zeroReset)
+    }
+
     private func render(_ service: ServiceType, metric: UsageMetrics) -> String {
         CLIUsageTextReport.lines(for: [service: metric]).joined(separator: "\n")
     }

@@ -188,6 +188,9 @@ struct FillVial: View {
                 .frame(maxWidth: .infinity)
                 .overlay(alignment: .top) { Divider().opacity(0.45) }
             }
+            if let resets = content.resetCreditsAvailable, resets > 0 {
+                resetBadge(count: resets)
+            }
         }
         .padding(.vertical, 6)
         .padding(.horizontal, 2)
@@ -196,7 +199,28 @@ struct FillVial: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(content.vialLabel)
         .accessibilityValue(content.accessibilityValue)
-        .help(content.detail ?? "")
+        .help(content.detail ?? content.resetCreditsAvailable.map(ProviderStatusBadges.resetCreditsLabel) ?? "")
+    }
+
+    private func resetBadge(count: Int) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: "arrow.clockwise.circle.fill")
+                .font(.system(size: 9, weight: .semibold))
+            Text(Self.resetBadgeText(count: count, size: size))
+                .font(.system(size: 10, weight: .semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .foregroundStyle(accent)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(accent.opacity(0.14), in: Capsule(style: .continuous))
+        .help(ProviderStatusBadges.resetCreditsLabel(count))
+    }
+
+    static func resetBadgeText(count: Int, size: FillVialLayout.Size) -> String {
+        size == .compact ? "\(count)" : "\(count) reset\(count == 1 ? "" : "s")"
     }
 
     private func windowLabel(_ title: String) -> some View {
@@ -326,6 +350,17 @@ struct FillChip: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
+            if let resets = content.resetCreditsAvailable, resets > 0 {
+                HStack(spacing: 2) {
+                    Image(systemName: "arrow.clockwise.circle.fill")
+                        .font(.system(size: 9, weight: .semibold))
+                    Text("\(resets)")
+                        .font(.caption2.weight(.semibold))
+                        .monospacedDigit()
+                }
+                .foregroundStyle(accent)
+                .layoutPriority(1)
+            }
         }
         .padding(.leading, 8)
         .padding(.trailing, 10)
@@ -335,9 +370,13 @@ struct FillChip: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(content.displayTitle)
         .accessibilityValue(
-            [content.caption ?? content.headline, content.refillClock].compactMap { $0 }.joined(separator: ", ")
+            [
+                content.caption ?? content.headline,
+                content.refillClock,
+                content.resetCreditsAvailable.map(ProviderStatusBadges.resetCreditsLabel),
+            ].compactMap { $0 }.joined(separator: ", ")
         )
-        .help(content.detail ?? "")
+        .help(content.detail ?? content.resetCreditsAvailable.map(ProviderStatusBadges.resetCreditsLabel) ?? "")
     }
 }
 
