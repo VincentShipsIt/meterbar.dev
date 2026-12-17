@@ -115,6 +115,10 @@ final class PopoverTilesTests: XCTestCase {
             emptyDetail: "No data"
         )
         XCTAssertTrue(PopoverOverviewPanel.keepsFullCard(blocked))
+
+        var staleBlocked = blocked
+        staleBlocked.authNotice = .stale(since: now)
+        XCTAssertFalse(PopoverOverviewPanel.keepsFullCard(staleBlocked))
     }
 
     func testCurrencyLimitShowsTheRemainingAmount() {

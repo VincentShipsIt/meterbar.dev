@@ -281,11 +281,120 @@ final class ClaudeCodeOAuthUsageTests: XCTestCase {
         ))
 
         XCTAssertEqual(request.url?.absoluteString, ClaudeCodeLocalService.defaultUsageEndpoint)
+        XCTAssertTrue(
+            ClaudeCodeLocalService.defaultUsageEndpoint.contains("cedar_ember=1"),
+            "Default usage endpoint must request the cedar_ember reset status block"
+        )
         XCTAssertEqual(request.httpMethod, "GET")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer secret-token")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "application/json")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
         XCTAssertEqual(request.value(forHTTPHeaderField: "anthropic-beta"), "oauth-2025-04-20")
+    }
+
+    // MARK: - Banked rate-limit resets (cedar_ember / juniper_tide)
+
+    func testDecodesCedarEmberResetsLeftTotal() throws {
+        let now = Date(timeIntervalSince1970: 1_790_000_000)
+        let response = try decodeUsage(#"""
+        {
+          "five_hour": {"utilization": 10.0, "resets_at": "2026-12-17T14:00:00Z"},
+          "seven_day": {"utilization": 50.0, "resets_at": "2026-12-20T00:00:00Z"},
+          "cedar_ember": {"resets_left_total": 2, "resets_total": 2}
+        }
+        """#)
+
+        let metrics = ClaudeCodeLocalService.metrics(from: response, now: now)
+        XCTAssertEqual(metrics.resetCreditsAvailable, 2)
+    }
+
+    func testDecodesCedarEmberPersistentGrantsFilteringExpiredAndMalformed() throws {
+        let now = Date(timeIntervalSince1970: 1_797_500_000) // 2026-12-17T09:33:20Z
+        let response = try decodeUsage(#"""
+        {
+          "five_hour": {"utilization": 10.0, "resets_at": "2026-12-17T14:00:00Z"},
+          "cedar_ember": {
+            "persistent_grants": [
+              {"resets_left_total": 1, "ends_at": "2026-12-26T00:00:00Z"},
+              {"resets_left_total": 3, "ends_at": "2026-12-01T00:00:00Z"},
+              {"resets_left": "2", "starts_at": "2026-12-01T00:00:00Z", "ends_at": "2026-12-30T00:00:00Z"},
+              {"resets_left_total": 5, "starts_at": "2026-12-25T00:00:00Z", "ends_at": "2026-12-31T00:00:00Z"},
+              "malformed-entry"
+            ]
+          }
+        }
+        """#)
+
+        let metrics = ClaudeCodeLocalService.metrics(from: response, now: now)
+        XCTAssertEqual(metrics.resetCreditsAvailable, 3)
+    }
+
+    func testDecodesJuniperTideWeeklyFiveHourResetEligibility() throws {
+        let now = Date(timeIntervalSince1970: 1_797_500_000)
+
+        let usable = try decodeUsage(#"""
+        {
+          "five_hour": {"utilization": 100.0},
+          "juniper_tide": {"in_experiment": true, "usable_now": true}
+        }
+        """#)
+        XCTAssertEqual(ClaudeCodeLocalService.metrics(from: usable, now: now).resetCreditsAvailable, 1)
+
+        let requiresLimitUnblocked = try decodeUsage(#"""
+        {
+          "five_hour": {"utilization": 25.0},
+          "juniper_tide": {"in_experiment": true, "usable_now": false, "use_requires_limit": true, "next_available_at": null}
+        }
+        """#)
+        XCTAssertEqual(
+            ClaudeCodeLocalService.metrics(from: requiresLimitUnblocked, now: now).resetCreditsAvailable,
+            1
+        )
+
+        let spentThisWeek = try decodeUsage(#"""
+        {
+          "five_hour": {"utilization": 25.0},
+          "juniper_tide": {"in_experiment": true, "usable_now": false, "use_requires_limit": true, "next_available_at": "2026-12-24T00:00:00Z"}
+        }
+        """#)
+        XCTAssertEqual(ClaudeCodeLocalService.metrics(from: spentThisWeek, now: now).resetCreditsAvailable, 0)
+
+        let outOfExperiment = try decodeUsage(#"""
+        {
+          "five_hour": {"utilization": 25.0},
+          "juniper_tide": {"in_experiment": false, "usable_now": false}
+        }
+        """#)
+        XCTAssertEqual(ClaudeCodeLocalService.metrics(from: outOfExperiment, now: now).resetCreditsAvailable, 0)
+    }
+
+    func testCombinesCedarEmberAndJuniperTideCounts() throws {
+        let now = Date(timeIntervalSince1970: 1_797_500_000)
+        let response = try decodeUsage(#"""
+        {
+          "five_hour": {"utilization": 10.0},
+          "cedar_ember": {"resets_left_total": 1},
+          "juniper_tide": {"in_experiment": true, "usable_now": true}
+        }
+        """#)
+
+        XCTAssertEqual(ClaudeCodeLocalService.metrics(from: response, now: now).resetCreditsAvailable, 2)
+    }
+
+    func testMalformedResetBlocksDoNotDropUsageWindows() throws {
+        let response = try decodeUsage(#"""
+        {
+          "five_hour": {"utilization": 22.0, "resets_at": "2026-12-17T14:00:00Z"},
+          "seven_day": {"utilization": 45.0, "resets_at": "2026-12-20T00:00:00Z"},
+          "cedar_ember": "unexpected-string",
+          "juniper_tide": [1, 2, 3]
+        }
+        """#)
+
+        let metrics = ClaudeCodeLocalService.metrics(from: response)
+        XCTAssertEqual(metrics.sessionLimit?.percentage ?? 0, 22.0, accuracy: 0.01)
+        XCTAssertEqual(metrics.weeklyLimit?.percentage ?? 0, 45.0, accuracy: 0.01)
+        XCTAssertNil(metrics.resetCreditsAvailable)
     }
 
     func testUsageRequestKeepsCallerTimeoutsDistinct() throws {

@@ -59,6 +59,16 @@ struct ProviderSnapshot: Identifiable {
         ExtraUsageDisplayPolicy.visibleStatus(for: service, status: extraUsage)
     }
 
+    /// Positive banked reset count eligible for display, suppressed when the
+    /// snapshot is stale, signed out, missing metrics, or has a failing setup check.
+    var displayedResetCreditsAvailable: Int? {
+        let hasStatusOverride = ProviderCardPresentation.setupStatusText(for: self) != nil
+            || authNotice != nil
+            || !hasMetrics
+        guard !hasStatusOverride, let count = resetCreditsAvailable, count > 0 else { return nil }
+        return count
+    }
+
     var updatedText: String {
         if let freshnessNote, !freshnessNote.isEmpty {
             return freshnessNote

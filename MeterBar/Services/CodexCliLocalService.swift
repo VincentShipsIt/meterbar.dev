@@ -569,15 +569,29 @@ nonisolated struct CodexCliUsageResponse: Codable {
         case rateLimitUpsell = "rate_limit_upsell"
     }
 
-    /// Number of banked "rate-limit resets" the account can actually redeem
-    /// right now (OpenAI feature: save a quota reset and use it when you hit
-    /// a limit). This is `RateLimitResetCredits.resolvedAvailableCount` — the
-    /// applicable count when the server reports it, since that is the number
-    /// that predicts whether redemption will succeed (#580). `nil` when
-    /// nothing usable could be established — i.e. the account has none
-    /// banked, or the payload didn't decode.
+    /// Whether the account has currently hit a plan rate limit.
+    ///
+    /// Used both to gate the Luna reserve fallback and to choose between
+    /// `applicable_available_count` and `available_count` on
+    /// `rate_limit_reset_credits` (when unblocked, OpenAI reports
+    /// `applicable_available_count: 0` even while `available_count` is positive).
+    var isLimitReached: Bool {
+        if rateLimit?.limitReached == true {
+            return true
+        }
+        let windows = [rateLimit?.primaryWindow, rateLimit?.secondaryWindow].compactMap { $0 }
+        return windows.contains { $0.usedPercent >= 100 }
+    }
+
+    /// Number of banked "rate-limit resets" available on the account.
+    ///
+    /// While unblocked, OpenAI reports `applicable_available_count: 0` alongside
+    /// a positive `available_count` (verified live 2026-12-17), because no limit
+    /// has been reached for a credit to apply to yet. Once a limit is reached,
+    /// `applicable_available_count` is preferred so eligibility and the displayed
+    /// count only promise credits that can actually clear that limit (#580).
     var resetCreditsAvailable: Int? {
-        rateLimitResetCredits?.resolvedAvailableCount
+        rateLimitResetCredits?.resolvedAvailableCount(isLimitReached: isLimitReached)
     }
 
     /// Whether requests are currently being served from the reserve pool rather
@@ -1072,19 +1086,25 @@ nonisolated struct RateLimitResetCredits: Codable {
         try container.encodeIfPresent(applicableAvailableCount, forKey: .applicableAvailableCount)
     }
 
-    /// The count eligibility and the displayed badge should use. Prefers the
-    /// applicable count — the one that predicts whether redemption actually
-    /// succeeds — and falls back to the legacy total when the newer field is
-    /// absent (older payloads, and accounts OpenAI hasn't rolled it out to).
-    /// That fallback is a deliberate choice, not a guess: `available_count`
-    /// was the only signal this app had before #580, both counts were 0 on
-    /// the account the issue was filed from, and OpenAI has not shipped a
-    /// payload where the field is missing yet the two counts diverge — so
-    /// falling back reproduces exactly the pre-#580 behavior rather than
-    /// inventing a new one. If both are absent/undecodable, resolve to `nil`
-    /// so an unreadable payload never reads as "no credit".
+    /// The count eligibility and the displayed badge should use.
+    ///
+    /// - When a limit is currently reached (`isLimitReached == true`), prefers
+    ///   `applicable_available_count` — the number that predicts whether
+    ///   redemption will actually clear that limit (#580) — falling back to
+    ///   `available_count` on older payloads that omit the newer field.
+    /// - When unblocked (`isLimitReached == false`), OpenAI reports
+    ///   `applicable_available_count: 0` even while resets are banked (verified
+    ///   live 2026-12-17), so `available_count` leads.
+    /// - If neither field decodes, resolves to `nil` (never `0`).
+    func resolvedAvailableCount(isLimitReached: Bool) -> Int? {
+        if isLimitReached {
+            return applicableAvailableCount ?? availableCount
+        }
+        return availableCount ?? applicableAvailableCount
+    }
+
     var resolvedAvailableCount: Int? {
-        applicableAvailableCount ?? availableCount
+        resolvedAvailableCount(isLimitReached: false)
     }
 
     private static func decodeCount(
