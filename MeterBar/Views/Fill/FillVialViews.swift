@@ -82,16 +82,20 @@ struct FillVialStack: View {
         }
     }
 
-    /// Hover opens the detail column; click pins it. Right-click carries the
+    static func canSelect(_ snapshot: ProviderSnapshot) -> Bool {
+        ProviderCardPresentation.allowsDetailNavigation(hasSelectionHandler: true, snapshot: snapshot)
+            || (snapshot.hasExhaustedLimit && snapshot.displayedResetCreditsAvailable != nil)
+    }
+
+    /// Hover previews the detail column. Click reveals banked resets. Right-click carries the
     /// same card commands the tiles had.
     @ViewBuilder
     private func interactive<Label: View>(
         _ snapshot: ProviderSnapshot,
         @ViewBuilder label: () -> Label
     ) -> some View {
-        let canOpen = ProviderCardPresentation.allowsDetailNavigation(hasSelectionHandler: true, snapshot: snapshot)
         Group {
-            if canOpen {
+            if Self.canSelect(snapshot) {
                 Button { onSelect(snapshot) } label: { label() }
                     .buttonStyle(ProviderCardButtonStyle(cornerRadius: 16))
                     .accessibilityHint("Show \(snapshot.title) details")
@@ -188,10 +192,8 @@ struct FillVial: View {
                 .frame(maxWidth: .infinity)
                 .overlay(alignment: .top) { Divider().opacity(0.45) }
             }
-            if let resets = content.resetCreditsAvailable, resets > 0 {
-                resetBadge(count: resets)
-            }
         }
+        .opacity(content.opacity)
         .padding(.vertical, 6)
         .padding(.horizontal, 2)
         .frame(maxWidth: .infinity)
@@ -199,28 +201,7 @@ struct FillVial: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(content.vialLabel)
         .accessibilityValue(content.accessibilityValue)
-        .help(content.detail ?? content.resetCreditsAvailable.map(ProviderStatusBadges.resetCreditsLabel) ?? "")
-    }
-
-    private func resetBadge(count: Int) -> some View {
-        HStack(spacing: 3) {
-            Image(systemName: "arrow.clockwise.circle.fill")
-                .font(.system(size: 9, weight: .semibold))
-            Text(Self.resetBadgeText(count: count, size: size))
-                .font(.system(size: 10, weight: .semibold))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .foregroundStyle(accent)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-        .background(accent.opacity(0.14), in: Capsule(style: .continuous))
-        .help(ProviderStatusBadges.resetCreditsLabel(count))
-    }
-
-    static func resetBadgeText(count: Int, size: FillVialLayout.Size) -> String {
-        size == .compact ? "\(count)" : "\(count) reset\(count == 1 ? "" : "s")"
+        .help(content.detail ?? "")
     }
 
     private func windowLabel(_ title: String) -> some View {
@@ -279,7 +260,7 @@ struct FillVial: View {
                             .minimumScaleFactor(0.8)
                     }
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ink)
                 .padding(.horizontal, 3)
                 .frame(maxHeight: .infinity)
             case .unmeasured:
@@ -350,18 +331,8 @@ struct FillChip: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-            if let resets = content.resetCreditsAvailable, resets > 0 {
-                HStack(spacing: 2) {
-                    Image(systemName: "arrow.clockwise.circle.fill")
-                        .font(.system(size: 9, weight: .semibold))
-                    Text("\(resets)")
-                        .font(.caption2.weight(.semibold))
-                        .monospacedDigit()
-                }
-                .foregroundStyle(accent)
-                .layoutPriority(1)
-            }
         }
+        .opacity(content.opacity)
         .padding(.leading, 8)
         .padding(.trailing, 10)
         .frame(height: 24)
@@ -371,12 +342,11 @@ struct FillChip: View {
         .accessibilityLabel(content.displayTitle)
         .accessibilityValue(
             [
-                content.caption ?? content.headline,
+                content.countdown.map { "Back in \($0)" } ?? content.caption ?? content.headline,
                 content.refillClock,
-                content.resetCreditsAvailable.map(ProviderStatusBadges.resetCreditsLabel),
             ].compactMap { $0 }.joined(separator: ", ")
         )
-        .help(content.detail ?? content.resetCreditsAvailable.map(ProviderStatusBadges.resetCreditsLabel) ?? "")
+        .help(content.detail ?? "")
     }
 }
 

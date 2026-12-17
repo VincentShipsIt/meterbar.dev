@@ -21,13 +21,13 @@ Since 2026-12-11 the popover, hover cards, floating tiles and dashboard backgrou
 ## Shape and hierarchy
 
 - Concentric corners: `Radius.shell` (24) minus the popover inset (`Spacing.md`, 12) equals `Radius.card` (12). Change one, change the others.
-- Popover is **Fill** (2026-12-11): a row of vials dealt by `FillVialLayout` (large for 1–3, one row up to 6, a Refilling strip past 6). A blocked account with a banked reset keeps the full `ProviderStatusCard` so its reset-credit action stays reachable.
+- Popover is **Fill** (2026-12-11): a row of vials dealt by `FillVialLayout` (large for 1–3, one row up to 6, a Refilling strip past 6). Dim exhausted vials and show the refill countdown once inside each vial. Reveal banked resets only on selection. A selected blocked account with credits uses `ProviderStatusCard` for confirmation.
 - Stay awake, Status, Refresh and Dashboard are four identical pills pinned in the bottom `safeAreaInset` (`PopoverActionPills`). `chromeHeight` is their height.
 - Every figure names its direction: "52% left" / "48% used", never a bare percent. A bare number beside a ring was misread as usage.
 - Right-click a tile: "Add to desktop as widget…" (macOS cannot place widgets itself; it explains the widget gallery and reloads timelines), "Float on screen" (an always-on-top panel, persisted, restored at launch), then the card commands.
 - Hover cards are separate surfaces (`HoverCardSurface`), never nested inside another card.
 - Hover details grow within the available screen height independently of the main popover cap. One shared viewport scrolls only overflowing content, so the final footer stays reachable.
-- Usage hovers end with one compact footer: Extra usage and its read-only switch on the left, service health and its status-page link on the right, using the popover status monitor. Either side can appear alone; omit the footer when neither exists. Banked resets and peak/off-peak information remain above it.
+- Usage hovers end with one compact footer: Extra usage and its read-only switch on the left, service health and its status-page link on the right, using the popover status monitor. Either side can appear alone; omit the footer when neither exists. Peak/off-peak information remains above it.
 - Labels, section headers, table column headers and status chips are sentence case, never `.uppercased()` / `.textCase(.uppercase)`. Share-card artwork is the exception.
 
 ## Color

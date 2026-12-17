@@ -33,7 +33,7 @@ struct FillVialContent: Equatable, Identifiable {
     let percentLeft: Int?
     /// "52% left", "$4.10 left", or a status word. Spoken and shown on chips.
     let headline: String
-    /// "Out by Fri 10 PM", "Lasts until reset", or "Back in 3h 7m".
+    /// "Out by Fri 10 PM", "Lasts until reset" for a running window.
     let caption: String?
     /// True when `caption` warns that the window runs dry before it resets.
     let isShortfall: Bool
@@ -44,9 +44,6 @@ struct FillVialContent: Equatable, Identifiable {
     /// Why the account shows a status word instead of numbers (for example
     /// the reason its last refresh failed). Shown on hover.
     let detail: String?
-    /// Positive count of banked rate-limit resets available on this account,
-    /// suppressed when the card is stale or signed out.
-    let resetCreditsAvailable: Int?
 
     init(snapshot: ProviderSnapshot, now: Date = Date(), locale: Locale = .current) {
         let tile = PopoverTileContent(snapshot: snapshot, now: now)
@@ -57,7 +54,6 @@ struct FillVialContent: Equatable, Identifiable {
         title = tile.title
         planLabel = tile.planLabel
         detail = snapshot.authNotice?.detail
-        resetCreditsAvailable = snapshot.displayedResetCreditsAvailable
 
         let primary = snapshot.presentationPrimaryLimit(now: now)
         windowTitle = tile.windowTitle
@@ -73,8 +69,8 @@ struct FillVialContent: Equatable, Identifiable {
             state = .refilling(resetAt: reset)
             percentLeft = 0
             headline = tile.headline
-            caption = "Back in \(remaining)"
-            isShortfall = true
+            caption = nil
+            isShortfall = false
             countdown = remaining
             refillClock = Self.clock(reset, locale: locale)
             return
@@ -113,8 +109,13 @@ struct FillVialContent: Equatable, Identifiable {
 
     var accessibilityValue: String {
         let other = companion.map { "\($0.title), \($0.valueText)" }
-        let resets = resetCreditsAvailable.map(ProviderStatusBadges.resetCreditsLabel)
-        return [windowTitle, headline, caption, other, resets].compactMap { $0 }.joined(separator: ", ")
+        let outlook = countdown.map { "Back in \($0)" } ?? caption
+        return [windowTitle, headline, outlook, other].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    var opacity: Double {
+        if case .measured(let fraction, _) = state, fraction == 0 { return 0.6 }
+        return isRefilling ? 0.6 : 1
     }
 
     var isRefilling: Bool {

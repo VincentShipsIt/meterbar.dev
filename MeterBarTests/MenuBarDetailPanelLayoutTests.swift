@@ -533,7 +533,7 @@ final class MenuBarProviderDetailParityTests: XCTestCase {
         XCTAssertLessThanOrEqual(MeterBarMenuDetailPanelLayout.panelGap, 8)
     }
 
-    func testResetCreditsBadgeAppearsInHoverDetailPanel() {
+    func testResetCreditsBadgeAppearsOnlyAfterSelection() {
         let plainSnapshot = snapshot()
         let resetSnapshot = ProviderSnapshot(
             id: plainSnapshot.id,
@@ -550,8 +550,13 @@ final class MenuBarProviderDetailParityTests: XCTestCase {
             rootView: MenuBarProviderDetailContent(snapshot: plainSnapshot)
                 .frame(width: MeterBarMenuDetailPanelLayout.detailWidth)
         )
-        let withReset = NSHostingView(
+        let hover = NSHostingView(
             rootView: MenuBarProviderDetailContent(snapshot: resetSnapshot)
+                .frame(width: MeterBarMenuDetailPanelLayout.detailWidth)
+        )
+        XCTAssertEqual(hover.fittingSize.height, plain.fittingSize.height)
+        let withReset = NSHostingView(
+            rootView: MenuBarProviderDetailContent(snapshot: resetSnapshot, isSelected: true)
                 .frame(width: MeterBarMenuDetailPanelLayout.detailWidth)
         )
         plain.layoutSubtreeIfNeeded()

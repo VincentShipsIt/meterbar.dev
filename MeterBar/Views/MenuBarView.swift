@@ -164,7 +164,7 @@ struct MenuBarView: View {
           snapshots: currentSnapshots,
           openDashboard: openDashboard,
           openStatusDetail: openStatusDetail,
-          openProviderOverview: openProviderDetail,
+          openProviderOverview: { openProviderDetail($0, isSelected: true) },
           hoverProviderOverview: hoverProviderDetailChanged,
           openProviderErrors: openProviderErrors,
           hoverProviderErrors: hoverProviderErrorsChanged,
@@ -308,7 +308,7 @@ struct MenuBarView: View {
     }
   }
 
-  private func openProviderDetail(_ snapshot: ProviderSnapshot) {
+  private func openProviderDetail(_ snapshot: ProviderSnapshot, isSelected: Bool = false) {
     // Bucketed here, at hover time, rather than inside the panel: the panel's
     // `body` re-runs on every hover tick, and it is hosted in tests that must
     // not stand up the cost scanner.
@@ -321,9 +321,14 @@ struct MenuBarView: View {
     let isRefreshing = costTracker.isRefreshingMissingDays || costTracker.isScanning
     let scanDate = costTracker.lastScanDate
     presentDetail(id: snapshot.id) { isPresented in
-      AnyView(
+      // A selected account may spend a credit. Follow its refreshed metrics
+      // so the panel cannot offer the same credit again after redemption.
+      let current = isSelected ? snapshots.first { $0.id == snapshot.id } : snapshot
+      guard let current else { return AnyView(EmptyView()) }
+      return AnyView(
         MenuBarProviderDetailContent(
-          snapshot: snapshot,
+          snapshot: current,
+          isSelected: isSelected,
           dailyUsage: series,
           isRefreshingUsage: isRefreshing,
           costScanDate: scanDate,
