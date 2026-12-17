@@ -231,37 +231,53 @@ final class CodexResetCreditsTests: XCTestCase {
             XCTAssertFalse(store.begin(accountID: id, snapshotUpdatedAt: .distantFuture))
             XCTAssertTrue(store.inFlight.contains(id))
         }
-        store.finish(accountID: CodexAccount.defaultID)
+        store.finish(profile: .init(CodexAccount.defaultAccount))
         XCTAssertTrue(store.begin(accountID: CodexAccount.defaultID, snapshotUpdatedAt: nil))
         XCTAssertFalse(store.begin(accountID: GrokAccount.defaultID, snapshotUpdatedAt: nil))
     }
 
     func testNoticeSurvivesDismissalWithoutHoldingTheRequestReservation() {
         let store = CodexResetCreditConsumptionStore()
-        let id = UUID()
-        let other = UUID()
+        let profile = CodexResetCreditConsumptionStore.Profile(CodexAccount.defaultAccount)
+        let id = profile.id
+        let other = CodexResetCreditConsumptionStore.Profile(GrokAccount.defaultAccount)
         let failure = ProviderCardResetCreditOutcome.alert(for: CodexResetCreditError.noAvailableCredit)
         XCTAssertTrue(store.begin(accountID: id, snapshotUpdatedAt: nil))
-        store.finish(accountID: id, notice: failure)
-        XCTAssertEqual(store.notices[id], failure)
+        store.finish(profile: profile, notice: failure)
+        XCTAssertEqual(store.notice(for: profile), failure)
         XCTAssertTrue(store.begin(accountID: id, snapshotUpdatedAt: nil))
         store.dismissNotice(accountID: id)
-        XCTAssertNil(store.notices[id])
+        XCTAssertNil(store.notice(for: profile))
         XCTAssertTrue(store.inFlight.contains(id))
-        XCTAssertTrue(store.begin(accountID: other, snapshotUpdatedAt: nil))
-        store.finish(accountID: other, notice: failure)
-        store.finish(accountID: id)
-        XCTAssertEqual(store.notices[other], failure)
+        XCTAssertTrue(store.begin(accountID: other.id, snapshotUpdatedAt: nil))
+        store.finish(profile: other, notice: failure)
+        store.finish(profile: profile)
+        XCTAssertEqual(store.notice(for: other), failure)
     }
 
     func testUnconfirmedRedemptionRejectsAlreadyOpenConfirmation() {
         let store = CodexResetCreditConsumptionStore()
-        let id = UUID()
+        let profile = CodexResetCreditConsumptionStore.Profile(CodexAccount.defaultAccount)
+        let id = profile.id
         XCTAssertTrue(store.begin(accountID: id, snapshotUpdatedAt: nil))
         store.markConsumed(accountID: id, at: MetricsFixtures.referenceDate)
-        store.finish(accountID: id)
+        store.finish(profile: profile)
         XCTAssertFalse(store.begin(accountID: id, snapshotUpdatedAt: MetricsFixtures.referenceDate))
         XCTAssertTrue(store.begin(accountID: id, snapshotUpdatedAt: .distantFuture))
+    }
+
+    func testNoticeCannotFollowAReplacementCredentialDirectory() {
+        let store = CodexResetCreditConsumptionStore()
+        let id = UUID()
+        let original = CodexAccount(id: id, name: "Work", homeDirectory: "original")
+        let replacement = CodexAccount(id: id, name: "Work", homeDirectory: "replacement")
+        let grok = GrokAccount(id: id, name: "Work", homeDirectory: "original")
+        let failure = ProviderCardResetCreditOutcome.alert(for: CodexResetCreditError.noAvailableCredit)
+        XCTAssertTrue(store.begin(accountID: id, snapshotUpdatedAt: nil))
+        store.finish(profile: .init(original), notice: failure)
+        XCTAssertEqual(store.notice(for: .init(original)), failure)
+        XCTAssertNil(store.notice(for: .init(replacement)))
+        XCTAssertNil(store.notice(for: .init(grok)))
     }
 
     /// Baseline: a blocked account with banked credits offers the action.

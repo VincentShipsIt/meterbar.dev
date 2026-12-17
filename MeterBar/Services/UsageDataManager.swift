@@ -1009,9 +1009,10 @@ class UsageDataManager: ObservableObject {
     /// captured start generation no longer match at commit time and keep this
     /// value instead of overwriting it with its now-stale result — see
     /// `mergeAccountMetrics`.
-    func applyCodexResetCreditRefresh(_ refreshedMetrics: UsageMetrics, accountID: UUID) {
+    @discardableResult
+    func applyCodexResetCreditRefresh(_ refreshedMetrics: UsageMetrics, accountID: UUID) -> Bool {
         guard !demoMode, refreshedMetrics.service == .codexCli,
-              !refreshedMetrics.hasInvalidBlockingQuota else { return }
+              !refreshedMetrics.hasInvalidBlockingQuota else { return false }
         codexAccountMetrics[accountID] = refreshedMetrics
         codexAccountMetricsGeneration[accountID, default: 0] &+= 1
         if let representative = representativeCodexMetrics(from: codexAccountMetrics) {
@@ -1019,13 +1020,16 @@ class UsageDataManager: ObservableObject {
         }
         refreshFailures.removeValue(forKey: ProviderAccount(service: .codexCli, scope: .account(AccountID(accountID))))
         publishMetrics()
+        return true
     }
 
     /// Installs the post-redemption Grok usage response into the same caches
     /// used by the popover, dashboard, widget, and CLI. See
     /// `applyCodexResetCreditRefresh` for why the generation bump matters.
-    func applyGrokResetCreditRefresh(_ refreshedMetrics: UsageMetrics, accountID: UUID) {
-        guard !demoMode, refreshedMetrics.service == .xai, !refreshedMetrics.hasInvalidBlockingQuota else { return }
+    @discardableResult
+    func applyGrokResetCreditRefresh(_ refreshedMetrics: UsageMetrics, accountID: UUID) -> Bool {
+        guard !demoMode, refreshedMetrics.service == .xai,
+              !refreshedMetrics.hasInvalidBlockingQuota else { return false }
         grokAccountMetrics[accountID] = refreshedMetrics
         grokAccountMetricsGeneration[accountID, default: 0] &+= 1
         if let representative = representativeGrokMetrics(from: grokAccountMetrics) {
@@ -1033,6 +1037,7 @@ class UsageDataManager: ObservableObject {
         }
         refreshFailures.removeValue(forKey: ProviderAccount(service: .xai, scope: .account(AccountID(accountID))))
         publishMetrics()
+        return true
     }
 
     private func refreshedMetrics(for service: ServiceType) async throws -> UsageMetrics {

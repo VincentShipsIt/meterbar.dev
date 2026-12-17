@@ -1870,12 +1870,23 @@ final class UsageDataManagerTests: XCTestCase {
                     codeReviewLimit: UsageLimit(used: -1, total: 100, resetTime: nil),
                     additionalLimits: [UsageLimit(used: .nan, total: 100, resetTime: nil)]
                 )
-                if service == .codexCli {
-                    manager.applyCodexResetCreditRefresh(refreshed, accountID: CodexAccount.defaultID)
-                    XCTAssertEqual(manager.codexAccountMetrics[CodexAccount.defaultID]?.weeklyLimit?.used, 20)
+                let id = service == .codexCli ? CodexAccount.defaultID : GrokAccount.defaultID
+                let accepted = service == .codexCli
+                    ? manager.applyCodexResetCreditRefresh(refreshed, accountID: id)
+                    : manager.applyGrokResetCreditRefresh(refreshed, accountID: id)
+                XCTAssertEqual(accepted, !malformedBlocking)
+                let cached = service == .codexCli ? manager.codexAccountMetrics[id] : manager.grokAccountMetrics[id]
+                XCTAssertEqual(cached?.weeklyLimit?.used, 20)
+                let store = CodexResetCreditConsumptionStore()
+                let notice = ProviderCardResetCreditOutcome.recordRedemption(
+                    accountID: id, accepted: accepted, refreshError: nil, store: store
+                )
+                XCTAssertEqual(store.hasPendingConsumption(accountID: id, snapshotUpdatedAt: nil), malformedBlocking)
+                if malformedBlocking {
+                    XCTAssertEqual(notice?.title, ProviderCardResetCreditOutcome.partialSuccessTitle)
+                    XCTAssertEqual(notice?.message?.contains("Do not retry"), true)
                 } else {
-                    manager.applyGrokResetCreditRefresh(refreshed, accountID: GrokAccount.defaultID)
-                    XCTAssertEqual(manager.grokAccountMetrics[GrokAccount.defaultID]?.weeklyLimit?.used, 20)
+                    XCTAssertNil(notice)
                 }
             }
         }

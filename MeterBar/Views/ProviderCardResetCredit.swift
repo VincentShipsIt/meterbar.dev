@@ -1,4 +1,5 @@
 import Foundation
+import MeterBarShared
 import SwiftUI
 
 /// Maps a Codex or Grok redemption result to a nonblocking notice.
@@ -17,20 +18,20 @@ enum ProviderCardResetCreditOutcome {
         Alert(title: failureTitle, message: error.localizedDescription)
     }
 
-    /// The redemption succeeded. Returns `nil` unless the follow-up usage
-    /// refresh failed, in which case the alert warns *without* implying the
-    /// credit can be reclaimed by retrying.
-    static func alert(for consumption: CodexResetCreditConsumption) -> Alert? {
-        guard let refreshError = consumption.usageRefreshErrorDescription else { return nil }
-        return partialSuccessAlert(refreshError: refreshError)
-    }
-
-    static func alert(for consumption: GrokResetCreditConsumption) -> Alert? {
-        guard let refreshError = consumption.usageRefreshErrorDescription else { return nil }
-        return partialSuccessAlert(refreshError: refreshError)
-    }
-
-    private static func partialSuccessAlert(refreshError: String) -> Alert {
+    /// Only accepted post-spend metrics can make the credit count authoritative.
+    @MainActor
+    static func recordRedemption(
+        accountID: UUID,
+        accepted: Bool,
+        refreshError: String?,
+        store: CodexResetCreditConsumptionStore
+    ) -> Alert? {
+        if accepted {
+            store.clear(accountID: accountID)
+            return nil
+        }
+        store.markConsumed(accountID: accountID)
+        let refreshError = refreshError ?? "no valid usage data was received"
         let message = "The credit was used, but usage could not refresh (\(refreshError)). "
             + "Do not retry; refresh later."
         return Alert(title: partialSuccessTitle, message: message)
@@ -42,9 +43,24 @@ struct ResetCreditNotices: View {
     let snapshots: [ProviderSnapshot]
     @ObservedObject private var store = CodexResetCreditConsumptionStore.shared
 
+    @ObservedObject private var codexAccounts = CodexAccountStore.shared
+    @ObservedObject private var grokAccounts = GrokAccountStore.shared
+
+    private func profile(for snapshot: ProviderSnapshot) -> CodexResetCreditConsumptionStore.Profile? {
+        guard let id = snapshot.accountID else { return nil }
+        switch snapshot.service {
+        case .codexCli:
+            return codexAccounts.accounts.first { $0.id == id }.map { .init($0) }
+        case .xai:
+            return grokAccounts.accounts.first { $0.id == id }.map { .init($0) }
+        default:
+            return nil
+        }
+    }
+
     var body: some View {
         ForEach(snapshots) { snapshot in
-            if let id = snapshot.accountID, let notice = store.notices[id] {
+            if let profile = profile(for: snapshot), let notice = store.notice(for: profile) {
                 DashboardTile(padding: .popover) {
                     HStack(alignment: .top, spacing: 8) {
                         VStack(alignment: .leading, spacing: 4) {
@@ -58,7 +74,7 @@ struct ResetCreditNotices: View {
                         }
                         Spacer(minLength: 0)
                         Button("Dismiss", systemImage: "xmark") {
-                            store.dismissNotice(accountID: id)
+                            store.dismissNotice(accountID: profile.id)
                         }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.plain)

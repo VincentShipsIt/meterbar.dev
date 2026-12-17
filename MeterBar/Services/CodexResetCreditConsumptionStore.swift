@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import MeterBarShared
 
 // MARK: - CodexResetCreditConsumptionStore
 
@@ -48,12 +49,37 @@ final class CodexResetCreditConsumptionStore: ObservableObject {
         let message: String?
     }
 
-    /// Outcomes survive card dismissal, independently of request eligibility.
-    @Published private(set) var notices: [UUID: Notice] = [:]
+    /// Settings can redirect a profile to a different credential directory
+    /// without changing its UUID. Keep the directory in memory only.
+    struct Profile: Equatable {
+        let service: ServiceType
+        let id: UUID
+        let homeDirectory: String?
 
-    func finish(accountID: UUID, notice: Notice? = nil) {
-        inFlight.remove(accountID)
-        notices[accountID] = notice
+        init(_ account: CodexAccount) {
+            service = .codexCli
+            id = account.id
+            homeDirectory = account.homeDirectory
+        }
+
+        init(_ account: GrokAccount) {
+            service = .xai
+            id = account.id
+            homeDirectory = account.homeDirectory
+        }
+    }
+
+    /// Outcomes survive card dismissal, independently of request eligibility.
+    @Published private var notices: [UUID: (profile: Profile, notice: Notice)] = [:]
+
+    func notice(for profile: Profile) -> Notice? {
+        guard let entry = notices[profile.id], entry.profile == profile else { return nil }
+        return entry.notice
+    }
+
+    func finish(profile: Profile, notice: Notice? = nil) {
+        inFlight.remove(profile.id)
+        notices[profile.id] = notice.map { (profile, $0) }
     }
 
     func dismissNotice(accountID: UUID) {

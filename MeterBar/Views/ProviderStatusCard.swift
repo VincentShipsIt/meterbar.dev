@@ -336,43 +336,39 @@ struct ProviderStatusCard: View {
 
     private func consumeResetCredit() {
         let store = resetCreditConsumptions
-        guard let id = resetCreditAccountID, showsResetCreditAction,
-              store.begin(accountID: id, snapshotUpdatedAt: snapshot.updatedAt) else { return }
+        let codex = codexAccount
+        let grok = grokAccount
+        typealias Profile = CodexResetCreditConsumptionStore.Profile
+        guard let profile = codex.map(Profile.init) ?? grok.map(Profile.init), showsResetCreditAction,
+              store.begin(accountID: profile.id, snapshotUpdatedAt: snapshot.updatedAt) else { return }
 
         Task {
             var notice: ProviderCardResetCreditOutcome.Alert?
-            defer { store.finish(accountID: id, notice: notice) }
+            defer { store.finish(profile: profile, notice: notice) }
             do {
-                if snapshot.service == .codexCli, let codexAccount {
-                    notice = try await consumeCodexResetCredit(account: codexAccount)
-                } else if snapshot.service == .xai, let grokAccount {
-                    notice = try await consumeGrokResetCredit(account: grokAccount)
+                let accepted: Bool
+                let refreshError: String?
+                if let codex {
+                    let result = try await codexService.consumeResetCredit(account: codex)
+                    refreshError = result.usageRefreshErrorDescription
+                    accepted = codexAccount.map(Profile.init) == profile && result.refreshedMetrics.map {
+                        dataManager.applyCodexResetCreditRefresh($0, accountID: profile.id)
+                    } == true
+                } else if let grok {
+                    let result = try await grokService.consumeResetCredit(account: grok)
+                    refreshError = result.usageRefreshErrorDescription
+                    accepted = grokAccount.map(Profile.init) == profile && result.refreshedMetrics.map {
+                        dataManager.applyGrokResetCreditRefresh($0, accountID: profile.id)
+                    } == true
+                } else {
+                    return
                 }
+                notice = ProviderCardResetCreditOutcome.recordRedemption(
+                    accountID: profile.id, accepted: accepted, refreshError: refreshError, store: store
+                )
             } catch {
                 notice = ProviderCardResetCreditOutcome.alert(for: error)
             }
         }
-    }
-
-    private func consumeCodexResetCredit(account: CodexAccount) async throws -> ProviderCardResetCreditOutcome.Alert? {
-        let result = try await codexService.consumeResetCredit(account: account)
-        if let refreshedMetrics = result.refreshedMetrics {
-            resetCreditConsumptions.clear(accountID: account.id)
-            dataManager.applyCodexResetCreditRefresh(refreshedMetrics, accountID: account.id)
-        } else {
-            resetCreditConsumptions.markConsumed(accountID: account.id)
-        }
-        return ProviderCardResetCreditOutcome.alert(for: result)
-    }
-
-    private func consumeGrokResetCredit(account: GrokAccount) async throws -> ProviderCardResetCreditOutcome.Alert? {
-        let result = try await grokService.consumeResetCredit(account: account)
-        if let refreshedMetrics = result.refreshedMetrics {
-            resetCreditConsumptions.clear(accountID: account.id)
-            dataManager.applyGrokResetCreditRefresh(refreshedMetrics, accountID: account.id)
-        } else {
-            resetCreditConsumptions.markConsumed(accountID: account.id)
-        }
-        return ProviderCardResetCreditOutcome.alert(for: result)
     }
 }
