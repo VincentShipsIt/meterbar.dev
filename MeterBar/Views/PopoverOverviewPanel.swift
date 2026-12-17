@@ -253,7 +253,7 @@ struct PopoverOverviewPanel: View {
     }
 
     static func keepsFullCard(_ snapshot: ProviderSnapshot) -> Bool {
-        snapshot.hasExhaustedLimit && (snapshot.resetCreditsAvailable ?? 0) > 0
+        snapshot.hasExhaustedLimit && (snapshot.displayedResetCreditsAvailable ?? 0) > 0
     }
 
     private var errorGroup: some View {

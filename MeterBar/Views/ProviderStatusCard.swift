@@ -181,7 +181,7 @@ struct ProviderStatusCard: View {
             // collapsed row states how many are left instead of hiding the count
             // behind an icon-only button. The count stands on its own when the
             // action isn't usable — a visible control that would fail is worse.
-            if let resetCount = snapshot.resetCreditsAvailable, resetCount > 0 {
+            if let resetCount = snapshot.displayedResetCreditsAvailable, resetCount > 0 {
                 Divider()
                 HStack(spacing: 7) {
                     resetCreditsCountLabel(resetCount)

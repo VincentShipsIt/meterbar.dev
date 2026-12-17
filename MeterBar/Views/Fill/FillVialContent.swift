@@ -57,12 +57,7 @@ struct FillVialContent: Equatable, Identifiable {
         title = tile.title
         planLabel = tile.planLabel
         detail = snapshot.authNotice?.detail
-        let hasStatusOverride = ProviderCardPresentation.setupStatusText(for: snapshot) != nil
-            || snapshot.authNotice != nil
-            || !snapshot.hasMetrics
-        resetCreditsAvailable = hasStatusOverride
-            ? nil
-            : snapshot.resetCreditsAvailable.flatMap { $0 > 0 ? $0 : nil }
+        resetCreditsAvailable = snapshot.displayedResetCreditsAvailable
 
         let primary = snapshot.presentationPrimaryLimit(now: now)
         windowTitle = tile.windowTitle

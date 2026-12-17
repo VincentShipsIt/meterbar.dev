@@ -559,5 +559,17 @@ final class MenuBarProviderDetailParityTests: XCTestCase {
 
         XCTAssertTrue(ProviderStatusBadges(snapshot: resetSnapshot, style: .compact, includesExtraUsage: false).hasContent)
         XCTAssertGreaterThan(withReset.fittingSize.height, plain.fittingSize.height)
+
+        var staleSnapshot = resetSnapshot
+        staleSnapshot.authNotice = .stale(since: Date(timeIntervalSince1970: 1_720_000_000))
+        XCTAssertFalse(
+            ProviderStatusBadges(snapshot: staleSnapshot, style: .compact, includesExtraUsage: false).hasContent
+        )
+
+        var loggedOutSnapshot = resetSnapshot
+        loggedOutSnapshot.authNotice = .loginRequired
+        XCTAssertFalse(
+            ProviderStatusBadges(snapshot: loggedOutSnapshot, style: .compact, includesExtraUsage: false).hasContent
+        )
     }
 }
