@@ -506,6 +506,106 @@ final class ProviderUsageObservationTests: XCTestCase {
         XCTAssertEqual(series.map(\.date), [exactDay(2025, 8, 2), exactDay(2026, 9, 6)])
     }
 
+    // MARK: - Starting a new series
+
+    /// A counter that belongs to a different account is not a continuation.
+    ///
+    /// Claude Platform's month-to-date spend is per organization, and the ledger
+    /// is keyed by provider alone. Without the flag, switching to an organization
+    /// whose counter happens to be *higher* books the difference as one day's
+    /// spend, and a lower one books the whole new counter.
+    func testStartsNewSeriesRebaselinesWithoutBookingADelta() {
+        var ledger = ProviderUsageLedger()
+
+        ledger.record(observation(.claudePlatform, unit: .usd, total: 10, at: day(1)), calendar: calendar)
+        ledger.record(observation(.claudePlatform, unit: .usd, total: 14, at: day(2)), calendar: calendar)
+        ledger.record(
+            observation(.claudePlatform, unit: .usd, total: 900, startsNewSeries: true, at: day(3)),
+            calendar: calendar
+        )
+
+        XCTAssertEqual(ledger.dailySeries(for: .claudePlatform).map(\.date), [day(2)])
+        XCTAssertEqual(ledger.entry(for: .claudePlatform)?.lastObservedTotal, 900)
+    }
+
+    /// The re-baseline must also swallow a *lower* counter, which the reset rule
+    /// would otherwise book in full.
+    func testStartsNewSeriesWithALowerCounterDoesNotBookItAsAReset() {
+        var ledger = ProviderUsageLedger()
+
+        ledger.record(observation(.claudePlatform, unit: .usd, total: 500, at: day(1)), calendar: calendar)
+        ledger.record(
+            observation(.claudePlatform, unit: .usd, total: 40, startsNewSeries: true, at: day(2)),
+            calendar: calendar
+        )
+        ledger.record(observation(.claudePlatform, unit: .usd, total: 43, at: day(3)), calendar: calendar)
+
+        let series = ledger.dailySeries(for: .claudePlatform)
+        XCTAssertEqual(series.map(\.date), [day(3)])
+        XCTAssertEqual(series.first?.amount ?? 0, 3, accuracy: 1e-9)
+    }
+
+    /// History already in the ledger is kept: only the baseline moves.
+    func testStartsNewSeriesKeepsDaysAlreadyRecorded() {
+        var ledger = ProviderUsageLedger()
+
+        ledger.record(observation(.claudePlatform, unit: .usd, total: 10, at: day(1)), calendar: calendar)
+        ledger.record(observation(.claudePlatform, unit: .usd, total: 16, at: day(2)), calendar: calendar)
+        ledger.record(
+            observation(.claudePlatform, unit: .usd, total: 2, startsNewSeries: true, at: day(3)),
+            calendar: calendar
+        )
+
+        XCTAssertEqual(ledger.dailySeries(for: .claudePlatform).first?.amount ?? 0, 6, accuracy: 1e-9)
+        XCTAssertEqual(ledger.firstObservedDate(for: .claudePlatform), day(1))
+    }
+
+    /// With no entry yet there is nothing to re-baseline: it is an ordinary
+    /// first observation (baseline only, no backfill).
+    func testStartsNewSeriesOnAnEmptyLedgerIsJustAFirstObservation() {
+        var ledger = ProviderUsageLedger()
+
+        ledger.record(
+            observation(.claudePlatform, unit: .usd, total: 77, startsNewSeries: true, at: day(1)),
+            calendar: calendar
+        )
+
+        XCTAssertEqual(ledger.dailySeries(for: .claudePlatform), [])
+        XCTAssertEqual(ledger.entry(for: .claudePlatform)?.lastObservedTotal, 77)
+    }
+
+    /// A stale reading is still dropped even when it asks for a new series.
+    func testStartsNewSeriesStillIgnoresAReadingOlderThanTheLastOne() {
+        var ledger = ProviderUsageLedger()
+
+        ledger.record(observation(.claudePlatform, unit: .usd, total: 10, at: day(5)), calendar: calendar)
+        ledger.record(
+            observation(.claudePlatform, unit: .usd, total: 1, startsNewSeries: true, at: day(2)),
+            calendar: calendar
+        )
+
+        XCTAssertEqual(ledger.entry(for: .claudePlatform)?.lastObservedTotal, 10)
+    }
+
+    /// Month rollover: the Console counter returns to ~0 on the first of the
+    /// month. The existing reset rule books the post-reset value as new spend and
+    /// never a negative row.
+    func testMonthRolloverBooksThePostResetSpendAndNoNegativeRow() {
+        var ledger = ProviderUsageLedger()
+
+        ledger.record(observation(.claudePlatform, unit: .usd, total: 120, at: day(1)), calendar: calendar)
+        ledger.record(observation(.claudePlatform, unit: .usd, total: 130, at: day(2)), calendar: calendar)
+        ledger.record(observation(.claudePlatform, unit: .usd, total: 1.5, at: day(3)), calendar: calendar)
+        ledger.record(observation(.claudePlatform, unit: .usd, total: 2, at: day(4)), calendar: calendar)
+
+        let amounts = ledger.dailySeries(for: .claudePlatform).map(\.amount)
+        XCTAssertEqual(amounts.count, 3)
+        XCTAssertEqual(amounts[0], 10, accuracy: 1e-9)
+        XCTAssertEqual(amounts[1], 1.5, accuracy: 1e-9)
+        XCTAssertEqual(amounts[2], 0.5, accuracy: 1e-9)
+        XCTAssertTrue(amounts.allSatisfy { $0 > 0 })
+    }
+
     // MARK: - Helpers
 
     private func observation(
@@ -514,6 +614,7 @@ final class ProviderUsageObservationTests: XCTestCase {
         total: Double,
         authoritativeDaily: Double? = nil,
         boundary: ProviderUsageDayBoundary = .local,
+        startsNewSeries: Bool = false,
         at date: Date
     ) -> ProviderUsageObservation {
         ProviderUsageObservation(
@@ -522,6 +623,7 @@ final class ProviderUsageObservationTests: XCTestCase {
             runningTotal: total,
             authoritativeDailyTotal: authoritativeDaily,
             dayBoundary: boundary,
+            startsNewSeries: startsNewSeries,
             observedAt: date
         )
     }
