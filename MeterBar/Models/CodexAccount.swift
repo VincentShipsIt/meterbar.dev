@@ -62,7 +62,7 @@ final class CodexAccountStore: ObservableObject, CredentialLocationStoring {
 
     /// Only a Settings redirect replaces the credential behind a logical account.
     /// Renames and failover exchanges preserve this session's identity.
-    private(set) var credentialRevisions: [UUID: UUID] = [:]
+    private(set) var credentialRevisions: [UUID: CredentialRevision] = [:]
 
     @Published private(set) var customAccounts: [CodexAccount] = []
     @Published private(set) var defaultAccountName = CodexAccount.defaultName
@@ -150,7 +150,7 @@ final class CodexAccountStore: ObservableObject, CredentialLocationStoring {
                     ? nil
                     : (trimmedDirectory as NSString).standardizingPath
                 if updatedDirectory != defaultAccountHomeDirectory {
-                    credentialRevisions[id] = UUID()
+                    credentialRevisions[id] = CredentialRevision()
                     defaultAccountHomeDirectory = updatedDirectory
                     saveDefaultAccountHomeDirectory()
                 }
@@ -176,7 +176,7 @@ final class CodexAccountStore: ObservableObject, CredentialLocationStoring {
         }
         guard updated != customAccounts[index] else { return }
         if updated.homeDirectory != customAccounts[index].homeDirectory {
-            credentialRevisions[id] = UUID()
+            credentialRevisions[id] = CredentialRevision()
         }
         var updatedAccounts = customAccounts
         updatedAccounts[index] = updated

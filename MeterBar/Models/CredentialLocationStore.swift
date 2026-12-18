@@ -1,5 +1,12 @@
 import Foundation
 
+/// A Settings redirect invalidates quota sampled for the previous credentials.
+/// The identifier keeps notices separate even if two edits share a timestamp.
+nonisolated struct CredentialRevision: Hashable {
+    let id = UUID()
+    let changedAt = Date()
+}
+
 /// An account whose credential payload lives at a store-specific on-disk
 /// location — `configDirectory` for Claude Code, `homeDirectory` for Codex.
 /// `nil` means the CLI's own live default location.

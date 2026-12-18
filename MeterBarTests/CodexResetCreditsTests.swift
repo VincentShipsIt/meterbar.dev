@@ -307,7 +307,48 @@ final class CodexResetCreditsTests: XCTestCase {
             store.markConsumed(profile: profile)
             store.finish(profile: profile, notice: warning)
             XCTAssertNil(store.notices[replacement])
-            XCTAssertTrue(store.begin(profile: replacement, snapshotUpdatedAt: nil))
+            XCTAssertTrue(store.begin(profile: replacement, snapshotUpdatedAt: .distantFuture))
+        }
+    }
+
+    func testReturningToSpentDirectoryRequiresFreshQuotaForBothProviders() throws {
+        let suite = "ResetRedirectTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let codex = CodexAccountStore(userDefaults: defaults)
+        let grok = GrokAccountStore(userDefaults: defaults)
+        codex.addAccount(name: "Work", homeDirectory: "/original")
+        grok.addAccount(name: "Work", homeDirectory: "/original")
+        let store = CodexResetCreditConsumptionStore()
+        for service in [ServiceType.codexCli, .xai] {
+            let id = try XCTUnwrap(
+                service == .codexCli ? codex.customAccounts.first?.id : grok.customAccounts.first?.id
+            )
+            func current() throws -> Profile {
+                try XCTUnwrap(Profile.resolve(service: service, id: id, codex: codex, grok: grok))
+            }
+            let original = try current()
+            let cached = Date.distantPast
+            XCTAssertTrue(store.begin(profile: original, snapshotUpdatedAt: cached))
+            let warning = ProviderCardResetCreditOutcome.recordRedemption(
+                profile: original, accepted: false, refreshError: "timeout", store: store
+            )
+            store.finish(profile: original, notice: warning)
+            for path in ["/replacement", "/original"] {
+                if service == .codexCli {
+                    codex.updateAccount(id: id, name: "Work", homeDirectory: path)
+                } else {
+                    grok.updateAccount(id: id, name: "Work", homeDirectory: path)
+                }
+                let redirected = try current()
+                XCTAssertNil(store.notices[redirected])
+                let changedAt = try XCTUnwrap(redirected.revision?.changedAt)
+                XCTAssertFalse(store.begin(profile: redirected, snapshotUpdatedAt: changedAt))
+                XCTAssertFalse(store.begin(profile: redirected, snapshotUpdatedAt: nil))
+                XCTAssertTrue(store.hasPendingConsumption(profile: redirected, snapshotUpdatedAt: cached))
+                XCTAssertFalse(store.begin(profile: redirected, snapshotUpdatedAt: cached))
+            }
+            XCTAssertTrue(store.begin(profile: try current(), snapshotUpdatedAt: .distantFuture))
         }
     }
 

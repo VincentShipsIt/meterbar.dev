@@ -42,7 +42,7 @@ final class GrokAccountStore: ObservableObject {
 
     /// Only a Settings redirect replaces the credential behind a logical account.
     /// Renames and failover exchanges preserve this session's identity.
-    private(set) var credentialRevisions: [UUID: UUID] = [:]
+    private(set) var credentialRevisions: [UUID: CredentialRevision] = [:]
 
     @Published private(set) var customAccounts: [GrokAccount] = []
     @Published private(set) var defaultAccountName = GrokAccount.defaultName
@@ -128,7 +128,7 @@ final class GrokAccountStore: ObservableObject {
         updated.homeDirectory = GrokHomeDirectory.expand(trimmedDirectory)
         guard updated != customAccounts[index] else { return }
         if updated.homeDirectory != customAccounts[index].homeDirectory {
-            credentialRevisions[id] = UUID()
+            credentialRevisions[id] = CredentialRevision()
         }
         var updatedAccounts = customAccounts
         updatedAccounts[index] = updated

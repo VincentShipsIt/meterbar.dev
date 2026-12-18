@@ -52,9 +52,9 @@ final class CodexResetCreditConsumptionStore: ObservableObject {
     struct Profile: Hashable {
         let service: ServiceType
         let id: UUID
-        let revision: UUID?
+        let revision: CredentialRevision?
 
-        init(service: ServiceType, id: UUID, revision: UUID? = nil) {
+        init(service: ServiceType, id: UUID, revision: CredentialRevision? = nil) {
             self.service = service
             self.id = id
             self.revision = revision
@@ -107,9 +107,13 @@ final class CodexResetCreditConsumptionStore: ObservableObject {
     /// An undated snapshot has no cached metrics at all, so it can never be the
     /// newer evidence that clears a record.
     func hasPendingConsumption(profile: Profile?, snapshotUpdatedAt: Date?) -> Bool {
-        guard let profile, let consumedAt = consumedAt[profile] else { return false }
+        guard let profile else { return false }
+        // A failed refresh can retain the account's old metrics across any
+        // number of directory edits, including a return to the same directory.
+        let cutoff = [profile.revision?.changedAt, consumedAt[profile]].compactMap { $0 }.max()
+        guard let cutoff else { return false }
         guard let snapshotUpdatedAt else { return true }
-        return snapshotUpdatedAt <= consumedAt
+        return snapshotUpdatedAt <= cutoff
     }
 
     func clearAll() {
