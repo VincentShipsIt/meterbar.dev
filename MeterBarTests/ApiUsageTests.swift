@@ -83,6 +83,31 @@ final class ApiUsageTests: XCTestCase {
         XCTAssertTrue(ApiUsagePricing.isPricingUnverified(provider: .openai, model: "totally-unknown"))
     }
 
+    /// A version without its own row is an estimate, even in a known family.
+    func testUnknownClaudeVersionIsMarkedUnverified() {
+        XCTAssertFalse(ApiUsagePricing.isPricingUnverified(provider: .anthropic, model: "claude-opus-5-5"))
+        XCTAssertFalse(ApiUsagePricing.isPricingUnverified(provider: .anthropic, model: "claude-mythos-5-2-20260901"))
+        XCTAssertTrue(ApiUsagePricing.isPricingUnverified(provider: .anthropic, model: "claude-opus-6"))
+    }
+
+    /// The organization usage API reports totals, not requests, so the prompt
+    /// length of each request is unknown. Haiku 5.5 stays at its base rate
+    /// however large the total is: a floor, never a guessed higher tier.
+    func testHaiku55TotalsStayAtTheBaseRate() {
+        let cost = ApiUsagePricing.cost(
+            provider: .anthropic,
+            model: "claude-haiku-5-5",
+            tokens: ApiUsagePricing.TokenBreakdown(
+                uncachedInput: 1_000_000,
+                cacheRead: 1_000_000,
+                cacheCreationFiveMinute: 1_000_000,
+                cacheCreationOneHour: 1_000_000,
+                output: 1_000_000
+            )
+        )
+        XCTAssertEqual(cost, 0.10 + 0.01 + 0.125 + 0.20 + 0.50, accuracy: 1e-9)
+    }
+
     func testOpenAIPricingMatchesModel() {
         // gpt-4o = $2.50 in / $10 out.
         let cost = ApiUsagePricing.cost(

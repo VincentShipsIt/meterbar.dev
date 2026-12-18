@@ -10,11 +10,30 @@ nonisolated public struct CostSummaryCache: Codable, Sendable {
     public let schemaVersion: Int
     public let summary: CostSummary
     public let lastScanDate: Date
+    /// The `CostScanValues.costCacheParserVersion` of the scan that computed
+    /// `summary`. `nil` in files written before it was recorded.
+    private let parserVersion: Int?
 
+    /// `false` when an older pricing table or parser computed the costs. They
+    /// stay readable, but need a new scan (issue #723).
+    var pricingIsCurrent: Bool {
+        parserVersion == CostScanValues.costCacheParserVersion
+    }
+
+    /// Wraps the result of a scan this build just ran.
     public init(summary: CostSummary, lastScanDate: Date) {
+        self.init(
+            summary: summary,
+            lastScanDate: lastScanDate,
+            parserVersion: CostScanValues.costCacheParserVersion
+        )
+    }
+
+    private init(summary: CostSummary, lastScanDate: Date, parserVersion: Int?) {
         schemaVersion = Self.currentSchemaVersion
         self.summary = summary
         self.lastScanDate = lastScanDate
+        self.parserVersion = parserVersion
     }
 
     public init(from decoder: Decoder) throws {
@@ -25,10 +44,12 @@ nonisolated public struct CostSummaryCache: Codable, Sendable {
         schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
         summary = try container.decode(CostSummary.self, forKey: .summary)
         lastScanDate = try container.decode(Date.self, forKey: .lastScanDate)
+        parserVersion = try container.decodeIfPresent(Int.self, forKey: .parserVersion)
     }
 
     fileprivate var migratedToCurrentVersion: CostSummaryCache {
-        CostSummaryCache(summary: summary, lastScanDate: lastScanDate)
+        // Migration does not price anything again, so it keeps the version.
+        CostSummaryCache(summary: summary, lastScanDate: lastScanDate, parserVersion: parserVersion)
     }
 }
 

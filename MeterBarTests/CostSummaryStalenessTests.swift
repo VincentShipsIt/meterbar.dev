@@ -226,6 +226,7 @@ final class CostSummaryStalenessTests: XCTestCase {
         let refreshesWithEvidence = CostTracker.needsBackgroundRefresh(
             summary: summary,
             lastScanDate: now,
+            pricingIsCurrent: true,
             enabledServices: [.claudeCode],
             days: 2,
             now: now,
@@ -242,12 +243,36 @@ final class CostSummaryStalenessTests: XCTestCase {
         let refreshesWithoutEvidence = CostTracker.needsBackgroundRefresh(
             summary: summary,
             lastScanDate: now,
+            pricingIsCurrent: true,
             enabledServices: [.claudeCode],
             days: 2,
             now: now,
             newTranscriptsSinceLastScan: { _, _ in false }
         )
         XCTAssertFalse(refreshesWithoutEvidence)
+    }
+
+    /// Costs priced by an older table must be scanned again even when the
+    /// summary was written today and no transcript changed since.
+    func testNeedsBackgroundRefreshWhenTheSummaryWasPricedByAnOlderTable() {
+        let now = Date()
+        let summary = makeSystemCalendarDailySummary(daysAgo: [1], now: now, periodDays: 1)
+        func needsRefresh(pricingIsCurrent: Bool, enabledServices: Set<ServiceType>) -> Bool {
+            CostTracker.needsBackgroundRefresh(
+                summary: summary,
+                lastScanDate: now,
+                pricingIsCurrent: pricingIsCurrent,
+                enabledServices: enabledServices,
+                days: 2,
+                now: now,
+                newTranscriptsSinceLastScan: { _, _ in false }
+            )
+        }
+
+        XCTAssertTrue(needsRefresh(pricingIsCurrent: false, enabledServices: [.claudeCode]))
+        XCTAssertFalse(needsRefresh(pricingIsCurrent: true, enabledServices: [.claudeCode]))
+        // With nothing to scan a refresh could never clear the flag.
+        XCTAssertFalse(needsRefresh(pricingIsCurrent: false, enabledServices: []))
     }
 
     func testNeedsBackgroundRefreshDoesNotProbeDiskWithoutAPriorScan() {
@@ -257,6 +282,7 @@ final class CostSummaryStalenessTests: XCTestCase {
         let result = CostTracker.needsBackgroundRefresh(
             summary: summary,
             lastScanDate: nil,
+            pricingIsCurrent: true,
             enabledServices: [.claudeCode],
             days: 2,
             now: now,

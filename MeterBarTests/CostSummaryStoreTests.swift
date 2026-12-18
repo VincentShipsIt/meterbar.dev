@@ -173,6 +173,64 @@ final class CostSummaryStoreTests: XCTestCase {
         XCTAssertFalse(loaded.summary.hasAuthoritativeICloudDailyCoverage)
     }
 
+    /// A summary priced by an older table stays readable, because its days may
+    /// no longer be on disk, but it must say that it needs a new scan.
+    func testSummaryPricedByAnOlderTableKeepsItsHistoryAndIsMarkedStale() throws {
+        let currentURL = tempDirectory.appendingPathComponent("cost-summary-v2.json")
+        let legacyURL = tempDirectory.appendingPathComponent("cost-summary-v1.json")
+        let day = Date(timeIntervalSince1970: 1_750_000_000)
+        let cache = CostSummaryCache(
+            summary: CostSummary(
+                costs: [],
+                totalCostUSD: 15,
+                totalTokens: 1_000_000,
+                periodDays: 30,
+                dailyUsage: [
+                    DailyTokenUsage(
+                        date: day,
+                        provider: .claudeCode,
+                        inputTokens: 1_000_000,
+                        outputTokens: 0,
+                        cacheReadTokens: 0,
+                        estimatedCostUSD: 15
+                    )
+                ]
+            ),
+            lastScanDate: day
+        )
+        try CostSummaryStore.save(cache, to: currentURL)
+        XCTAssertTrue(
+            try XCTUnwrap(CostSummaryStore.load(currentURL: currentURL, legacyURL: legacyURL)).pricingIsCurrent
+        )
+
+        for staleVersion in [nil, CostScanValues.costCacheParserVersion - 1] {
+            var object = try XCTUnwrap(
+                JSONSerialization.jsonObject(with: Data(contentsOf: currentURL)) as? [String: Any]
+            )
+            object["parserVersion"] = staleVersion
+            try JSONSerialization.data(withJSONObject: object).write(to: currentURL)
+
+            let loaded = try XCTUnwrap(CostSummaryStore.load(currentURL: currentURL, legacyURL: legacyURL))
+            XCTAssertFalse(loaded.pricingIsCurrent)
+            XCTAssertEqual(loaded.summary.dailyUsage.first?.inputTokens, 1_000_000)
+            XCTAssertEqual(loaded.lastScanDate, day)
+        }
+    }
+
+    /// Migration rewrites the envelope, not the costs in it.
+    func testMigratingAnOldCacheDoesNotMarkItsPricingCurrent() throws {
+        let currentURL = tempDirectory.appendingPathComponent("cost-summary-v2.json")
+        let legacyURL = tempDirectory.appendingPathComponent("cost-summary-v1.json")
+        try legacyPayload().write(to: legacyURL)
+
+        // The second load reads the migrated file back from disk.
+        for _ in 0..<2 {
+            let loaded = try XCTUnwrap(CostSummaryStore.load(currentURL: currentURL, legacyURL: legacyURL))
+            XCTAssertEqual(loaded.schemaVersion, CostSummaryCache.currentSchemaVersion)
+            XCTAssertFalse(loaded.pricingIsCurrent)
+        }
+    }
+
     private func legacyPayload(inputTokens: Int = 10) throws -> Data {
         let payload = LegacyCache(
             summary: LegacySummary(

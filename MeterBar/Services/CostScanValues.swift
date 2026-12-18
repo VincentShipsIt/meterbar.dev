@@ -10,7 +10,9 @@ enum CostScanValues {
     /// Bump this whenever a change alters parsed output: usage extraction,
     /// deduplication, pricing, model normalization, or local-day bucketing.
     /// A mismatch discards the persisted cache and performs a full rescan.
-    nonisolated static let costCacheParserVersion = 5
+    /// The published `CostSummaryCache` carries the same number: an older one
+    /// stays visible until that rescan replaces it.
+    nonisolated static let costCacheParserVersion = 6
 
     /// Token counts arrive as `Int`, `Int64`, `Double`, or a numeric string
     /// depending on which writer produced the log line; coerce every shape.

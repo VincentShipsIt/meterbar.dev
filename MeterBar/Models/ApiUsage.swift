@@ -142,19 +142,12 @@ nonisolated enum ApiUsagePricing {
         var output = 0
     }
 
-    /// Anthropic model families `ModelPricing` prices explicitly. A model
-    /// matching none of these took `ModelPricing`'s undated "default" rate —
-    /// the unverified-pricing signal, since `ModelPricing` itself does not
-    /// expose which key it resolved to.
-    private static let knownAnthropicFamilies = ["fable", "opus", "haiku", "sonnet"]
-
     /// `model` matched no known rate-table entry for `provider`, so its cost
-    /// used a default rate rather than a verified one.
+    /// used an estimated rate rather than a verified one.
     static func isPricingUnverified(provider: ApiProvider, model: String?) -> Bool {
         switch provider {
         case .anthropic:
-            let name = (model ?? "").lowercased()
-            return !knownAnthropicFamilies.contains { name.contains($0) }
+            return !ModelPricing.isKnownClaudeModel(model)
         case .openai:
             return !ModelPricing.isKnownOpenAIModel(model)
         }
@@ -169,6 +162,10 @@ nonisolated enum ApiUsagePricing {
     /// Cost in USD for a model's full cache-aware token breakdown. Runs
     /// through `TokenCostMath` — the same formula the Costs page uses — so a
     /// cache-read token is never billed at the uncached input rate (#537).
+    ///
+    /// `tokens` is a sum over many requests, so the length of each prompt is
+    /// unknown. Haiku 5.5 therefore stays at its rate for short prompts: a
+    /// floor, where picking the tier from the sum would overbill (#723).
     static func cost(
         provider: ApiProvider,
         model: String?,

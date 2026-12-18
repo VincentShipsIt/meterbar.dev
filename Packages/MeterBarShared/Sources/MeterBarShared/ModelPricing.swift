@@ -179,6 +179,9 @@ public struct PricingProvenance: Codable, Equatable, Sendable {
 ///
 /// Sources:
 ///   - Anthropic, checked 2026-07-02 — https://www.anthropic.com/pricing#api
+///   - Anthropic (Opus 4.5 and the Claude 5 models after Fable 5), checked
+///     2026-12-18 — https://platform.claude.com/docs/en/about-claude/pricing
+///     (issue #723)
 ///   - OpenAI (Codex CLI slugs), checked 2026-07-02 — https://openai.com/api/pricing/
 ///   - OpenAI (admin-usage-API models: `openai-*` keys below), checked
 ///     2026-09-08 against each model's own page under
@@ -206,6 +209,8 @@ public enum ModelPricing {
     /// Day the seeded OpenAI admin-usage-API entries (`openai-*` keys) were
     /// checked against their model pages (issue #554).
     private static let openAIVerification = "2026-09-08"
+    /// Day the Opus 4.5 and Claude 5 entries were checked (issue #723).
+    private static let claude5Verification = "2026-12-18"
     /// Day the Gemini and Muse entries were checked against the pages above.
     private static let geminiVerification = "2026-12-18"
     private static let museVerification = "2026-12-18"
@@ -214,6 +219,8 @@ public enum ModelPricing {
     private static let geminiCacheWriteStart = DatedTokenPricing.utcDay(2027, 1, 12)
 
     private static let table: [String: PricingSchedule] = [
+        // `claude-sonnet`, `claude-opus` and `claude-haiku` hold the rates of
+        // retired generations. `retiredClaudeKeys` names the versions they cover.
         "claude-sonnet": .constant(
             TokenPricing(input: 3.0, output: 15.0, cacheCreation: 3.75, cacheRead: 0.30),
             verifiedOn: seedVerification),
@@ -226,6 +233,18 @@ public enum ModelPricing {
         "claude-fable-5": .constant(
             TokenPricing(input: 10.0, output: 50.0, cacheCreation: 12.5, cacheRead: 1.0, cacheCreationOneHour: 20.0),
             verifiedOn: seedVerification),
+        "claude-fable-5-1": .constant(
+            TokenPricing(input: 10.0, output: 50.0, cacheCreation: 12.5, cacheRead: 0.25, cacheCreationOneHour: 20.0),
+            verifiedOn: claude5Verification),
+        "claude-fable-5-2": .constant(
+            TokenPricing(input: 8.0, output: 40.0, cacheCreation: 10.0, cacheRead: 0.20, cacheCreationOneHour: 16.0),
+            verifiedOn: claude5Verification),
+        "claude-opus-5-5": .constant(
+            TokenPricing(input: 4.0, output: 20.0, cacheCreation: 5.0, cacheRead: 0.20, cacheCreationOneHour: 8.0),
+            verifiedOn: claude5Verification),
+        "claude-opus-5": .constant(
+            TokenPricing(input: 5.0, output: 25.0, cacheCreation: 6.25, cacheRead: 0.50, cacheCreationOneHour: 10.0),
+            verifiedOn: claude5Verification),
         "claude-opus-4-8": .constant(
             TokenPricing(input: 5.0, output: 25.0, cacheCreation: 6.25, cacheRead: 0.50, cacheCreationOneHour: 10.0),
             verifiedOn: seedVerification),
@@ -235,6 +254,15 @@ public enum ModelPricing {
         "claude-opus-4-6": .constant(
             TokenPricing(input: 5.0, output: 25.0, cacheCreation: 6.25, cacheRead: 0.50, cacheCreationOneHour: 10.0),
             verifiedOn: seedVerification),
+        "claude-opus-4-5": .constant(
+            TokenPricing(input: 5.0, output: 25.0, cacheCreation: 6.25, cacheRead: 0.50, cacheCreationOneHour: 10.0),
+            verifiedOn: claude5Verification),
+        "claude-sonnet-5-5": .constant(
+            TokenPricing(input: 2.0, output: 10.0, cacheCreation: 2.5, cacheRead: 0.10, cacheCreationOneHour: 4.0),
+            verifiedOn: claude5Verification),
+        "claude-sonnet-5": .constant(
+            TokenPricing(input: 2.0, output: 10.0, cacheCreation: 2.5, cacheRead: 0.20, cacheCreationOneHour: 4.0),
+            verifiedOn: claude5Verification),
         "claude-sonnet-4-6": .constant(
             TokenPricing(input: 3.0, output: 15.0, cacheCreation: 3.75, cacheRead: 0.30, cacheCreationOneHour: 6.0),
             verifiedOn: seedVerification),
@@ -244,6 +272,10 @@ public enum ModelPricing {
         "claude-sonnet-4": .constant(
             TokenPricing(input: 3.0, output: 15.0, cacheCreation: 3.75, cacheRead: 0.30, cacheCreationOneHour: 6.0),
             verifiedOn: seedVerification),
+        // Prompts up to 100K tokens. `longPromptTiers` has the rate above that.
+        "claude-haiku-5-5": .constant(
+            TokenPricing(input: 0.10, output: 0.50, cacheCreation: 0.125, cacheRead: 0.01, cacheCreationOneHour: 0.20),
+            verifiedOn: claude5Verification),
         "claude-haiku-4-5": .constant(
             TokenPricing(input: 1.0, output: 5.0, cacheCreation: 1.25, cacheRead: 0.10, cacheCreationOneHour: 2.0),
             verifiedOn: seedVerification),
@@ -340,6 +372,21 @@ public enum ModelPricing {
             verifiedOn: museVerification)
     ]
 
+    /// A second rate for requests whose prompt is longer than `threshold`.
+    private struct LongPromptTier {
+        let threshold: Int
+        let schedule: PricingSchedule
+    }
+
+    private static let longPromptTiers: [String: LongPromptTier] = [
+        "claude-haiku-5-5": LongPromptTier(
+            threshold: 100_000,
+            schedule: .constant(
+                TokenPricing(
+                    input: 0.50, output: 2.50, cacheCreation: 0.625, cacheRead: 0.05, cacheCreationOneHour: 1.0),
+                verifiedOn: claude5Verification))
+    ]
+
     /// Gemini 3.6, 3.7 and 3.8 Flash share one price and one dated change.
     private static let geminiFlash = gemini([
         (.distantPast, TokenPricing(input: 0.75, output: 3.75, cacheCreation: 0, cacheRead: 0.075)),
@@ -385,10 +432,47 @@ public enum ModelPricing {
         resolveClaude(for: model, at: timestamp).pricing
     }
 
-    public static func resolveClaude(for model: String?, at timestamp: Date = Date()) -> ResolvedPricing {
-        resolve(key: claudeKey(for: model), at: timestamp)
+    /// The rate for one Claude request.
+    ///
+    /// `promptTokens` is every input token of that request: uncached input,
+    /// cache reads and cache writes. Haiku 5.5 bills the whole request at a
+    /// higher rate above 100K of them. Never pass a sum over several requests:
+    /// short requests would then be billed as one long one. Leave it `nil` when
+    /// only such a sum is known, and the base rate applies.
+    ///
+    /// Always answers, because Claude Code logs show an estimate for every
+    /// model. A version of a known family without its own row (`claude-opus-6`)
+    /// uses that family's newest verified rate, the closest guess for a new
+    /// release; it never falls back to a retired generation. A name outside
+    /// every family uses the `default` rate. `isKnownClaudeModel` tells an
+    /// estimate from a verified rate.
+    public static func resolveClaude(
+        for model: String?,
+        at timestamp: Date = Date(),
+        promptTokens: Int? = nil
+    ) -> ResolvedPricing {
+        resolveClaude(key: claudeKey(for: model), at: timestamp, promptTokens: promptTokens)
     }
 
+    private static func resolveClaude(key: String, at timestamp: Date, promptTokens: Int?) -> ResolvedPricing {
+        if let promptTokens,
+           let tier = longPromptTiers[key],
+           promptTokens > tier.threshold,
+           let resolved = tier.schedule.resolve(at: timestamp) {
+            return resolved
+        }
+        return resolve(key: key, at: timestamp)
+    }
+
+    /// `true` when `model` names a Claude version with a verified rate, rather
+    /// than one `resolveClaude` has to estimate.
+    public static func isKnownClaudeModel(_ model: String?) -> Bool {
+        model.flatMap(knownClaudeKey(for:)) != nil
+    }
+
+    /// Strips the parts of a slug that do not name the model: the Bedrock
+    /// provider prefix and `-v1:0` suffix, the Vertex `@version` suffix, and a
+    /// release date.
     public static func normalizeClaudeModel(_ raw: String) -> String {
         var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.hasPrefix("anthropic.") {
@@ -397,6 +481,9 @@ public enum ModelPricing {
         if let lastDot = trimmed.lastIndex(of: "."), trimmed.contains("claude-") {
             let tail = String(trimmed[trimmed.index(after: lastDot)...])
             if tail.hasPrefix("claude-") { trimmed = tail }
+        }
+        if trimmed.contains("claude-"), let vertexVersion = trimmed.lastIndex(of: "@") {
+            trimmed = String(trimmed[..<vertexVersion])
         }
         if let versionRange = trimmed.range(of: #"-v\d+:\d+$"#, options: .regularExpression) {
             trimmed.removeSubrange(versionRange)
@@ -407,33 +494,70 @@ public enum ModelPricing {
         return trimmed
     }
 
-    /// The fallback entry for a Claude name that matches no known family.
-    private static let unknownClaudeKey = "default"
+    /// Family word in a model name → family in the table. Mythos bills at the
+    /// Fable rate of the same version.
+    private static let claudeFamilies = [
+        "fable": "fable", "mythos": "fable", "opus": "opus", "sonnet": "sonnet", "haiku": "haiku"
+    ]
+
+    /// Each family's newest verified row, the estimate for a version without
+    /// one. Move it when adding a newer row; `Claude5PricingTests` checks it.
+    private static let newestClaudeKeys = [
+        "fable": "claude-fable-5-2",
+        "opus": "claude-opus-5-5",
+        "sonnet": "claude-sonnet-5-5",
+        "haiku": "claude-haiku-5-5"
+    ]
+
+    /// Versions billed at their family's retired rate. Listed one by one so a
+    /// future version can never reach those rates by accident.
+    private static let retiredClaudeKeys = [
+        "claude-opus-3": "claude-opus",
+        "claude-opus-4": "claude-opus",
+        "claude-opus-4-1": "claude-opus",
+        "claude-sonnet-3": "claude-sonnet",
+        "claude-sonnet-3-5": "claude-sonnet",
+        "claude-sonnet-3-7": "claude-sonnet",
+        "claude-haiku-3": "claude-haiku",
+        "claude-haiku-3-5": "claude-haiku"
+    ]
 
     /// Model name → table key. Split out from the rate lookup so routing stays
     /// one decision and every key resolves through the same dated path.
     private static func claudeKey(for model: String?) -> String {
         guard let model else { return "claude-sonnet" }
-
+        if let key = knownClaudeKey(for: model) { return key }
+        if let family = claudeVersion(in: model)?.family, let newest = newestClaudeKeys[family] { return newest }
         let normalized = normalizeClaudeModel(model)
-        if table[normalized] != nil { return normalized }
-        if normalized.contains("fable") { return "claude-fable-5" }
-        if normalized.contains("opus") {
-            if normalized.contains("4-8") { return "claude-opus-4-8" }
-            if normalized.contains("4-7") { return "claude-opus-4-7" }
-            if normalized.contains("4-6") { return "claude-opus-4-6" }
-            return "claude-opus"
+        return table[normalized] != nil ? normalized : "default"
+    }
+
+    /// The table key of a Claude version with a verified rate, or `nil`.
+    private static func knownClaudeKey(for model: String) -> String? {
+        guard let parsed = claudeVersion(in: model), !parsed.version.isEmpty else { return nil }
+        let key = (["claude", parsed.family] + parsed.version).joined(separator: "-")
+        return retiredClaudeKeys[key] ?? (table[key] != nil ? key : nil)
+    }
+
+    /// Reads the family and version from a model name. Whole numbers are
+    /// compared, so 4-5 and 5-5, or 5 and 5-5, can never be mistaken for each
+    /// other the way a substring match could.
+    ///
+    /// The version is the one or two numbers after the family
+    /// (`claude-opus-5-5`), or before it in older names (`claude-3-5-sonnet`).
+    /// Numbers of three or more digits are dates. A `.0` minor is dropped.
+    private static func claudeVersion(in model: String) -> (family: String, version: [String])? {
+        let parts = model.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        guard let index = parts.firstIndex(where: { claudeFamilies[$0] != nil }),
+              let family = claudeFamilies[parts[index]] else { return nil }
+
+        func isVersionNumber(_ part: String) -> Bool { part.count <= 2 && Int(part) != nil }
+        var version = Array(parts[(index + 1)...].prefix(while: isVersionNumber).prefix(2))
+        if version.isEmpty {
+            version = parts[..<index].reversed().prefix(while: isVersionNumber).prefix(2).reversed()
         }
-        if normalized.contains("haiku") {
-            return normalized.contains("4-5") ? "claude-haiku-4-5" : "claude-haiku"
-        }
-        if normalized.contains("sonnet") {
-            if normalized.contains("4-6") { return "claude-sonnet-4-6" }
-            if normalized.contains("4-5") { return "claude-sonnet-4-5" }
-            if normalized.contains("4") { return "claude-sonnet-4" }
-            return "claude-sonnet"
-        }
-        return unknownClaudeKey
+        if version.count == 2, version[1] == "0" { version.removeLast() }
+        return (family, version)
     }
 
     // MARK: - OpenAI admin-usage-API models (issue #554)
@@ -498,17 +622,25 @@ public enum ModelPricing {
     // MARK: - Antigravity and Muse Code models (issue #716)
 
     /// The rate for a model Antigravity logged, or `nil` when no verified price
-    /// exists. Antigravity also runs Claude models; those use the Claude table.
+    /// exists. Antigravity also runs Claude models; those use the Claude table,
+    /// with `promptTokens` as in `resolveClaude`.
     ///
     /// Optional, unlike the resolvers above: an unknown Gemini name has no
     /// family rate to fall back to, and a guessed one would look authoritative.
-    public static func resolveAntigravity(for model: String?, at timestamp: Date = Date()) -> ResolvedPricing? {
+    /// The same holds for a Claude version without a verified rate, which
+    /// `resolveClaude` would estimate.
+    public static func resolveAntigravity(
+        for model: String?,
+        at timestamp: Date = Date(),
+        promptTokens: Int? = nil
+    ) -> ResolvedPricing? {
         guard let model else { return nil }
         let normalized = normalizeGeminiModel(model)
         let claudeName = normalizeClaudeModel(normalized)
         if claudeName.hasPrefix("claude-") {
-            let key = claudeKey(for: claudeName)
-            return key == unknownClaudeKey ? nil : resolve(key: key, at: timestamp)
+            return knownClaudeKey(for: claudeName).map {
+                resolveClaude(key: $0, at: timestamp, promptTokens: promptTokens)
+            }
         }
         guard normalized.hasPrefix("gemini-") else { return nil }
         return table[normalized]?.resolve(at: timestamp)

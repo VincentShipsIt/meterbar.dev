@@ -4,6 +4,11 @@ import MeterBarShared
 /// Folds the per-bucket `TokenAccumulator` totals a scan produces into the
 /// daily-usage rows and breakdown rows the UI renders.
 /// Split out of `CostTracker` (audit C1d).
+///
+/// Every row shows the cost the scan added up request by request. Only a row
+/// without one is priced here, from its token totals at one flat rate. That
+/// path never picks a rate by prompt length, because a sum over many requests
+/// does not say how long each prompt was (issue #723).
 enum TokenUsageAggregator {
     nonisolated static func makeHourlyUsage(
         from hourlyTotals: [Date: TokenAccumulator],

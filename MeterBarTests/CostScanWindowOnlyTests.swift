@@ -113,6 +113,7 @@ final class CostScanWindowOnlyTests: XCTestCase {
             CostTracker.needsBackgroundRefresh(
                 summary: summary,
                 lastScanDate: today,
+                pricingIsCurrent: true,
                 enabledServices: [.claudeCode],
                 days: 30,
                 now: today,
@@ -126,6 +127,7 @@ final class CostScanWindowOnlyTests: XCTestCase {
             CostTracker.needsBackgroundRefresh(
                 summary: nil,
                 lastScanDate: nil,
+                pricingIsCurrent: true,
                 enabledServices: [.claudeCode],
                 days: 30,
                 newTranscriptsSinceLastScan: { _, _ in nil }
@@ -135,6 +137,7 @@ final class CostScanWindowOnlyTests: XCTestCase {
             CostTracker.needsBackgroundRefresh(
                 summary: nil,
                 lastScanDate: nil,
+                pricingIsCurrent: true,
                 enabledServices: [.kimiCode],
                 days: 30,
                 newTranscriptsSinceLastScan: { _, _ in nil }
