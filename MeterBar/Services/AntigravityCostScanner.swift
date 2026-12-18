@@ -168,7 +168,11 @@ enum AntigravityCostScanner {
             // The log has no cache-write count.
             cacheCreation: 0,
             cacheRead: counts[1],
-            pricing: ModelPricing.resolveAntigravity(for: row.model, at: timestamp),
+            pricing: ModelPricing.resolveAntigravity(
+                for: row.model,
+                at: timestamp,
+                promptTokens: SafeAccumulate.add(counts[0], counts[1])
+            ),
             identity: [row.stepIndex ?? -1] + counts
         )
     }

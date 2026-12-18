@@ -83,8 +83,8 @@ final class CostTrackerTests: XCTestCase {
         XCTAssertEqual(ClaudeCostScanner.pricing(for: "claude-fable-5").input, 10.0)
         // Dated ids normalize onto the base id.
         XCTAssertEqual(ClaudeCostScanner.pricing(for: "claude-opus-4-8-20260101").input, 5.0)
-        // Family fallback for unknown fable variants.
-        XCTAssertEqual(ClaudeCostScanner.pricing(for: "claude-fable-9").input, 10.0)
+        // An unknown fable version uses the family's newest verified rate.
+        XCTAssertEqual(ClaudeCostScanner.pricing(for: "claude-fable-9").input, 8.0)
         // Unknown models get the default (sonnet-rate) pricing.
         XCTAssertEqual(ClaudeCostScanner.pricing(for: "mystery-model").input, 3.0)
         XCTAssertEqual(ClaudeCostScanner.pricing(for: nil).input, 3.0)

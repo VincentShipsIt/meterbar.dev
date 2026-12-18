@@ -64,6 +64,29 @@ final class AntigravityCostScannerTests: XCTestCase {
         XCTAssertGreaterThan(cost.estimatedCostUSD, 0)
     }
 
+    /// Antigravity logs the uncached input apart from the cached one, and the
+    /// Haiku 5.5 tier counts both, for each request on its own.
+    func testHaiku55TierUsesTheWholePromptOfEachRequest() throws {
+        let home = try makeHome()
+        try write(
+            [
+                step(1, model: "claude-haiku-5-5", input: 20_000, cached: 80_000, output: 0),
+                step(2, model: "claude-haiku-5-5", input: 20_001, cached: 80_000, output: 0)
+            ],
+            conversation: "conversation-a",
+            home: home
+        )
+
+        let cost = try XCTUnwrap(scanCost(home: home))
+
+        let short: Double = 20_000 * 0.10 + 80_000 * 0.01
+        let long: Double = 20_001 * 0.50 + 80_000 * 0.05
+        XCTAssertEqual(cost.estimatedCostUSD, (short + long) / 1_000_000, accuracy: 1e-9)
+        XCTAssertEqual(
+            try XCTUnwrap(cost.modelBreakdowns.first).estimatedCostUSD, (short + long) / 1_000_000, accuracy: 1e-9
+        )
+    }
+
     /// Unpriced tokens must stay at $0 next to priced ones, in every breakdown.
     func testRowsWithoutAModelOrAPriceKeepTheirTokensAtZeroCost() throws {
         let home = try makeHome()

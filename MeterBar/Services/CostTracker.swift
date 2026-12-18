@@ -31,6 +31,10 @@ class CostTracker: ObservableObject {
     /// honest place in `costs[]`: Cursor's request counter.
     @Published private(set) var usageLedger = ProviderUsageLedger()
 
+    /// `false` while `costSummary` is a cached one priced by an older table.
+    /// Only a complete scan sets it back.
+    private var pricingIsCurrent = true
+
     private let providerVisibilityStore = ProviderVisibilityStore.shared
 
     /// When true, the tracker publishes the synthetic `DemoData.costSummary`
@@ -143,6 +147,7 @@ class CostTracker: ObservableObject {
             return BackgroundRefreshSnapshot(
                 summary: costSummary,
                 scanDate: lastScanDate,
+                pricingIsCurrent: pricingIsCurrent,
                 enabledServices: providerVisibilityStore.enabledServices,
                 // Captured here, on the main actor that owns both stores, so the
                 // probe below never reads them from the scan queue. Every
@@ -187,6 +192,7 @@ class CostTracker: ObservableObject {
             guard Self.needsBackgroundRefresh(
                 summary: summary,
                 lastScanDate: scanDate,
+                pricingIsCurrent: snapshot.pricingIsCurrent,
                 enabledServices: enabledServices,
                 days: days,
                 newTranscriptsSinceLastScan: { _, _ in evidence }
@@ -221,16 +227,20 @@ class CostTracker: ObservableObject {
     /// same evidence is reused
     /// for all three `needsMissing*` checks below rather than walking the
     /// corpus three times.
+    ///
+    /// A summary priced by an older table is refreshed whatever its date:
+    /// nothing on disk changed, but its costs are wrong (issue #723).
     static func needsBackgroundRefresh(
         summary: CostSummary?,
         lastScanDate: Date?,
+        pricingIsCurrent: Bool,
         enabledServices: Set<ServiceType>,
         days: Int,
         now: Date = Date(),
         newTranscriptsSinceLastScan: (Date, Set<ServiceType>) -> Bool?
     ) -> Bool {
         let hasEnabled = hasEnabledCostScanProvider(in: enabledServices)
-        guard let summary else { return hasEnabled }
+        guard let summary, pricingIsCurrent else { return hasEnabled }
 
         let visibleSummary = summary.filtered(to: enabledServices)
         let evidence = lastScanDate.flatMap { newTranscriptsSinceLastScan($0, enabledServices) }
@@ -314,6 +324,7 @@ class CostTracker: ObservableObject {
         costSummary = scan.summary
         guard scan.isComplete else { return }
         lastScanDate = Date()
+        pricingIsCurrent = true
         saveCachedSummary()
     }
 
@@ -446,6 +457,7 @@ class CostTracker: ObservableObject {
     private struct BackgroundRefreshSnapshot: Sendable {
         let summary: CostSummary?
         let scanDate: Date?
+        let pricingIsCurrent: Bool
         let enabledServices: Set<ServiceType>
         let claudeAccounts: [ClaudeCodeAccount]
         let grokAccounts: [GrokAccount]
@@ -506,6 +518,7 @@ class CostTracker: ObservableObject {
         guard let cache = CostSummaryStore.load() else { return }
         costSummary = cache.summary
         lastScanDate = cache.lastScanDate
+        pricingIsCurrent = cache.pricingIsCurrent
     }
 
     private func saveCachedSummary() {

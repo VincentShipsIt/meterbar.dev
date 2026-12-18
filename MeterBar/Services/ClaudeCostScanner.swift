@@ -14,6 +14,7 @@ enum ClaudeCostScanner {
     ) -> (TokenCost, [DailyTokenUsage], [HourlyTokenUsage])? {
         guard totals.hasUsage else { return nil }
 
+        // Only for totals without a per-request cost; see `TokenUsageAggregator`.
         let pricing = ModelPricing.claude(for: nil)
         let fallbackCost = TokenCostMath.calculateCost(
             input: totals.input,
@@ -582,7 +583,15 @@ enum ClaudeCostScanner {
         for event in events {
             // Price at the rate in effect when the event was recorded, not
             // today's (issue #339).
-            let resolved = Self.resolvePricing(for: event.model, at: event.timestamp)
+            let resolved = Self.resolvePricing(
+                for: event.model,
+                at: event.timestamp,
+                // This one request's prompt. `cacheCreation` includes the 1h writes.
+                promptTokens: SafeAccumulate.add(
+                    SafeAccumulate.add(event.input, event.cacheRead),
+                    event.cacheCreation
+                )
+            )
             let pricing = resolved.pricing
             totals.pricing.record(resolved)
             let eventCost = TokenCostMath.calculateClaudeCost(
@@ -644,8 +653,12 @@ enum ClaudeCostScanner {
         ModelPricing.claude(for: model, at: timestamp)
     }
 
-    nonisolated static func resolvePricing(for model: String?, at timestamp: Date) -> ResolvedPricing {
-        ModelPricing.resolveClaude(for: model, at: timestamp)
+    nonisolated static func resolvePricing(
+        for model: String?,
+        at timestamp: Date,
+        promptTokens: Int
+    ) -> ResolvedPricing {
+        ModelPricing.resolveClaude(for: model, at: timestamp, promptTokens: promptTokens)
     }
 
     nonisolated static func normalizeModel(_ raw: String) -> String {
