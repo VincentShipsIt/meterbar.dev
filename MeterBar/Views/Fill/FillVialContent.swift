@@ -106,7 +106,8 @@ struct FillVialContent: Equatable, Identifiable {
     }
 
     var accountName: String? {
-        title == service.shortName || title == providerName ? nil : title
+        let isBlank = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return isBlank || title == service.shortName || title == providerName ? nil : title
     }
 
     /// The one name under a vial. The logo already names the provider, so the

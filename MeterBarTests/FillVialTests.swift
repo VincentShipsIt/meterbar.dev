@@ -294,6 +294,12 @@ final class FillVialTests: XCTestCase {
         XCTAssertEqual(items.map(\.vialName), ["Work", "Antigravity"])
     }
 
+    func testBlankStoredNameFallsBackToTheProviderEverywhere() {
+        let content = contents([snapshot("  ", service: .codexCli, used: 40)])[0]
+        XCTAssertEqual(content.vialName, content.providerName)
+        XCTAssertEqual(content.vialLabel, content.providerName)
+    }
+
     func testShortOutlookIsOneShortPhrasePerState() throws {
         let items = contents([
             snapshot("Short", used: 63, resetIn: 6 * 86_400, window: week),

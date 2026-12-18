@@ -144,7 +144,8 @@ struct FillVial: View {
     let content: FillVialContent
     let size: FillVialLayout.Size
     let accent: Color
-    /// Hovered, or the account whose detail column is open.
+    /// Hovered with something to open, or the account whose detail column is
+    /// open. A tile that opens nothing must not look tappable.
     let isActive: Bool
 
     @Environment(\.meterBarThemeTokens)
