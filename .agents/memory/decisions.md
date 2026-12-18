@@ -1,5 +1,5 @@
 ---
-last_verified: 2026-09-29
+last_verified: 2026-12-19
 status: active
 ---
 
@@ -196,3 +196,9 @@ Revisit only if Claude Code adds a supported way to select an account (a profile
 ## Claude Platform spend is persisted as USD deltas
 
 **Accepted 2026-12-18 (#718).** The old stance "balance and spend figures are not persisted" is narrowed. `ClaudePlatformService` now publishes the month-to-date spend counter (only that, never the credit balance) as a `.usd` usage observation, and `ProviderUsageLedger` accumulates its deltas exactly as it does for OpenRouter and Copilot. What is stored is a per-day dollar amount keyed by provider, with no organization id or name, so the privacy stance (no account identifiers, no secrets) is unchanged. Balances, the support note and expiry stay in memory. `SimpleUsageProviding.latestUsageObservation` no longer has a default: every provider declares what it publishes, and the ones with nothing to publish (Kimi, Z.ai, Muse, Antigravity) return `nil` with a reason. Claude Platform spend can overlap Claude Code's log-estimated cost when Claude Code runs on an API key; there is no precedent for de-duplicating separate providers, so both rows show.
+
+## The README feature matrix is a contract
+
+**Accepted 2026-12-19 (#719).** The README lists every `ServiceType` against every feature, and `ProviderFeatureMatrixTests` fails when a cell and the code disagree, when a provider or column is missing, or when a "No" has no reason. Expected values come from the capability declarations or from what a surface renders, never from a list in the test. Where no declaration existed, an exhaustive `ServiceType` switch was added (`usageCostSource`, `syncsQuotaToICloud`), so a new case does not compile until it answers.
+
+Why: features shipped for one provider and were forgotten for the others, and the docs drifted without anyone noticing. A new provider now has to implement each row or record why it cannot. A new provider-dependent feature adds a column. Rejected: generating the table into the README (an unreviewed diff can hide a lost feature, and reasons are prose) and a separate provider registry file (a second source of truth).

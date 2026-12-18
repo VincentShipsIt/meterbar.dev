@@ -236,6 +236,40 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
     /// use `usageHistorySource` where that difference matters.
     public var writesLocalTokenLogs: Bool { usageHistorySource == .localLogs }
 
+    /// Who puts the dollar figure on a provider's usage history.
+    public enum UsageCostSource: Equatable, Sendable {
+        /// MeterBar prices the scanned tokens from its dated local rate table,
+        /// so the figure is an estimate.
+        case priceTable
+        /// The provider states the amount itself, per turn or as a running
+        /// counter. The local rate table is never applied to it.
+        case providerReported
+        /// There is no dated usage history to put a price on.
+        case unavailable
+    }
+
+    /// Exhaustive for the same reason as `usageHistorySource`: a provider that
+    /// gains history has to say whether its dollars are estimated or reported.
+    public var usageCostSource: UsageCostSource {
+        switch self {
+        case .claudeCode, .codexCli, .museCode, .antigravity: return .priceTable
+        case .xai, .openRouter, .githubCopilot, .claudePlatform: return .providerReported
+        case .kimiCode, .zaiCodingPlan: return .unavailable
+        }
+    }
+
+    /// Whether multi-Mac sync carries this provider's quota windows as well as
+    /// its daily usage rollups. A snapshot needs a provider-issued account
+    /// identity, so two Macs on one subscription are not counted twice; only
+    /// these sources read one today. For xAI it comes from the Cursor sign-in.
+    public var syncsQuotaToICloud: Bool {
+        switch self {
+        case .claudeCode, .codexCli, .xai: return true
+        case .openRouter, .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform,
+             .antigravity: return false
+        }
+    }
+
     /// Which quota-window title a `(service, window, limit)` triple resolves to,
     /// separated from the English words it resolves *into*.
     ///
