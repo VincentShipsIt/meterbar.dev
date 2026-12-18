@@ -22,22 +22,22 @@ protocol SimpleUsageProviding: AnyObject {
     /// The running counter this provider reported on its last successful poll,
     /// or nil if it has not polled successfully or publishes no such counter.
     ///
-    /// Both providers behind this seam serve running scalars and no history —
-    /// neither will re-serve a day once it has passed — so this is the only
-    /// point at which their spend can be captured for a dated series. Read
-    /// after `fetchUsageMetrics()` rather than returned from it, because that
-    /// return value is serialized into the app-group cache the widget and the
-    /// CLI decode.
+    /// Required, with no default: a provider that serves a running scalar and
+    /// no history will not re-serve a day once it has passed, so the poll is
+    /// the only point at which its spend can be captured for a dated series.
+    /// One that publishes none returns nil and says why. Read after
+    /// `fetchUsageMetrics()` rather than returned from it, because that return
+    /// value is serialized into the app-group cache the widget and the CLI
+    /// decode.
     var latestUsageObservation: ProviderUsageObservation? { get }
 }
 
-/// Defaulted so stub providers in tests, which have no counter to publish,
-/// keep conforming without restating this. Providers whose `hasAccess` is
-/// computed on demand have nothing to prepare.
+/// Only `prepareAccess()` is defaulted: providers whose `hasAccess` is computed
+/// on demand have nothing to prepare. `latestUsageObservation` is deliberately
+/// not, so a new provider has to decide whether it has a counter to record
+/// instead of silently opting out of the ledger.
 extension SimpleUsageProviding {
     func prepareAccess() async {}
-
-    var latestUsageObservation: ProviderUsageObservation? { nil }
 }
 
 extension CursorLocalService: SimpleUsageProviding {}

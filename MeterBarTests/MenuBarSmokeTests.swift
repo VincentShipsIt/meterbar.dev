@@ -19,6 +19,8 @@ final class MenuBarSmokeTests: XCTestCase {
     /// Controllable single-account provider (Codex / Cursor stand-in).
     private final class StubUsageProvider: SimpleUsageProviding, CodexUsageProviding {
         var hasAccess: Bool
+        /// A stub has no counter to record.
+        var latestUsageObservation: ProviderUsageObservation? { nil }
         private let metrics: UsageMetrics
         init(hasAccess: Bool, metrics: UsageMetrics) {
             self.hasAccess = hasAccess

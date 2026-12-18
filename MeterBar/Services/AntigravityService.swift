@@ -181,6 +181,10 @@ final class AntigravityService: ObservableObject, SimpleUsageProviding {
         return dependencies.resolveBinary() != nil
     }
 
+    /// `/usage` reports quota fractions per model and no cumulative counter or
+    /// spend, so there is nothing to difference into a dated series.
+    var latestUsageObservation: ProviderUsageObservation? { nil }
+
     func fetchUsageMetrics() async throws -> UsageMetrics {
         guard dependencies.isEnabled() else {
             lastError = .notAuthenticated

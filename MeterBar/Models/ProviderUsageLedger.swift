@@ -75,6 +75,17 @@ nonisolated struct ProviderUsageObservation: Sendable, Equatable {
     /// The calendar this provider's figures are dated against.
     let dayBoundary: ProviderUsageDayBoundary
 
+    /// True when this reading's counter belongs to a different account or
+    /// organization than the one the ledger last saw, so it is a new baseline
+    /// rather than a continuation.
+    ///
+    /// The ledger keys a series by provider alone and deliberately stores no
+    /// account identifier, so it cannot notice an account switch itself: a
+    /// counter that happens to be higher would be booked as spend, a lower one
+    /// as a reset. The provider knows when it switched, so it says so, and the
+    /// ledger re-baselines without booking anything and keeps the history it has.
+    let startsNewSeries: Bool
+
     let observedAt: Date
 
     init(
@@ -83,6 +94,7 @@ nonisolated struct ProviderUsageObservation: Sendable, Equatable {
         runningTotal: Double,
         authoritativeDailyTotal: Double? = nil,
         dayBoundary: ProviderUsageDayBoundary = .local,
+        startsNewSeries: Bool = false,
         observedAt: Date
     ) {
         self.provider = provider
@@ -90,6 +102,7 @@ nonisolated struct ProviderUsageObservation: Sendable, Equatable {
         self.runningTotal = runningTotal
         self.authoritativeDailyTotal = authoritativeDailyTotal
         self.dayBoundary = dayBoundary
+        self.startsNewSeries = startsNewSeries
         self.observedAt = observedAt
     }
 }
@@ -298,6 +311,14 @@ nonisolated struct ProviderUsageLedger: Codable, Sendable, Equatable {
         }
 
         guard observation.observedAt >= entries[index].lastObservedAt else { return }
+
+        if observation.startsNewSeries {
+            // A different account's counter: move the baseline and book nothing,
+            // not even a published daily total (it belongs to the other account).
+            entries[index].lastObservedTotal = observation.runningTotal
+            entries[index].lastObservedAt = observation.observedAt
+            return
+        }
 
         if let authoritative {
             // Sets the day absolutely — it replaces whatever the delta path had

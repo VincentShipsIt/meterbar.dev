@@ -130,6 +130,10 @@ final class MuseCodeService: ObservableObject, SimpleUsageProviding {
         MuseCodeCredentialReader.read(credentialContext(interactive: false)).probe
     }
 
+    /// Muse publishes a quota percentage and no cumulative counter or spend, so
+    /// there is nothing to difference into a dated series.
+    var latestUsageObservation: ProviderUsageObservation? { nil }
+
     func fetchUsageMetrics() async throws -> UsageMetrics {
         try await run(interactive: false, honorInterval: true)
     }

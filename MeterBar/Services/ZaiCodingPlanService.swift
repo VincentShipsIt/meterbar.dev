@@ -15,10 +15,18 @@ import MeterBarShared
 /// Source: Z.ai's official usage-query plugin
 /// (`zai-org/zai-coding-plugins`). First-party, but the monitor endpoints are
 /// not a separately versioned REST contract, so `ZaiCodingPlanUsageParser` is
-/// fixture-tested and reports a parse failure instead of 0% on drift. The
-/// plugin's `model-usage` and `tool-usage` endpoints are deliberately not
-/// called: they return per-model token and per-tool call counts with no limit
-/// to compare against, and MeterBar has nothing honest to draw from them.
+/// fixture-tested and reports a parse failure instead of 0% on drift.
+///
+/// The plugin's `model-usage` and `tool-usage` endpoints are deliberately not
+/// called, and Z.ai contributes no dated history (`latestUsageObservation` is
+/// nil). Checked against the plugin source and Z.ai's public docs: the plugin
+/// prints `data` verbatim and neither publishes a response schema, field
+/// names, units or day-boundary timezone for either endpoint, so there is no
+/// verified contract to parse and a shape must not be guessed. The plugin
+/// also queries a rolling window built from the machine's local clock
+/// (yesterday at the current hour through now), not calendar days, so even
+/// with a schema it would not drop into a per-day series without a new
+/// accumulation path. Revisit when Z.ai documents the response.
 final class ZaiCodingPlanService: ObservableObject, SimpleUsageProviding {
     nonisolated static let shared = ZaiCodingPlanService()
     nonisolated static let keychainKey = "zaiCodingPlanAPIKey"
@@ -95,6 +103,11 @@ final class ZaiCodingPlanService: ObservableObject, SimpleUsageProviding {
         planName = nil
         return removed
     }
+
+    /// The quota endpoint reports percentages, not a cumulative counter or
+    /// spend, and the dated `model-usage` endpoint has no published contract
+    /// (see the type comment), so Z.ai contributes no history.
+    var latestUsageObservation: ProviderUsageObservation? { nil }
 
     func fetchUsageMetrics() async throws -> UsageMetrics {
         guard let apiKey = apiKeyStore.key(), !apiKey.isEmpty else {

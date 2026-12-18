@@ -24,8 +24,19 @@ final class ClaudePlatformService: ObservableObject, SimpleUsageProviding {
     @Published private(set) var lastError: ServiceError?
     @Published private(set) var support: ClaudePlatformAccountSupport?
     /// Plain-language balance, month-to-date spend and next expiry. In memory
-    /// only: it carries billing figures.
+    /// only: it carries the balance. The spend counter alone is also published
+    /// as `latestUsageObservation` and persisted as USD deltas by the ledger.
     @Published private(set) var balanceNote: String?
+
+    /// The month-to-date spend counter from the last successful poll, for the
+    /// poll-and-accumulate ledger (`ProviderUsageLedger`). Only the spend
+    /// counter is published: the credit balance is a stock that moves with
+    /// purchases, grants and expiry, so differencing it would book a top-up as
+    /// negative spend and an expiry as positive. `nil` whenever the last poll
+    /// produced no spend reading (account unreadable, spend request failed,
+    /// payload unusable, failed poll, signed out); never a zero standing in for
+    /// "unknown".
+    private(set) var latestUsageObservation: ProviderUsageObservation?
 
     struct Response: Sendable {
         let data: Data
@@ -37,6 +48,18 @@ final class ClaudePlatformService: ObservableObject, SimpleUsageProviding {
     private let settingsDirectory: URL?
     private let now: @Sendable () -> Date
     private let accessCache = BriefAccessCache()
+
+    /// The organization the last readable poll belonged to. In memory only:
+    /// the ledger stores no account identifier, so it is used just to notice a
+    /// switch within one run. A switch across an app restart cannot be seen
+    /// without persisting an identifier, and costs at most one misattributed
+    /// poll interval.
+    private var lastOrganizationID: String?
+
+    /// A key change, sign-out or organization switch is pending and the next
+    /// published observation must start a new series. Held until one is
+    /// published, so a poll with no spend reading does not lose it.
+    private var needsNewSeries = false
 
     init(
         keychain: KeychainManager = .shared,
@@ -86,6 +109,8 @@ final class ClaudePlatformService: ObservableObject, SimpleUsageProviding {
         accessCache.invalidate()
         objectWillChange.send()
         lastError = nil
+        // A new cookie may belong to another account.
+        markSeriesBoundary()
         return true
     }
 
@@ -96,6 +121,7 @@ final class ClaudePlatformService: ObservableObject, SimpleUsageProviding {
         objectWillChange.send()
         lastError = nil
         clearClassification()
+        markSeriesBoundary()
         return removed
     }
 
@@ -115,12 +141,48 @@ final class ClaudePlatformService: ObservableObject, SimpleUsageProviding {
             support = outcome.support
             balanceNote = outcome.note
             ClaudePlatformSupportSetting.save(outcome.support, directory: settingsDirectory)
+            latestUsageObservation = observation(from: outcome, observedAt: now())
             return outcome.metrics
         } catch {
+            latestUsageObservation = nil
             let serviceError = ServiceSupport.serviceError(from: error)
             lastError = serviceError
             throw serviceError
         }
+    }
+
+    // MARK: - Usage observation
+
+    /// Drops the published counter and forces the next one to start a new
+    /// series, because whatever comes next may not be the same account.
+    private func markSeriesBoundary() {
+        latestUsageObservation = nil
+        lastOrganizationID = nil
+        needsNewSeries = true
+    }
+
+    /// Builds the ledger observation for one poll, or `nil` when it carries no
+    /// spend reading. The day is the local one: the Console does not document
+    /// which clock its month rolls over on, so spend is dated when MeterBar saw
+    /// it. A month rollover needs no handling here — the counter drops and the
+    /// ledger's reset rule books the post-reset value.
+    private func observation(from outcome: Outcome, observedAt: Date) -> ProviderUsageObservation? {
+        guard let organizationID = outcome.organizationID else { return nil }
+        if let last = lastOrganizationID, last != organizationID {
+            needsNewSeries = true
+        }
+        lastOrganizationID = organizationID
+        guard let spend = outcome.spend else { return nil }
+        let startsNewSeries = needsNewSeries
+        needsNewSeries = false
+        return ProviderUsageObservation(
+            provider: .claudePlatform,
+            unit: .usd,
+            runningTotal: spend,
+            dayBoundary: .local,
+            startsNewSeries: startsNewSeries,
+            observedAt: observedAt
+        )
     }
 
     // MARK: - Fetch
@@ -129,6 +191,12 @@ final class ClaudePlatformService: ObservableObject, SimpleUsageProviding {
         let metrics: UsageMetrics
         let support: ClaudePlatformAccountSupport
         let note: String?
+        /// Month-to-date spend in USD, present only when the credits were
+        /// readable as USD and the spend report parsed.
+        var spend: Double?
+        /// The organization the figures came from. Memory only; never stored
+        /// or placed on an observation.
+        var organizationID: String?
     }
 
     nonisolated private static func resolve(
@@ -177,7 +245,9 @@ final class ClaudePlatformService: ObservableObject, SimpleUsageProviding {
             return Outcome(
                 metrics: reading.metrics,
                 support: .readable,
-                note: note(for: reading.summary)
+                note: note(for: reading.summary),
+                spend: reading.summary.monthToDateSpend,
+                organizationID: organization.id
             )
         }
         return Outcome(metrics: emptyMetrics(now: now), support: .billingAccessDenied, note: nil)

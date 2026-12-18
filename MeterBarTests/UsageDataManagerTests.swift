@@ -113,6 +113,8 @@ final class UsageDataManagerTests: XCTestCase {
     /// Stub provider whose access flag and fetch result are fully controlled.
     private final class StubProvider: SimpleUsageProviding, CodexUsageProviding {
         var hasAccess: Bool
+        /// A stub has no counter to record.
+        var latestUsageObservation: ProviderUsageObservation? { nil }
         var result: Result<UsageMetrics, Error>
         var suspendsFetch = false
         var probe: ConcurrencyProbe?

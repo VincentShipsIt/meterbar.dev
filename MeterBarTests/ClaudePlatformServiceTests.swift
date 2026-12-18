@@ -376,6 +376,283 @@ final class ClaudePlatformServiceTests: XCTestCase {
         XCTAssertNil(ClaudePlatformSupportSetting.load(directory: settingsDirectory))
     }
 
+    // MARK: - Usage observation (polled USD ledger)
+
+    /// Thread-safe holder for the organization a scripted Console answers as.
+    private nonisolated final class ActiveOrganization: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: String
+        private var spend: String?
+
+        init(_ id: String, spend: String? = #"{"amount":4321}"#) {
+            stored = id
+            self.spend = spend
+        }
+
+        var id: String {
+            get { lock.lock(); defer { lock.unlock() }; return stored }
+            set { lock.lock(); stored = newValue; lock.unlock() }
+        }
+
+        var spendBody: String? {
+            get { lock.lock(); defer { lock.unlock() }; return spend }
+            set { lock.lock(); spend = newValue; lock.unlock() }
+        }
+    }
+
+    private func scripted(_ active: ActiveOrganization) -> @Sendable (URLRequest) throws -> ClaudePlatformService.Response {
+        { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/organizations" {
+                return Self.ok(Self.organizations([(active.id, "API Org", ["api"])]))
+            }
+            if path.hasSuffix("/prepaid/credits") { return Self.ok(Self.credits) }
+            if path.hasSuffix("/current_spend") {
+                guard let body = active.spendBody else { return Self.status(500) }
+                return Self.ok(Data(body.utf8))
+            }
+            return Self.status(404)
+        }
+    }
+
+    func testNoObservationBeforeAnyPoll() {
+        let (service, _, _) = makeService(respond: healthy)
+
+        XCTAssertNil(service.latestUsageObservation)
+    }
+
+    func testPublishesMonthToDateSpendAsAUSDObservation() async throws {
+        let (service, _, _) = makeService(respond: healthy)
+
+        _ = try await service.fetchUsageMetrics()
+
+        let observation = try XCTUnwrap(service.latestUsageObservation)
+        XCTAssertEqual(observation.provider, .claudePlatform)
+        XCTAssertEqual(observation.unit, .usd)
+        XCTAssertEqual(observation.runningTotal, 43.21, accuracy: 0.0001)
+        XCTAssertEqual(observation.observedAt, now)
+        XCTAssertNil(observation.authoritativeDailyTotal)
+        XCTAssertFalse(observation.startsNewSeries, "the first poll has nothing to be separate from")
+    }
+
+    /// The balance is a stock that moves with purchases, grants and expiry, not
+    /// spend: it must never become the running counter.
+    func testObservationIsTheSpendCounterNeverTheBalance() async throws {
+        let (service, _, _) = makeService(respond: healthy)
+
+        _ = try await service.fetchUsageMetrics()
+
+        let observation = try XCTUnwrap(service.latestUsageObservation)
+        XCTAssertNotEqual(observation.runningTotal, 187.25, accuracy: 0.0001)
+        XCTAssertNotEqual(observation.runningTotal, 200, accuracy: 0.0001)
+    }
+
+    func testSpendUnavailableOnASuccessfulPollPublishesNoObservationRatherThanZero() async throws {
+        let (service, _, _) = makeService { [apiOrg] request in
+            let path = request.url?.path ?? ""
+            if path == "/api/organizations" { return Self.ok(Self.organizations([(apiOrg, "Org", ["api"])])) }
+            if path.hasSuffix("/prepaid/credits") { return Self.ok(Self.credits) }
+            return Self.status(500)
+        }
+
+        let metrics = try await service.fetchUsageMetrics()
+
+        XCTAssertTrue(metrics.hasData, "the balance still reports")
+        XCTAssertNil(service.latestUsageObservation)
+    }
+
+    func testMalformedSpendPublishesNoObservation() async throws {
+        for body in [#"{}"#, #"{"amount":"lots"}"#, "not json", #"{"amount":-5}"#] {
+            let active = ActiveOrganization(apiOrg, spend: body)
+            let (service, _, _) = makeService(respond: scripted(active))
+
+            _ = try await service.fetchUsageMetrics()
+
+            XCTAssertNil(service.latestUsageObservation, body)
+        }
+    }
+
+    /// A spend report that vanishes must not leave the previous poll's counter
+    /// to be recorded a second time.
+    func testSpendDisappearingClearsThePreviousObservation() async throws {
+        let active = ActiveOrganization(apiOrg)
+        let (service, _, _) = makeService(respond: scripted(active))
+        _ = try await service.fetchUsageMetrics()
+        XCTAssertNotNil(service.latestUsageObservation)
+
+        active.spendBody = nil
+        _ = try await service.fetchUsageMetrics()
+
+        XCTAssertNil(service.latestUsageObservation)
+    }
+
+    func testAccountsThatCannotBeReadPublishNoObservation() async throws {
+        let (chatOnly, _, _) = makeService { _ in
+            Self.ok(Self.organizations([("11111111-1111-4111-8111-111111111111", "Chat", ["chat"])]))
+        }
+        _ = try await chatOnly.fetchUsageMetrics()
+        XCTAssertNil(chatOnly.latestUsageObservation)
+
+        let (denied, _, _) = makeService { [apiOrg] request in
+            let path = request.url?.path ?? ""
+            if path == "/api/organizations" { return Self.ok(Self.organizations([(apiOrg, "Member", ["api"])])) }
+            return Self.status(403)
+        }
+        _ = try await denied.fetchUsageMetrics()
+        XCTAssertNil(denied.latestUsageObservation)
+    }
+
+    /// Non-USD credits are refused, and the spend counter shares their exponent
+    /// and currency, so it must not reach the USD ledger either.
+    func testNonUSDAccountIsRefusedAndPublishesNoObservation() async throws {
+        let euro = Data("""
+        {"amount":18725,"currency":"EUR","balance":{"credits":{"amount_minor":18725,"exponent":2}},
+         "promo_tranches":[],"tranches":[]}
+        """.utf8)
+        let (service, _, _) = makeService { [apiOrg] request in
+            let path = request.url?.path ?? ""
+            if path == "/api/organizations" { return Self.ok(Self.organizations([(apiOrg, "Org", ["api"])])) }
+            if path.hasSuffix("/prepaid/credits") { return Self.ok(euro) }
+            return Self.ok(Data(#"{"amount":4321}"#.utf8))
+        }
+
+        do {
+            _ = try await service.fetchUsageMetrics()
+            XCTFail("expected a non-USD refusal")
+        } catch {
+            XCTAssertNil(service.latestUsageObservation)
+        }
+    }
+
+    func testFailedPollClearsThePreviousObservation() async throws {
+        let active = ActiveOrganization(apiOrg)
+        let failing = FailureSwitch()
+        let respond = scripted(active)
+        let (service, _, _) = makeService { request in
+            if failing.isOn { return Self.status(503) }
+            return try respond(request)
+        }
+        _ = try await service.fetchUsageMetrics()
+        XCTAssertNotNil(service.latestUsageObservation)
+
+        failing.isOn = true
+        _ = try? await service.fetchUsageMetrics()
+
+        XCTAssertNil(service.latestUsageObservation)
+    }
+
+    func testSignOutClearsTheObservationAndTheNextPollStartsANewSeries() async throws {
+        let active = ActiveOrganization(apiOrg)
+        let (service, _, _) = makeService(respond: scripted(active))
+        _ = try await service.fetchUsageMetrics()
+        XCTAssertNotNil(service.latestUsageObservation)
+
+        service.removeSessionKey()
+        XCTAssertNil(service.latestUsageObservation)
+
+        XCTAssertTrue(service.saveSessionKey("sk-ant-sid01-another"))
+        _ = try await service.fetchUsageMetrics()
+        XCTAssertEqual(service.latestUsageObservation?.startsNewSeries, true)
+    }
+
+    func testReplacingTheSessionKeyStartsANewSeries() async throws {
+        let active = ActiveOrganization(apiOrg)
+        let (service, _, _) = makeService(respond: scripted(active))
+        _ = try await service.fetchUsageMetrics()
+        XCTAssertEqual(service.latestUsageObservation?.startsNewSeries, false)
+
+        XCTAssertTrue(service.saveSessionKey("sk-ant-sid01-replacement"))
+        _ = try await service.fetchUsageMetrics()
+
+        XCTAssertEqual(service.latestUsageObservation?.startsNewSeries, true)
+        _ = try await service.fetchUsageMetrics()
+        XCTAssertEqual(service.latestUsageObservation?.startsNewSeries, false, "only the first poll after the change")
+    }
+
+    func testSwitchingOrganizationStartsANewSeriesOnce() async throws {
+        let active = ActiveOrganization(apiOrg)
+        let (service, _, _) = makeService(respond: scripted(active))
+        _ = try await service.fetchUsageMetrics()
+        _ = try await service.fetchUsageMetrics()
+        XCTAssertEqual(service.latestUsageObservation?.startsNewSeries, false, "same organization")
+
+        active.id = otherOrg
+        _ = try await service.fetchUsageMetrics()
+        XCTAssertEqual(service.latestUsageObservation?.startsNewSeries, true)
+
+        _ = try await service.fetchUsageMetrics()
+        XCTAssertEqual(service.latestUsageObservation?.startsNewSeries, false)
+    }
+
+    /// If the new organization's spend cannot be read, the pending re-baseline
+    /// must survive until a poll that does publish a counter.
+    func testPendingNewSeriesSurvivesAPollWithoutSpend() async throws {
+        let active = ActiveOrganization(apiOrg)
+        let (service, _, _) = makeService(respond: scripted(active))
+        _ = try await service.fetchUsageMetrics()
+
+        active.id = otherOrg
+        active.spendBody = nil
+        _ = try await service.fetchUsageMetrics()
+        XCTAssertNil(service.latestUsageObservation)
+
+        active.spendBody = #"{"amount":100}"#
+        _ = try await service.fetchUsageMetrics()
+        XCTAssertEqual(service.latestUsageObservation?.startsNewSeries, true)
+    }
+
+    func testObservationCarriesNoOrganizationOrAccountIdentifier() async throws {
+        let (service, _, _) = makeService(respond: healthy)
+        _ = try await service.fetchUsageMetrics()
+
+        let text = String(describing: try XCTUnwrap(service.latestUsageObservation))
+
+        XCTAssertFalse(text.contains(apiOrg), text)
+        XCTAssertFalse(text.contains("API Org"), text)
+        XCTAssertFalse(text.contains("secretvalue"), text)
+    }
+
+    /// End to end through the ledger: the first poll is only a baseline, later
+    /// polls add the counter's growth, an organization switch adds nothing, and
+    /// nothing in the serialized ledger names the organization.
+    func testPolledObservationsFeedTheLedgerWithoutBackfillOrCrossAccountDeltas() async throws {
+        let active = ActiveOrganization(apiOrg, spend: #"{"amount":10000}"#)
+        let (service, _, _) = makeService(respond: scripted(active))
+        var ledger = ProviderUsageLedger()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
+
+        _ = try await service.fetchUsageMetrics()
+        ledger.record(try XCTUnwrap(service.latestUsageObservation), calendar: calendar)
+        XCTAssertEqual(ledger.dailyUSDSeries(for: .claudePlatform), [], "a $100 counter is not one day of spend")
+
+        active.spendBody = #"{"amount":10250}"#
+        _ = try await service.fetchUsageMetrics()
+        ledger.record(try XCTUnwrap(service.latestUsageObservation), calendar: calendar)
+        XCTAssertEqual(ledger.dailyUSDSeries(for: .claudePlatform).first?.amount ?? 0, 2.5, accuracy: 0.0001)
+
+        active.id = otherOrg
+        active.spendBody = #"{"amount":999900}"#
+        _ = try await service.fetchUsageMetrics()
+        ledger.record(try XCTUnwrap(service.latestUsageObservation), calendar: calendar)
+        XCTAssertEqual(ledger.dailyUSDSeries(for: .claudePlatform).first?.amount ?? 0, 2.5, accuracy: 0.0001)
+
+        let encoded = try JSONEncoder().encode(ledger)
+        let text = String(decoding: encoded, as: UTF8.self)
+        XCTAssertFalse(text.contains(apiOrg))
+        XCTAssertFalse(text.contains(otherOrg))
+        XCTAssertFalse(text.contains("API Org"))
+    }
+
+    private nonisolated final class FailureSwitch: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        var isOn: Bool {
+            get { lock.lock(); defer { lock.unlock() }; return value }
+            set { lock.lock(); value = newValue; lock.unlock() }
+        }
+    }
+
     func testExpiryTextIsTheUTCCalendarDate() {
         let date = ISO8601DateFormatter().date(from: "2026-10-28T00:00:00Z") ?? Date()
         XCTAssertEqual(ClaudePlatformService.expiryText(date), "Oct 28 (UTC)")
