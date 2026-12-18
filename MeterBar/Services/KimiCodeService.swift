@@ -91,6 +91,10 @@ final class KimiCodeService: ObservableObject, SimpleUsageProviding {
         return removed
     }
 
+    /// The usage endpoint reports limits and remaining quota, not a cumulative
+    /// counter or spend, so there is nothing to difference into a dated series.
+    var latestUsageObservation: ProviderUsageObservation? { nil }
+
     // MARK: - Fetch
 
     func fetchUsageMetrics() async throws -> UsageMetrics {

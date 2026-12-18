@@ -71,10 +71,10 @@ final class RouteCLITests: XCTestCase {
         XCTAssertEqual(candidates.first { $0.service == .githubCopilot }?.isEnabled, false)
     }
 
-    func testEnabledNewProvidersStayAccountlessAndUnsupportedInCLIOutput() throws {
+    func testVisibleNewProvidersAreRoutableAndAccountlessInCLIOutput() throws {
         let services: [ServiceType] = [.kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform, .antigravity]
         let metrics = Dictionary(uniqueKeysWithValues: services.map {
-            ($0, Fixtures.metrics($0, session: Fixtures.limit(used: 0)))
+            ($0, Fixtures.metrics($0, session: Fixtures.limit(used: 20)))
         })
         let candidates = RoutingCandidateAssembler.assemble(
             metrics: metrics,
@@ -82,30 +82,90 @@ final class RouteCLITests: XCTestCase {
                 AccountUsageSnapshot(
                     id: Fixtures.uuid(42),
                     name: "PrivateBillingSubject",
-                    metrics: Fixtures.metrics($0, session: Fixtures.limit(used: 0))
+                    metrics: Fixtures.metrics($0, session: Fixtures.limit(used: 20))
                 )
             },
             configuration: UsageRefreshConfigurationStore.Snapshot(
                 hiddenServices: [.claudeCode, .codexCli, .xai, .openRouter, .xai],
                 claudeAccounts: [], codexAccounts: []
             ),
+            optedInServices: [.museCode, .antigravity],
             health: [:]
         )
-        XCTAssertEqual(candidates.count, 6)
+        XCTAssertEqual(candidates.map(\.service), services)
         XCTAssertTrue(candidates.allSatisfy { $0.isEnabled && $0.accountID == nil && $0.accountName == nil })
         let result = evaluate(task: "implementation", candidates: candidates)
         let json = try decode(result)
         XCTAssertEqual(json["schemaVersion"] as? Int, 1)
-        XCTAssertEqual(json["exitCode"] as? Int, 11)
-        XCTAssertEqual(json["outcome"] as? String, "noEligibleCandidate")
-        let rejected = try XCTUnwrap(json["rejected"] as? [[String: Any]])
-        XCTAssertEqual(
-            rejected.compactMap { $0["code"] as? String },
-            Array(repeating: "provider_unsupported", count: 6)
-        )
-        XCTAssertTrue(rejected.allSatisfy { $0["account"] == nil || $0["account"] is NSNull })
+        XCTAssertEqual(json["exitCode"] as? Int, 0)
+        XCTAssertEqual(json["outcome"] as? String, "recommended")
+        let recommendation = try XCTUnwrap(json["recommendation"] as? [String: Any])
+        XCTAssertTrue(recommendation["account"] == nil || recommendation["account"] is NSNull)
+        let fallbacks = try XCTUnwrap(json["fallbacks"] as? [[String: Any]])
+        XCTAssertTrue(fallbacks.allSatisfy { $0["account"] == nil || $0["account"] is NSNull })
+        XCTAssertFalse(result.jsonOutput.contains("provider_unsupported"))
         XCTAssertFalse(result.jsonOutput.contains("PrivateBillingSubject"))
         XCTAssertFalse(result.details.joined().contains("PrivateBillingSubject"))
+    }
+
+    func testExplicitOptInProvidersStayDisabledWithoutThePositiveOptInRecord() {
+        let configuration = UsageRefreshConfigurationStore.Snapshot(
+            hiddenServices: [], claudeAccounts: [], codexAccounts: []
+        )
+        let services: [ServiceType] = [.kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform, .antigravity]
+        let metrics = Dictionary(uniqueKeysWithValues: services.map {
+            ($0, Fixtures.metrics($0, session: Fixtures.limit(used: 0)))
+        })
+        func enabled(optedIn: Set<ServiceType>?) -> [ServiceType] {
+            RoutingCandidateAssembler.assemble(
+                metrics: metrics, accounts: [], configuration: configuration, optedInServices: optedIn, health: [:]
+            ).filter { services.contains($0.service) && $0.isEnabled }.map(\.service)
+        }
+        // No opt-in record at all: only providers the visibility file alone can speak for.
+        XCTAssertEqual(enabled(optedIn: nil), [.kimiCode, .zaiCodingPlan, .githubCopilot, .claudePlatform])
+        XCTAssertEqual(enabled(optedIn: []), [.kimiCode, .zaiCodingPlan, .githubCopilot, .claudePlatform])
+        XCTAssertEqual(
+            enabled(optedIn: [.museCode]),
+            [.kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform]
+        )
+        XCTAssertEqual(enabled(optedIn: [.museCode, .antigravity]), services)
+    }
+
+    func testAHiddenProviderIsOmittedEvenWithAnOptInRecord() {
+        let candidates = RoutingCandidateAssembler.assemble(
+            metrics: [.museCode: Fixtures.metrics(.museCode, session: Fixtures.limit(used: 0))],
+            accounts: [],
+            configuration: UsageRefreshConfigurationStore.Snapshot(
+                hiddenServices: [.museCode], claudeAccounts: [], codexAccounts: []
+            ),
+            optedInServices: [.museCode],
+            health: [:]
+        )
+        XCTAssertFalse(candidates.contains { $0.service == .museCode })
+    }
+
+    func testAccountlessProvidersCarryTheirProviderWideHealthAndSnapshotOnly() throws {
+        let now = Fixtures.now
+        let record = ProviderParseHealthRecord(
+            provider: .kimiCode,
+            lastSuccess: now,
+            lastAttempt: now,
+            consecutiveFailures: 3,
+            lastFailureWasShapeMismatch: false,
+            consecutiveShapeMismatches: 0
+        )
+        let candidates = RoutingCandidateAssembler.assemble(
+            metrics: [.kimiCode: Fixtures.metrics(.kimiCode, session: Fixtures.limit(used: 10))],
+            accounts: [],
+            configuration: UsageRefreshConfigurationStore.Snapshot(
+                hiddenServices: [], claudeAccounts: [], codexAccounts: []
+            ),
+            health: [.kimiCode: record]
+        )
+        let kimi = try XCTUnwrap(candidates.first { $0.service == .kimiCode })
+        XCTAssertEqual(kimi.health, .failing)
+        XCTAssertNotNil(kimi.metrics)
+        XCTAssertEqual(Fixtures.route([kimi]).rejectionCodes, [.providerUnhealthy])
     }
 
     func testHiddenNewProvidersAreOmittedEvenWithCachedAccounts() {
@@ -645,9 +705,14 @@ final class RouteCLITests: XCTestCase {
         let candidates = RoutingCandidateAssembler.assemble(
             metrics: metrics, accounts: [], configuration: configuration, health: [:]
         )
-        XCTAssertEqual(Fixtures.route(candidates).chain, ["xai"])
+        // Only the account-managed providers are barred; xAI and the
+        // account-less providers keep their provider-wide snapshot.
         XCTAssertEqual(
-            candidates.filter { $0.service.supportsWorkloadRouting && $0.service != .xai }.map(\.isEnabled),
+            Set(Fixtures.route(candidates).chain),
+            ["xai", "kimi", "zai", "copilot", "claude-platform"]
+        )
+        XCTAssertEqual(
+            candidates.filter { [.claudeCode, .codexCli, .openRouter].contains($0.service) }.map(\.isEnabled),
             [false, false, false]
         )
     }

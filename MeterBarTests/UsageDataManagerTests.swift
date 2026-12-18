@@ -113,6 +113,9 @@ final class UsageDataManagerTests: XCTestCase {
     /// Stub provider whose access flag and fetch result are fully controlled.
     private final class StubProvider: SimpleUsageProviding, CodexUsageProviding {
         var hasAccess: Bool
+        /// Nil unless a test gives the stub a counter to record.
+        var latestUsageObservation: ProviderUsageObservation?
+        private(set) var persistedObservations: [ProviderUsageObservation] = []
         var result: Result<UsageMetrics, Error>
         var suspendsFetch = false
         var probe: ConcurrencyProbe?
@@ -137,6 +140,10 @@ final class UsageDataManagerTests: XCTestCase {
             }
             await probe?.recordFetch()
             return try result.get()
+        }
+
+        func didPersistUsageObservation(_ observation: ProviderUsageObservation) {
+            persistedObservations.append(observation)
         }
 
         func canAccess(account: CodexAccount) async -> Bool { hasAccess }
@@ -274,7 +281,8 @@ final class UsageDataManagerTests: XCTestCase {
         adaptivePowerState: @escaping @Sendable () -> AdaptiveRefreshPowerState = {
             .unconstrained
         },
-        demoMode: Bool = false
+        demoMode: Bool = false,
+        usageLedgerStore: ProviderUsageLedgerStore? = nil
     ) -> (manager: UsageDataManager, sharedStore: SharedDataStore) {
         let suiteName = "UsageDataManagerTests-\(UUID().uuidString)"
         createdSuiteNames.append(contentsOf: [suiteName, "\(suiteName)-vis"])
@@ -330,6 +338,7 @@ final class UsageDataManagerTests: XCTestCase {
             grokAccountStore: grokAccountStore,
             providerVisibilityStore: visibility,
             sharedStore: sharedStore,
+            usageLedgerStore: usageLedgerStore,
             preferences: cacheDefaults,
             cacheDefaults: cacheDefaults,
             parseHealthStore: parseHealthStore,
@@ -366,6 +375,46 @@ final class UsageDataManagerTests: XCTestCase {
     /// signal instead.
     private func waitForFetchStart(_ signal: XCTestExpectation) async {
         await fulfillment(of: [signal], timeout: 10)
+    }
+
+    // MARK: - Usage ledger
+
+    private func refreshRecordingUsage(in store: ProviderUsageLedgerStore) async -> StubProvider {
+        let cursor = StubProvider(hasAccess: true, result: .success(MetricsFixtures.cursor()))
+        cursor.latestUsageObservation = ProviderUsageObservation(
+            provider: .xai,
+            unit: .usd,
+            runningTotal: 10,
+            startsNewSeries: true,
+            observedAt: Date()
+        )
+        let (manager, _) = makeManager(
+            codex: StubProvider(hasAccess: false, result: .failure(StubError.fetchFailed)),
+            cursor: cursor,
+            enabling: [.xai],
+            usageLedgerStore: store
+        )
+        _ = await manager.refreshAll()
+        return cursor
+    }
+
+    func testProviderIsToldWhenItsObservationIsPersisted() async {
+        let store = ProviderUsageLedgerStore(directory: tempDirectory.appendingPathComponent("ledger"))
+
+        let cursor = await refreshRecordingUsage(in: store)
+
+        XCTAssertEqual(store.load().entries.map(\.lastObservedTotal), [10])
+        XCTAssertEqual(cursor.persistedObservations, [cursor.latestUsageObservation])
+    }
+
+    func testProviderIsNotToldWhenTheLedgerCannotBeSaved() async throws {
+        let blocker = tempDirectory.appendingPathComponent("not-a-directory")
+        try Data().write(to: blocker)
+
+        let cursor = await refreshRecordingUsage(in: ProviderUsageLedgerStore(directory: blocker))
+
+        XCTAssertEqual(cursor.fetchCount, 1)
+        XCTAssertEqual(cursor.persistedObservations, [])
     }
 
     // MARK: - Demo mode

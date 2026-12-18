@@ -43,6 +43,16 @@ nonisolated struct ProviderUsageLedgerStore: Sendable {
         try Self.save(ledger, to: fileURL)
     }
 
+    /// Folds `observations` into the stored ledger and saves it, returning the
+    /// ones it accepted. Throws when the save fails, in which case none is stored.
+    @discardableResult
+    func record(_ observations: [ProviderUsageObservation]) throws -> [ProviderUsageObservation] {
+        var ledger = load()
+        let accepted = observations.filter { ledger.record($0) }
+        try save(ledger)
+        return accepted
+    }
+
     /// `.secondsSince1970`, pinned on both sides, matching `CostScanCacheStore`.
     ///
     /// Pinned rather than left to independently defaulted instances that only

@@ -47,8 +47,8 @@ enum CostSummaryBuilder {
     /// Both use fixed locations with no account list, so tests inject a home.
     ///
     /// `usageLedger` carries the providers that have no corpus to scan at all.
-    /// OpenRouter publishes a running counter and no session log, so its rows
-    /// come from MeterBar's own poll history rather than from disk —
+    /// OpenRouter, GitHub Copilot and Claude Platform publish a running spend
+    /// counter and no session log, so their rows come from MeterBar's own poll history rather than from disk —
     /// see `ProviderUsageLedger`. It arrives pre-filtered to the enabled
     /// services (there is no `CostScanProvider` case to test against, and adding
     /// one would drag a poll into the byte-offset deferral machinery it has no

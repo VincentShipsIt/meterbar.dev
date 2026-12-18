@@ -174,7 +174,7 @@ final class ProviderCapabilitiesTests: XCTestCase {
         XCTAssertTrue(ServiceType.claudePlatform.isOptInByDefault)
         XCTAssertFalse(ServiceType.claudePlatform.hasStatusPage)
         XCTAssertNil(ServiceType.claudePlatform.statusPageURL)
-        XCTAssertFalse(ServiceType.claudePlatform.supportsWorkloadRouting)
+        XCTAssertTrue(ServiceType.claudePlatform.supportsWorkloadRouting)
         XCTAssertFalse(ServiceType.claudePlatform.assetName.isEmpty)
         XCTAssertTrue(UsageNotificationCoordinator.flatNotificationServices.contains(.claudePlatform))
         XCTAssertTrue(QuotaEventSnapshotCatalog.flatProviders.contains(.claudePlatform))
@@ -197,7 +197,7 @@ final class ProviderCapabilitiesTests: XCTestCase {
         XCTAssertTrue(ServiceType.antigravity.isOptInByDefault)
         XCTAssertFalse(ServiceType.antigravity.hasStatusPage)
         XCTAssertNil(ServiceType.antigravity.statusPageURL)
-        XCTAssertFalse(ServiceType.antigravity.supportsWorkloadRouting)
+        XCTAssertTrue(ServiceType.antigravity.supportsWorkloadRouting)
         XCTAssertEqual(ServiceType.antigravity.cliIdentifier, "antigravity")
         XCTAssertFalse(ServiceType.antigravity.assetName.isEmpty)
         XCTAssertTrue(UsageNotificationCoordinator.flatNotificationServices.contains(.antigravity))
@@ -527,8 +527,11 @@ final class ProviderCapabilitiesTests: XCTestCase {
         XCTAssertEqual(scanned.count, Set(scanned).count)
     }
 
-    func testOnlyOpenRouterHistoryComesFromThePolledLedger() {
-        XCTAssertEqual(ServiceType.allCases.filter { $0.usageHistorySource == .polledLedger }, [.openRouter])
+    func testProvidersThatPublishASpendCounterUseThePolledLedger() {
+        XCTAssertEqual(
+            Set(ServiceType.allCases.filter { $0.usageHistorySource == .polledLedger }),
+            [.openRouter, .githubCopilot, .claudePlatform]
+        )
     }
 
     func testShareSourceLabelsIncludeEveryLocalLogProvider() {
