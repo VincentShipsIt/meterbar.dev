@@ -120,8 +120,11 @@ public enum RoutingCostClass: Equatable, Sendable {
     /// Pay-per-use credit: every request draws down real money.
     case metered
 
+    /// Currency-valued providers (OpenRouter credit, a Copilot spend budget,
+    /// Claude Platform prepaid API credit) draw down real money; the rest
+    /// spend a flat plan's included quota.
     public static func of(_ service: ServiceType) -> RoutingCostClass {
-        service == .openRouter ? .metered : .included
+        service.usesCurrencyValueStyle ? .metered : .included
     }
 }
 
@@ -258,6 +261,16 @@ public enum WorkloadRouter {
             return reject(
                 .noQuotaWindow,
                 "\(subject(candidate)) reported a malformed session or weekly quota window",
+                freshness: freshness
+            )
+        }
+        // A balance (`.remainder`) or an unlimited plan carries a total but no
+        // meter to draw down; reading it as a percent would invent headroom, so
+        // it can never be the window a route is judged on.
+        guard blockingLimits.allSatisfy(\.hasDepletingMeter) else {
+            return reject(
+                .noQuotaWindow,
+                "\(subject(candidate)) reported a balance but no depleting session or weekly quota window",
                 freshness: freshness
             )
         }

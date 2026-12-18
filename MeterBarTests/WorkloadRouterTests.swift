@@ -9,88 +9,181 @@ import XCTest
 final class WorkloadRouterTests: XCTestCase {
     private typealias Fixtures = RoutingFixtures
 
+    /// The providers that have no per-account identity: one provider-wide
+    /// snapshot each, enabled by visibility alone.
+    private static let accountlessProviders: [ServiceType] = [
+        .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform, .antigravity,
+    ]
+
+    /// A balance with no depleting quota behind it: the shape a Claude Platform
+    /// balance without a readable grant, or an unlimited plan, reports.
+    private static func balanceOnly(_ reading: UsageLimit.Reading = .remainder) -> UsageLimit {
+        UsageLimit(used: 0, total: 40, resetTime: nil, reading: reading)
+    }
+
     func testWorkloadRoutingCapabilityIsExplicitForEveryTrackedProvider() {
-        let supported: Set<ServiceType> = [.claudeCode, .codexCli, .xai, .openRouter]
         XCTAssertEqual(ServiceType.allCases.count, 10)
         for service in ServiceType.allCases {
-            XCTAssertEqual(service.supportsWorkloadRouting, supported.contains(service), service.rawValue)
+            XCTAssertTrue(service.supportsWorkloadRouting, service.rawValue)
         }
     }
 
-    func testNewProvidersCannotBypassTheSharedRoutingCapability() {
-        for service in [ServiceType.kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform, .antigravity] {
-            for cost in [RoutingCostPreference.headroom, .balanced, .cost] {
-                let policy = Fixtures.policy {
-                    $0.providerPreference = [service]
-                    $0.providerScope = .preferredOnly
-                    $0.minimumRemainingPercent = 0
-                    $0.allowsEstimatedQuota = true
-                    $0.costPreference = cost
-                }
-                let decision = Fixtures.route(policy, [Fixtures.candidate(service, used: 0)])
-                XCTAssertEqual(decision.rejected.map(\.code.rawValue), ["provider_unsupported"])
-                XCTAssertEqual(decision.exitCode, 11)
-                XCTAssertTrue(decision.chain.isEmpty)
-            }
+    func testEveryAccountlessProviderIsRecommendedWhenItsQuotaIsHealthy() {
+        for service in Self.accountlessProviders {
+            let decision = Fixtures.route([Fixtures.candidate(service, used: 30)])
+            XCTAssertEqual(decision.outcome, .recommended, service.rawValue)
+            XCTAssertEqual(decision.recommendation?.provider, service.cliIdentifier, service.rawValue)
+            XCTAssertNil(decision.recommendation?.account, service.rawValue)
+            XCTAssertEqual(decision.exitCode, 0, service.rawValue)
         }
     }
 
-    func testCapabilityRejectionPrecedesPolicyQuotaAndHealthButNotDisablement() {
-        let policy = Fixtures.policy {
-            $0.providerScope = .preferredOnly
-            $0.providerPreference = [.claudeCode]
-        }
-        for service in [ServiceType.kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform, .antigravity] {
-            let candidates = [
-                RoutingCandidate(service: service, metrics: nil),
-                Fixtures.candidate(service, session: Fixtures.limit(used: .nan)),
-                Fixtures.candidate(service, used: 100, age: 20000, health: .failing),
-            ]
-            for candidate in candidates {
-                XCTAssertEqual(
-                    Fixtures.route(policy, [candidate]).rejected.map(\.code.rawValue),
-                    ["provider_unsupported"]
-                )
-            }
+    func testAccountlessProvidersAreRejectedWhenDisabledStaleExhaustedOrMissing() {
+        for service in Self.accountlessProviders {
             XCTAssertEqual(
                 Fixtures.route([Fixtures.candidate(service, enabled: false)]).rejectionCodes,
-                [.providerDisabled]
+                [.providerDisabled], service.rawValue
+            )
+            XCTAssertEqual(
+                Fixtures.route([Fixtures.candidate(service, age: 20000)]).rejectionCodes,
+                [.snapshotStale], service.rawValue
+            )
+            XCTAssertEqual(
+                Fixtures.route([Fixtures.candidate(service, used: 100)]).rejectionCodes,
+                [.quotaExhausted], service.rawValue
+            )
+            XCTAssertEqual(
+                Fixtures.route([RoutingCandidate(service: service, metrics: nil)]).rejectionCodes,
+                [.snapshotMissing], service.rawValue
+            )
+            XCTAssertEqual(
+                Fixtures.route([Fixtures.candidate(service, used: 30, health: .failing)]).rejectionCodes,
+                [.providerUnhealthy], service.rawValue
             )
         }
     }
 
-    func testUnsupportedProvidersNeverEnterRankingFallbacksOrCostReasons() {
-        let supported = [Fixtures.candidate(.claudeCode, used: 30), Fixtures.candidate(.codexCli, used: 40)]
-        let expected = Fixtures.route(supported)
-        let unsupported = [ServiceType.kimiCode, .zaiCodingPlan, .githubCopilot, .museCode].map {
-            Fixtures.candidate($0, used: 0)
+    func testABalanceWithNoDepletingQuotaIsNeverRoutingHeadroom() {
+        for service in ServiceType.allCases {
+            for reading in [UsageLimit.Reading.remainder, .unlimited] {
+                let asSession = Fixtures.candidate(service, session: Self.balanceOnly(reading))
+                let asWeekly = RoutingCandidate(
+                    service: service,
+                    metrics: Fixtures.metrics(service, weekly: Self.balanceOnly(reading))
+                )
+                for candidate in [asSession, asWeekly] {
+                    let decision = Fixtures.route([candidate])
+                    XCTAssertEqual(decision.rejectionCodes, [.noQuotaWindow], "\(service.rawValue) \(reading)")
+                    XCTAssertEqual(decision.exitCode, 12)
+                    XCTAssertTrue(decision.chain.isEmpty)
+                }
+            }
         }
-        let decision = Fixtures.route(unsupported + supported)
-        XCTAssertEqual(decision.recommendation, expected.recommendation)
-        XCTAssertEqual(decision.fallbacks, expected.fallbacks)
-        XCTAssertEqual(decision.rejected.map(\.code.rawValue), Array(repeating: "provider_unsupported", count: 4))
-        XCTAssertEqual(decision, Fixtures.route((unsupported + supported).reversed()))
     }
 
-    func testUnsupportedCapabilityKeepsMixedOutcomeAggregation() {
-        let missing = RoutingCandidate(service: .claudeCode, metrics: nil)
-        XCTAssertEqual(Fixtures.route([missing]).exitCode, 12)
-        let unsupported = Fixtures.candidate(.githubCopilot, used: 0)
-        XCTAssertEqual(Fixtures.route([missing, unsupported]).exitCode, 11)
-        XCTAssertEqual(Fixtures.route([unsupported]).exitCode, 11)
+    func testABalanceNextToARealQuotaWindowRejectsTheWholeCandidate() {
+        let candidate = RoutingCandidate(
+            service: .claudePlatform,
+            metrics: Fixtures.metrics(
+                .claudePlatform, session: Fixtures.limit(used: 10), weekly: Self.balanceOnly()
+            )
+        )
+        XCTAssertEqual(Fixtures.route([candidate]).rejectionCodes, [.noQuotaWindow])
     }
 
-    func testUnsupportedProviderRejectionsNeverExposeInjectedAccountLabels() throws {
-        let candidates = [ServiceType.kimiCode, .zaiCodingPlan, .githubCopilot, .museCode].map {
-            Fixtures.account($0, id: Fixtures.uuid(42), name: "PrivateBillingSubject", used: 0)
+    func testAToolOnlyOrSecondaryPoolQuotaIsNotRoutingHeadroom() {
+        for service in Self.accountlessProviders {
+            let decision = Fixtures.route([RoutingCandidate(
+                service: service,
+                metrics: Fixtures.metrics(service, additional: [Fixtures.limit(used: 0)])
+            )])
+            XCTAssertEqual(decision.rejectionCodes, [.noQuotaWindow], service.rawValue)
         }
-        let decision = Fixtures.route(candidates)
-        XCTAssertTrue(decision.rejected.allSatisfy { $0.account == nil })
+    }
+
+    func testCurrencyValuedProvidersAreMeteredAndSubscriptionProvidersAreIncluded() {
+        for service in ServiceType.allCases {
+            XCTAssertEqual(
+                RoutingCostClass.of(service),
+                service.usesCurrencyValueStyle ? .metered : .included,
+                service.rawValue
+            )
+        }
+        XCTAssertEqual(RoutingCostClass.of(.openRouter), .metered)
+        XCTAssertEqual(RoutingCostClass.of(.claudePlatform), .metered)
+        XCTAssertEqual(RoutingCostClass.of(.githubCopilot), .metered)
+        XCTAssertEqual(RoutingCostClass.of(.kimiCode), .included)
+        XCTAssertEqual(RoutingCostClass.of(.antigravity), .included)
+
+        let cost = Fixtures.policy { $0.costPreference = .cost }
+        let decision = Fixtures.route(cost, [
+            Fixtures.candidate(.claudePlatform, used: 0),
+            Fixtures.candidate(.kimiCode, used: 20),
+        ])
+        XCTAssertEqual(decision.recommendation?.provider, "kimi")
+        XCTAssertTrue(decision.fallbacks.first?.reasons.contains { $0.code == .meteredUsage } == true)
+    }
+
+    func testAccountlessProvidersRouteUnderEveryAccountScope() {
+        let work = RoutingAccountRef(provider: .claudeCode, accountID: Fixtures.uuid(1))
+        for service in Self.accountlessProviders {
+            for selection in [RoutingAccountSelection.automatic, .restricted, .preferred] {
+                let policy = Fixtures.policy {
+                    $0.accountSelection = selection
+                    $0.accounts = [work]
+                }
+                let decision = Fixtures.route(policy, [Fixtures.candidate(service, used: 30)])
+                XCTAssertEqual(decision.outcome, .recommended, "\(service.rawValue) \(selection)")
+            }
+        }
+    }
+
+    func testPreferredOnlyPoliciesDoNotAdmitProvidersTheyNeverListed() {
+        let policy = Fixtures.policy {
+            $0.providerScope = .preferredOnly
+            $0.providerPreference = [.claudeCode]
+        }
+        let candidates = [Fixtures.candidate(.claudeCode, used: 60)]
+            + Self.accountlessProviders.map { Fixtures.candidate($0, used: 0) }
+        let decision = Fixtures.route(policy, candidates)
+        XCTAssertEqual(decision.chain, ["claude"])
+        XCTAssertEqual(
+            decision.rejectionCodes,
+            Array(repeating: .providerNotPermitted, count: Self.accountlessProviders.count)
+        )
+    }
+
+    func testAnySavedPreferenceListKeepsItsMeaningAndOrder() {
+        let policy = Fixtures.policy {
+            $0.providerScope = .preferredOnly
+            $0.providerPreference = [.codexCli, .kimiCode]
+        }
+        let decision = Fixtures.route(policy, [
+            Fixtures.candidate(.kimiCode, used: 40),
+            Fixtures.candidate(.codexCli, used: 40),
+            Fixtures.candidate(.claudeCode, used: 0),
+        ])
+        XCTAssertEqual(decision.chain.first, "codex")
+        XCTAssertEqual(decision.chain, ["codex", "kimi"])
+        XCTAssertEqual(decision.rejectionCodes, [.providerNotPermitted])
+    }
+
+    func testRoutingNeverInventsAnAccountForAccountlessProviders() throws {
+        let decision = Fixtures.route(Self.accountlessProviders.map { Fixtures.candidate($0, used: 20) })
+        XCTAssertNil(decision.recommendation?.account)
+        XCTAssertTrue(decision.fallbacks.allSatisfy { $0.account == nil })
         let json = try String(decoding: JSONEncoder().encode(decision), as: UTF8.self)
         XCTAssertFalse(json.contains("PrivateBillingSubject"))
-        XCTAssertFalse(json.contains(Fixtures.uuid(42).uuidString))
-        XCTAssertFalse(json.contains("included_quota"))
-        XCTAssertFalse(json.contains("metered_usage"))
+    }
+
+    func testMixedOutcomeAggregationStillSeparatesDataProblemsFromRestrictions() {
+        let missing = RoutingCandidate(service: .claudeCode, metrics: nil)
+        XCTAssertEqual(Fixtures.route([missing]).exitCode, 12)
+        let disabled = Fixtures.candidate(.githubCopilot, used: 0, enabled: false)
+        XCTAssertEqual(Fixtures.route([missing, disabled]).exitCode, 11)
+        XCTAssertEqual(Fixtures.route([disabled]).exitCode, 11)
+        let balance = Fixtures.candidate(.claudePlatform, session: Self.balanceOnly())
+        XCTAssertEqual(Fixtures.route([missing, balance]).exitCode, 12)
     }
 
     // MARK: - Ranking

@@ -12,13 +12,20 @@ nonisolated enum RoutingCandidateAssembler {
     ///   - accounts: per-account snapshots (`loadAccountMetrics()`).
     ///   - configuration: which providers are hidden and which accounts exist
     ///     and are enabled. `nil` when the app has never written it, in which
-    ///     case nothing is known to be hidden. Providers without routing
-    ///     support stay disabled until a readable configuration confirms visibility.
+    ///     case nothing is known to be hidden. Providers without an account
+    ///     list stay disabled until a readable configuration confirms
+    ///     visibility.
+    ///   - optedInServices: the app's positive opt-in record. Providers in
+    ///     `ProviderEnablement.explicitOptInServices` need their entry here as
+    ///     well as visibility, because a visibility file written by an older
+    ///     app build cannot list them as hidden. `nil` (never written or
+    ///     unreadable) keeps those providers disabled.
     ///   - health: persisted fetch and parse health per provider.
     static func assemble(
         metrics: [ServiceType: UsageMetrics],
         accounts: [AccountUsageSnapshot],
         configuration: UsageRefreshConfigurationStore.Snapshot?,
+        optedInServices: Set<ServiceType>? = nil,
         health: [ServiceType: ProviderParseHealthRecord]
     ) -> [RoutingCandidate] {
         let hidden = configuration?.hiddenServices ?? []
@@ -27,10 +34,16 @@ nonisolated enum RoutingCandidateAssembler {
         let services = ServiceType.allCases.sorted { $0.sortOrder < $1.sortOrder }
         for service in services where !hidden.contains(service) {
             let serviceHealth = routingHealth(health[service])
-            if !service.supportsWorkloadRouting {
+            if !hasAccountList(service) {
+                // One provider-wide snapshot and no account identity. Being
+                // visible is the enabled signal; a legacy or unreadable
+                // configuration confirms nothing, so the provider stays out
+                // of every recommendation until one is readable.
                 candidates.append(RoutingCandidate(
                     service: service,
-                    isEnabled: configuration != nil,
+                    isEnabled: isAccountlessProviderEnabled(
+                        service, configuration: configuration, optedIn: optedInServices
+                    ),
                     metrics: metrics[service],
                     health: serviceHealth
                 ))
@@ -103,6 +116,39 @@ nonisolated enum RoutingCandidateAssembler {
             return .failing
         }
         return record.consecutiveFailures > 0 ? .degraded : .healthy
+    }
+
+    /// Whether the provider keeps a user-managed account list, which is what
+    /// `configuredAccounts(for:in:)` reads. The others are provider-wide.
+    private static func hasAccountList(_ service: ServiceType) -> Bool {
+        switch service {
+        case .claudeCode,
+             .codexCli,
+             .xai,
+             .openRouter:
+            true
+        case .kimiCode,
+             .zaiCodingPlan,
+             .githubCopilot,
+             .museCode,
+             .claudePlatform,
+             .antigravity:
+            false
+        }
+    }
+
+    private static func isAccountlessProviderEnabled(
+        _ service: ServiceType,
+        configuration: UsageRefreshConfigurationStore.Snapshot?,
+        optedIn: Set<ServiceType>?
+    ) -> Bool {
+        guard configuration != nil else {
+            return false
+        }
+        guard ProviderEnablement.explicitOptInServices.contains(service) else {
+            return true
+        }
+        return optedIn?.contains(service) == true
     }
 
     private struct ConfiguredAccount {

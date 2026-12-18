@@ -120,14 +120,16 @@ final class RoutingPolicyEditorTests: XCTestCase {
         )
     }
 
-    func testPreferredOnlyWithOnlyProvidersThatCannotRouteCannotSave() {
+    func testPreferredOnlyWithOnlyAccountlessProvidersCanSave() {
+        // Kimi has no account list, but it is routable, so a list naming only
+        // it is a valid preferred-only policy.
         var editor = editor()
         editor.edit(.review) {
             $0.providerScope = .preferredOnly
             $0.providerPreference = [.kimiCode]
         }
 
-        XCTAssertNotNil(editor.saveBlockedReason)
+        XCTAssertNil(editor.saveBlockedReason)
     }
 
     func testPreferredOnlyWithARoutableProviderCanSave() {
@@ -289,17 +291,26 @@ final class RoutingPolicyEditorTests: XCTestCase {
 
     // MARK: Accounts
 
-    func testAccountOptionsComeFromCandidatesOfRoutableProvidersAndAreLabelled() {
+    func testAccountOptionsComeFromCandidatesThatCarryAnAccountAndAreLabelled() {
         let id = UUID()
         let options = RoutingPolicyEditor.accountOptions(from: [
             RoutingCandidate(service: .claudeCode, accountID: id, accountName: "Work", metrics: nil),
             RoutingCandidate(service: .claudeCode, metrics: nil),
-            RoutingCandidate(service: .kimiCode, accountID: UUID(), accountName: "Nope", metrics: nil),
+            // Provider-wide candidates (no account) never become account options.
+            RoutingCandidate(service: .kimiCode, metrics: nil),
+            RoutingCandidate(service: .antigravity, metrics: nil),
         ])
 
         XCTAssertEqual(options.count, 1)
         XCTAssertEqual(options.first?.ref, RoutingAccountRef(provider: .claudeCode, accountID: id))
         XCTAssertEqual(options.first?.label, "Work")
+    }
+
+    func testEveryProviderIsOfferedInThePreferenceList() {
+        XCTAssertEqual(
+            Set(ServiceType.allCases.filter(\.supportsWorkloadRouting)),
+            Set(ServiceType.allCases)
+        )
     }
 
     func testTogglingAnAccountAddsAndRemovesItWithoutDuplicates() {
