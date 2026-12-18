@@ -264,6 +264,27 @@ final class MuseCostScannerTests: XCTestCase {
         XCTAssertTrue(summary(enabled: [], home: home).costs.isEmpty)
     }
 
+    /// Cached totals are dropped only when the folder is known to be gone.
+    func testARootThatCannotBeCheckedKeepsItsCachedTotals() throws {
+        let parent = try makeDirectory()
+        let root = parent.appendingPathComponent("sessions", isDirectory: true)
+        let store = CostScanCacheStore(directory: try makeDirectory())
+        try write([completed(input: 100, output: 1)], in: root)
+        func scan() {
+            let session = CostScanSession(cutoff: CostWindow.start(days: 30), options: .unlimited, store: store)
+            _ = MuseCostScanner.scanRoots([root], session: session)
+            _ = session.persist()
+        }
+        scan()
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: parent.path)
+        addTeardownBlock {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: parent.path)
+        }
+
+        scan()
+        XCTAssertEqual(store.loadMuse().records.count, 1)
+    }
+
     func testAMissingRootPublishesNoRow() throws {
         XCTAssertNil(scanCost(try makeDirectory().appendingPathComponent("absent")))
     }

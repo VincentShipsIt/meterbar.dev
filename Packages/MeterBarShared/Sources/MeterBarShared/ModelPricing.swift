@@ -407,6 +407,9 @@ public enum ModelPricing {
         return trimmed
     }
 
+    /// The fallback entry for a Claude name that matches no known family.
+    private static let unknownClaudeKey = "default"
+
     /// Model name → table key. Split out from the rate lookup so routing stays
     /// one decision and every key resolves through the same dated path.
     private static func claudeKey(for model: String?) -> String {
@@ -430,7 +433,7 @@ public enum ModelPricing {
             if normalized.contains("4") { return "claude-sonnet-4" }
             return "claude-sonnet"
         }
-        return "default"
+        return unknownClaudeKey
     }
 
     // MARK: - OpenAI admin-usage-API models (issue #554)
@@ -502,7 +505,10 @@ public enum ModelPricing {
     public static func resolveAntigravity(for model: String?, at timestamp: Date = Date()) -> ResolvedPricing? {
         guard let model else { return nil }
         let normalized = normalizeGeminiModel(model)
-        if normalized.contains("claude-") { return resolveClaude(for: normalized, at: timestamp) }
+        if normalized.hasPrefix("claude-") {
+            let key = claudeKey(for: normalized)
+            return key == unknownClaudeKey ? nil : resolve(key: key, at: timestamp)
+        }
         guard normalized.hasPrefix("gemini-") else { return nil }
         return table[normalized]?.resolve(at: timestamp)
     }

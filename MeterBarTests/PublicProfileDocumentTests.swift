@@ -277,6 +277,26 @@ final class PublicProfileDocumentTests: XCTestCase {
         }
     }
 
+    /// These logs can hold any string as the model, so only a model with a
+    /// published price is known to be a public name.
+    func testOnlyKnownAntigravityAndMuseModelsArePublished() {
+        let expected: [(ServiceType, String, Bool)] = [
+            (.antigravity, "gemini-4-hydrogen-tiered-xhigh", true),
+            (.antigravity, "acme-project", false),
+            (.antigravity, "acme-claude-opus", false),
+            (.museCode, "muse-wonder-1.0", true),
+            (.museCode, "muse-acme", false),
+            (.claudeCode, "claude-opus-5-5", true),
+        ]
+        for (provider, name, isPublished) in expected {
+            XCTAssertEqual(
+                PublicProfileDocument.publishableModelName(name, provider: provider),
+                isPublished ? name : nil,
+                name
+            )
+        }
+    }
+
     /// The whole document may only ever contain these keys. A new field has to
     /// be added here on purpose, which is the point.
     func testDocumentContainsOnlyAllowlistedKeys() throws {

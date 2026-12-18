@@ -179,8 +179,9 @@ Version 1 shape:
 
 `providers` holds one entry for each provider whose local session logs recorded usage in the
 period: `claude`, `codex`, `xai`, `muse-code`, and `antigravity`, plus `openrouter`, `copilot`, and
-`claude-platform` from their polled spend. Tokens from a model with no verified price are included with no cost, so
-`estimatedCostUSD` can be lower than the real figure. Antigravity and Muse Code logs name no
+`claude-platform` from their polled spend. Antigravity and Muse Code tokens from a model with no verified price are
+included with no cost, so `estimatedCostUSD` can be lower than the real figure. An unrecognized
+Claude or Codex model is estimated at a default rate. Antigravity and Muse Code logs name no
 project, so their usage has no project attribution.
 
 With `--days`, MeterBar derives the response from cached daily rows without rescanning logs.

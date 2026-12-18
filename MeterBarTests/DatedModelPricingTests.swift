@@ -298,7 +298,7 @@ final class DatedModelPricingTests: XCTestCase {
     }
 
     func testModelsWithoutAVerifiedPriceHaveNone() {
-        for model in [nil, "", "gemini-9", "gpt-5.5", "muse-wonder-1.0"] {
+        for model in [nil, "", "gemini-9", "gpt-5.5", "muse-wonder-1.0", "claude-new-unpriced"] {
             XCTAssertNil(ModelPricing.resolveAntigravity(for: model), model ?? "nil")
         }
         for model in [nil, "muse-spark-1.3", "muse-wonder-1.0-contributor", "gemini-4-neon"] {

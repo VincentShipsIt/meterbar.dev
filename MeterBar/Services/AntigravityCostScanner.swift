@@ -53,16 +53,23 @@ enum AntigravityCostScanner {
             let brain = home.appendingPathComponent("brain", isDirectory: true)
             for conversation in subdirectories(of: brain, roots: &roots) {
                 let logs = conversation.appendingPathComponent(".system_generated/logs", isDirectory: true)
-                if CostScanFileSystem.isLocalDirectory(logs) { roots.directories.append(logs) }
+                if CostScanFileSystem.isLocalDirectory(logs) {
+                    roots.directories.append(logs)
+                } else if CostScanFileSystem.isUncheckable(logs) {
+                    roots.isComplete = false
+                }
             }
         }
         return roots
     }
 
-    /// A missing directory is simply not installed. One that exists but cannot
-    /// be listed marks the result incomplete.
+    /// A missing directory is simply not installed. One that cannot be checked
+    /// or listed marks the result incomplete.
     nonisolated private static func subdirectories(of directory: URL, roots: inout LogRoots) -> [URL] {
-        guard CostScanFileSystem.isLocalDirectory(directory) else { return [] }
+        guard CostScanFileSystem.isLocalDirectory(directory) else {
+            if CostScanFileSystem.isUncheckable(directory) { roots.isComplete = false }
+            return []
+        }
         guard let children = try? FileManager.default.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: nil,

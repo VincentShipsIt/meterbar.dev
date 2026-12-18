@@ -287,6 +287,30 @@ final class AntigravityCostScannerTests: XCTestCase {
         XCTAssertEqual(store.loadAntigravity().records.count, 1)
     }
 
+    /// A folder that cannot even be checked is not a missing one.
+    func testALogFolderThatCannotBeCheckedIsIncompleteAndKeepsItsCachedTotals() throws {
+        for locked in [".gemini/antigravity", ".gemini/antigravity/brain/a"] {
+            let home = try makeHome()
+            let store = CostScanCacheStore(directory: try makeHome())
+            try write([step(1, input: 100, cached: 0, output: 1)], conversation: "a", home: home)
+            let first = CostScanSession(cutoff: CostWindow.start(days: 30), options: .unlimited, store: store)
+            _ = scan(home: home, session: first)
+            _ = first.persist()
+            let folder = home.appendingPathComponent(locked)
+            try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: folder.path)
+            addTeardownBlock {
+                try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+            }
+
+            XCTAssertFalse(AntigravityCostScanner.logRoots(home: home).isComplete, locked)
+            let second = CostScanSession(cutoff: CostWindow.start(days: 30), options: .unlimited, store: store)
+            _ = scan(home: home, session: second)
+            _ = second.persist()
+
+            XCTAssertEqual(store.loadAntigravity().records.count, 1, locked)
+        }
+    }
+
     // MARK: - Summary wiring
 
     func testSummaryIncludesAntigravityOnlyWhenEnabled() throws {
