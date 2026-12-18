@@ -383,10 +383,16 @@ class UsageDataManager: ObservableObject {
         async let simpleFetch = refreshSimpleProviders()
 
         let claudeResult = await claudeFetch
-        let codexResult = await codexFetch
-        let grokResult = await grokFetch
+        let fetchedCodex = await codexFetch
+        let fetchedGrok = await grokFetch
         let openRouterResult = await openRouterFetch
         let simpleResults = await simpleFetch
+        let codexResult = fetchedCodex.map {
+            acceptedAccountFetch($0, for: .codexCli, revisions: codexAccountStore.credentialRevisions)
+        }
+        let grokResult = fetchedGrok.map {
+            acceptedAccountFetch($0, for: .xai, revisions: grokAccountStore.credentialRevisions)
+        }
 
         var nextFailures = refreshFailures
         for service: ServiceType in [.claudeCode, .codexCli, .openRouter] {
@@ -1075,15 +1081,7 @@ class UsageDataManager: ObservableObject {
     /// xAI's per-service refresh: the Grok accounts and the Cursor dashboard
     /// are polled together and folded by `XAIUsageMerger`.
     private func refreshedXAIMetrics() async throws -> UsageMetrics {
-        let fetch = await fetchGrokAccountMetrics()
-        grokAccountMetrics = mergeAccountMetrics(
-            fetched: fetch.metrics,
-            current: grokAccountMetrics,
-            startGenerations: fetch.metricsGenerationAtStart,
-            currentGenerations: grokAccountMetricsGeneration
-        )
-        installAccountFailures(fetch, for: .xai)
-
+        let fetched = await fetchGrokAccountMetrics()
         var cursor: UsageMetrics?
         var cursorFailure: Error?
         if hasProviderAccess(.xai) {
@@ -1099,6 +1097,15 @@ class UsageDataManager: ObservableObject {
         } else {
             lastCursorMetrics = nil
         }
+
+        let fetch = acceptedAccountFetch(fetched, for: .xai, revisions: grokAccountStore.credentialRevisions)
+        grokAccountMetrics = mergeAccountMetrics(
+            fetched: fetch.metrics,
+            current: grokAccountMetrics,
+            startGenerations: fetch.metricsGenerationAtStart,
+            currentGenerations: grokAccountMetricsGeneration
+        )
+        installAccountFailures(fetch, for: .xai)
 
         let grok = representativeGrokMetrics(from: grokAccountMetrics)
         if let merged = XAIUsageMerger.merge(grok: grok, cursor: cursor) {
@@ -1123,7 +1130,8 @@ class UsageDataManager: ObservableObject {
             installAccountFailures(fetch, for: service)
             if let representative = representativeClaudeCodeMetrics(from: fetch.metrics) { return representative }
         case .codexCli:
-            let fetch = await fetchCodexAccountMetrics()
+            let fetched = await fetchCodexAccountMetrics()
+            let fetch = acceptedAccountFetch(fetched, for: service, revisions: codexAccountStore.credentialRevisions)
             codexAccountMetrics = mergeAccountMetrics(
                 fetched: fetch.metrics,
                 current: codexAccountMetrics,
@@ -1514,9 +1522,9 @@ class UsageDataManager: ObservableObject {
     /// `@unchecked Sendable` for the same reason as `IndexedFetch`: main-actor
     /// state that never actually leaves the main actor, carrying an `any Error`.
     private struct AccountFetchResult: @unchecked Sendable {
-        let metrics: [UUID: UsageMetrics]
-        let successCount: Int
-        let firstFailure: Error?
+        var metrics: [UUID: UsageMetrics]
+        var successCount: Int
+        var firstFailure: Error?
         var failures: [UUID: Error] = [:]
         var successfulAccountIDs: Set<UUID> = []
         /// Claude-only; defaulted because the Codex path shares this type and
@@ -1528,6 +1536,32 @@ class UsageDataManager: ObservableObject {
         /// then fall back to a plain whole-dictionary replace. See
         /// `mergeAccountMetrics`.
         var metricsGenerationAtStart: [UUID: UInt64]?
+        var credentialRevisionsAtStart: [UUID: CredentialRevision] = [:]
+    }
+
+    /// Check after all sibling fetches finish. A directory can change while
+    /// another provider is still pending, even after this response arrived.
+    private func acceptedAccountFetch(
+        _ fetched: AccountFetchResult,
+        for service: ServiceType,
+        revisions: [UUID: CredentialRevision]
+    ) -> AccountFetchResult {
+        var result = fetched
+        for (id, revision) in revisions where fetched.credentialRevisionsAtStart[id] != revision {
+            if result.metrics.removeValue(forKey: id) != nil, result.failures[id] == nil {
+                result.successCount -= 1
+            }
+            result.successfulAccountIDs.remove(id)
+            if result.failures.removeValue(forKey: id) != nil {
+                result.firstFailure = result.failures.values.first
+            }
+        }
+        if result.successCount > 0 {
+            parseHealthStore.recordSuccess(service)
+        } else if let failure = result.firstFailure {
+            parseHealthStore.recordFailure(service, error: failure)
+        }
+        return result
     }
 
     /// Sentinel that lets the `canAccess` probe move inside the concurrent leg
@@ -1659,6 +1693,7 @@ class UsageDataManager: ObservableObject {
         // snapshot to the generation at commit time and keeps the redemption
         // instead of overwriting it with this fetch's now-stale result.
         let metricsGenerationAtStart = codexAccountMetricsGeneration
+        let revisions = codexAccountStore.credentialRevisions
         var refreshedMetrics: [UUID: UsageMetrics] = [:]
         var firstFailure: Error?
         var failures: [UUID: Error] = [:]
@@ -1694,19 +1729,14 @@ class UsageDataManager: ObservableObject {
             }
         }
 
-        if successCount > 0 {
-            parseHealthStore.recordSuccess(.codexCli)
-        } else if let firstFailure {
-            parseHealthStore.recordFailure(.codexCli, error: firstFailure)
-        }
-
         return AccountFetchResult(
             metrics: refreshedMetrics,
             successCount: successCount,
             firstFailure: firstFailure,
             failures: failures,
             successfulAccountIDs: successfulAccountIDs,
-            metricsGenerationAtStart: metricsGenerationAtStart
+            metricsGenerationAtStart: metricsGenerationAtStart,
+            credentialRevisionsAtStart: revisions
         )
     }
 
@@ -1722,6 +1752,7 @@ class UsageDataManager: ObservableObject {
         let enabledAccounts = grokAccountStore.enabledAccounts
         // See the matching comment in `fetchCodexAccountMetrics`.
         let metricsGenerationAtStart = grokAccountMetricsGeneration
+        let revisions = grokAccountStore.credentialRevisions
         var refreshedMetrics: [UUID: UsageMetrics] = [:]
         var firstFailure: Error?
         var failures: [UUID: Error] = [:]
@@ -1751,18 +1782,13 @@ class UsageDataManager: ObservableObject {
             }
         }
 
-        if successCount > 0 {
-            parseHealthStore.recordSuccess(.xai)
-        } else if let firstFailure {
-            parseHealthStore.recordFailure(.xai, error: firstFailure)
-        }
-
         return AccountFetchResult(
             metrics: refreshedMetrics,
             successCount: successCount,
             firstFailure: firstFailure,
             failures: failures,
-            metricsGenerationAtStart: metricsGenerationAtStart
+            metricsGenerationAtStart: metricsGenerationAtStart,
+            credentialRevisionsAtStart: revisions
         )
     }
 

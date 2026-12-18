@@ -2117,6 +2117,52 @@ final class UsageDataManagerTests: XCTestCase {
 
     // MARK: - Reset-credit vs. concurrent full-refresh race (#546)
 
+    func testRedirectDuringFetchDiscardsPreviousCodexAndGrokCredentials() async throws {
+        let suite = "UsageDataManagerTests-redirect-\(UUID().uuidString)"
+        createdSuiteNames.append(suite)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let codexAccounts = CodexAccountStore(userDefaults: defaults)
+        let grokAccounts = GrokAccountStore(userDefaults: defaults)
+        let codexID = CodexAccount.defaultID
+        grokAccounts.addAccount(name: "Work", homeDirectory: "/a")
+        let grokID = try XCTUnwrap(grokAccounts.customAccounts.first?.id)
+        codexAccounts.updateAccount(id: codexID, name: "Work", homeDirectory: "/a")
+        codexAccounts.updateAccount(id: codexID, name: "Work", homeDirectory: "/b")
+        grokAccounts.updateAccount(id: grokID, name: "Work", homeDirectory: "/b")
+
+        let codex = StubProvider(hasAccess: true, result: .success(MetricsFixtures.codexCli(resetCreditsAvailable: 1)))
+        let grok = MultiAccountGrokProvider(metricsByAccount: [grokID: MetricsFixtures.grok()])
+        let (manager, _) = makeManager(
+            codex: codex,
+            cursor: StubProvider(hasAccess: false, result: .success(MetricsFixtures.cursor())),
+            grok: grok,
+            codexAccountStore: codexAccounts,
+            grokAccountStore: grokAccounts
+        )
+        let codexStarted = fetchStartSignal("Codex fetching B")
+        let grokStarted = fetchStartSignal("Grok fetching B")
+        codex.fetchStarted = codexStarted
+        grok.fetchStarted = grokStarted
+        codex.suspendsFetch = true
+        grok.suspendsFetch = true
+        let refresh = Task { await manager.refreshAll() }
+        await fulfillment(of: [codexStarted, grokStarted], timeout: 10)
+        codexAccounts.updateAccount(id: codexID, name: "Work", homeDirectory: "/a")
+        grokAccounts.updateAccount(id: grokID, name: "Work", homeDirectory: "/a")
+        codex.resumeFetch()
+        grok.resumeFetch()
+        _ = await refresh.value
+
+        XCTAssertNil(manager.codexAccountMetrics[codexID])
+        XCTAssertNil(manager.grokAccountMetrics[grokID])
+        XCTAssertNil(manager.metrics[.codexCli])
+        XCTAssertNil(manager.metrics[.xai])
+
+        _ = await manager.refreshAll()
+        XCTAssertEqual(manager.codexAccountMetrics[codexID]?.resetCreditsAvailable, 1)
+        XCTAssertEqual(manager.grokAccountMetrics[grokID]?.resetCreditsAvailable, 1)
+    }
+
     /// A full refresh that started *before* a reset-credit redemption but
     /// commits *after* it used to win: `codexAccountMetrics = result.metrics`
     /// was a whole-dictionary replace, so the refresh's pre-redemption
