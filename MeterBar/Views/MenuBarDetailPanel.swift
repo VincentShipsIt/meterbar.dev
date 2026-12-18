@@ -221,6 +221,7 @@ enum MeterBarMenuDetailPanelLayout {
 
 struct MenuBarProviderDetailContent: View {
   let snapshot: ProviderSnapshot
+  let isSelected: Bool
 
   /// The hovered provider's trailing week, passed in already bucketed.
   ///
@@ -244,12 +245,14 @@ struct MenuBarProviderDetailContent: View {
 
   init(
     snapshot: ProviderSnapshot,
+    isSelected: Bool = false,
     dailyUsage: ProviderDailyUsageSeries? = nil,
     isRefreshingUsage: Bool = false,
     costScanDate: Date? = nil,
     isPresented: Bool = true
   ) {
     self.snapshot = snapshot
+    self.isSelected = isSelected
     self.dailyUsage = dailyUsage
     self.isRefreshingUsage = isRefreshingUsage
     self.costScanDate = costScanDate
@@ -359,8 +362,16 @@ struct MenuBarProviderDetailContent: View {
   @Environment(\.accessibilityReduceMotion)
   private var reduceMotion
 
+  var showsResetCard: Bool {
+    isSelected && snapshot.hasExhaustedLimit && snapshot.displayedResetCreditsAvailable != nil
+  }
+
   private var badges: ProviderStatusBadges {
-    ProviderStatusBadges(snapshot: snapshot, style: .compact, includesExtraUsage: false)
+    ProviderStatusBadges(
+      snapshot: snapshot,
+      includesExtraUsage: false,
+      includesResetCredits: isSelected && !showsResetCard
+    )
   }
 
   private var showsDailyUsage: Bool {
@@ -389,7 +400,9 @@ struct MenuBarProviderDetailContent: View {
     let cards = orderedCards
     return VStack(alignment: .leading, spacing: MenuBarPopoverGeometry.cardGap) {
       ForEach(cards, id: \.self) { card in
-        if card == .windowTiles {
+        if card == .blockingReset && showsResetCard {
+          ProviderStatusCard(snapshot: snapshot)
+        } else if card == .windowTiles {
           // Each window is its own tile; wrapping them in a card would nest
           // surfaces.
           HoverWindowTiles(

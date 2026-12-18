@@ -99,10 +99,7 @@ final class PopoverTilesTests: XCTestCase {
 
     // MARK: - Layout
 
-    func testOnlyABlockedAccountWithABankedResetKeepsTheFullCard() {
-        let healthy = snapshot(title: "Codex", service: .codexCli, weeklyUsed: 10)
-        XCTAssertFalse(PopoverOverviewPanel.keepsFullCard(healthy))
-
+    func testBlockedVialWithBankedCreditCanBeSelected() {
         let blocked = ProviderSnapshotBuilder.snapshot(
             title: "Codex",
             service: .codexCli,
@@ -114,11 +111,13 @@ final class PopoverTilesTests: XCTestCase {
             ),
             emptyDetail: "No data"
         )
-        XCTAssertTrue(PopoverOverviewPanel.keepsFullCard(blocked))
+        XCTAssertTrue(FillVialStack.canSelect(blocked))
+        XCTAssertFalse(MenuBarProviderDetailContent(snapshot: blocked).showsResetCard)
+        XCTAssertTrue(MenuBarProviderDetailContent(snapshot: blocked, isSelected: true).showsResetCard)
 
         var staleBlocked = blocked
         staleBlocked.authNotice = .stale(since: now)
-        XCTAssertFalse(PopoverOverviewPanel.keepsFullCard(staleBlocked))
+        XCTAssertFalse(FillVialStack.canSelect(staleBlocked))
     }
 
     func testCurrencyLimitShowsTheRemainingAmount() {

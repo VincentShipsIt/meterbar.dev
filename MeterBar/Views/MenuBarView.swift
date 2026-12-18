@@ -39,6 +39,7 @@ struct MenuBarView: View {
   @StateObject private var costTracker = CostTracker.shared
   @StateObject private var parseHealthStore = ProviderParseHealthStore.shared
 
+  @State private var setupReports: [ProviderReadiness] = []
   @State private var contentHeight: CGFloat = 320
   @State private var detail: DetailPresentation?
   /// False while the open hover plays its exit, before `detail` is cleared.
@@ -160,11 +161,13 @@ struct MenuBarView: View {
     // The footer reserves its own space beneath the scrolling cards.
     return ScrollView {
       VStack(spacing: MenuBarPopoverGeometry.cardGap) {
+        ResetCreditNotices(snapshots: currentSnapshots)
         PopoverOverviewPanel(
           snapshots: currentSnapshots,
+          setupReports: $setupReports,
           openDashboard: openDashboard,
           openStatusDetail: openStatusDetail,
-          openProviderOverview: openProviderDetail,
+          openProviderOverview: { openProviderDetail($0, isSelected: true) },
           hoverProviderOverview: hoverProviderDetailChanged,
           openProviderErrors: openProviderErrors,
           hoverProviderErrors: hoverProviderErrorsChanged,
@@ -308,7 +311,14 @@ struct MenuBarView: View {
     }
   }
 
-  private func openProviderDetail(_ snapshot: ProviderSnapshot) {
+  static func selectedSnapshot(
+    id: String, snapshots: [ProviderSnapshot], reports: [ProviderReadiness]
+  ) -> ProviderSnapshot? {
+    guard let current = snapshots.first(where: { $0.id == id }) else { return nil }
+    return PopoverOverviewPanel.attachingIssues(to: [current], from: reports).first
+  }
+
+  private func openProviderDetail(_ snapshot: ProviderSnapshot, isSelected: Bool = false) {
     // Bucketed here, at hover time, rather than inside the panel: the panel's
     // `body` re-runs on every hover tick, and it is hosted in tests that must
     // not stand up the cost scanner.
@@ -321,9 +331,16 @@ struct MenuBarView: View {
     let isRefreshing = costTracker.isRefreshingMissingDays || costTracker.isScanning
     let scanDate = costTracker.lastScanDate
     presentDetail(id: snapshot.id) { isPresented in
-      AnyView(
+      // A selected account may spend a credit. Follow its refreshed metrics
+      // so the panel cannot offer the same credit again after redemption.
+      let current = isSelected
+        ? Self.selectedSnapshot(id: snapshot.id, snapshots: snapshots, reports: setupReports)
+        : snapshot
+      guard let current else { return AnyView(EmptyView()) }
+      return AnyView(
         MenuBarProviderDetailContent(
-          snapshot: snapshot,
+          snapshot: current,
+          isSelected: isSelected,
           dailyUsage: series,
           isRefreshingUsage: isRefreshing,
           costScanDate: scanDate,

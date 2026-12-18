@@ -26,6 +26,7 @@ struct DashboardLimitsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: MeterBarTheme.Spacing.md) {
+            ResetCreditNotices(snapshots: allSnapshots)
             // Above the quota cards it is ranked from, so the page answers "which
             // one do I reach for?" before it shows every window.
             HeadroomRecommendationCard(providerSnapshots: allSnapshots)

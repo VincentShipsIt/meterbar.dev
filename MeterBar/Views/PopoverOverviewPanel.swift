@@ -32,7 +32,7 @@ struct PopoverOverviewPanel: View {
     /// and tests never read the shared routing files.
     let showsRoutingLine: Bool
 
-    @State private var setupReports: [ProviderReadiness] = []
+    @Binding private var setupReports: [ProviderReadiness]
     @StateObject private var onboarding = FirstRunOnboardingStore.shared
     @Environment(\.accessibilityReduceMotion)
     private var reduceMotion
@@ -42,6 +42,7 @@ struct PopoverOverviewPanel: View {
     // panel constructible from the smoke-test target (and other modules).
     init(
         snapshots: [ProviderSnapshot],
+        setupReports: Binding<[ProviderReadiness]> = .constant([]),
         openDashboard: @escaping () -> Void,
         openStatusDetail: @escaping () -> Void,
         openProviderOverview: @escaping (ProviderSnapshot) -> Void,
@@ -59,6 +60,7 @@ struct PopoverOverviewPanel: View {
         showsRoutingLine: Bool = false
     ) {
         self.snapshots = snapshots
+        self._setupReports = setupReports
         self.openDashboard = openDashboard
         self.openStatusDetail = openStatusDetail
         self.openProviderOverview = openProviderOverview
@@ -227,33 +229,12 @@ struct PopoverOverviewPanel: View {
     /// vials for one to three accounts, and a "Refilling" strip once more than
     /// six accounts would otherwise crowd the row.
     private var providerTiles: some View {
-        let fullCards = normalSnapshots.filter(Self.keepsFullCard)
-        let vials = normalSnapshots.filter { !Self.keepsFullCard($0) }
-        return VStack(spacing: MenuBarPopoverGeometry.cardGap) {
-            // A blocked account with a banked reset keeps the full card: its
-            // "Use reset credit" action and confirmation live there.
-            ForEach(fullCards) { snapshot in
-                ProviderStatusCard(
-                    snapshot: snapshot,
-                    onHoverChange: hoverProviderOverview.map { change in { change(snapshot, $0) } },
-                    onSelect: { openProviderOverview(snapshot) }
-                )
-                .reportPopoverCardFrame(id: snapshot.id)
-                .transition(MeterBarTheme.Motion.popoverTile)
-            }
-            if !vials.isEmpty {
-                FillVialStack(
-                    snapshots: vials,
-                    onHoverChange: hoverProviderOverview,
-                    onSelect: openProviderOverview
-                )
-                .transition(MeterBarTheme.Motion.popoverTile)
-            }
-        }
-    }
-
-    static func keepsFullCard(_ snapshot: ProviderSnapshot) -> Bool {
-        snapshot.hasExhaustedLimit && (snapshot.displayedResetCreditsAvailable ?? 0) > 0
+        FillVialStack(
+            snapshots: normalSnapshots,
+            onHoverChange: hoverProviderOverview,
+            onSelect: openProviderOverview
+        )
+        .transition(MeterBarTheme.Motion.popoverTile)
     }
 
     private var errorGroup: some View {

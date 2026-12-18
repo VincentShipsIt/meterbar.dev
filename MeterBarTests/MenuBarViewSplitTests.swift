@@ -307,21 +307,20 @@ final class ProviderCardResetCreditOutcomeTests: XCTestCase {
     }
 
     func testACleanConsumptionRaisesNoAlert() {
-        let consumption = CodexResetCreditConsumption(
-            windowsReset: 1,
-            refreshedMetrics: nil,
-            usageRefreshErrorDescription: nil
-        )
-        XCTAssertNil(ProviderCardResetCreditOutcome.alert(for: consumption))
+        let store = CodexResetCreditConsumptionStore()
+        let profile = CodexResetCreditConsumptionStore.Profile(service: .codexCli, id: UUID())
+        store.markConsumed(profile: profile)
+        XCTAssertNil(ProviderCardResetCreditOutcome.recordRedemption(
+            profile: profile, accepted: true, refreshError: nil, store: store
+        ))
+        XCTAssertFalse(store.hasPendingConsumption(profile: profile, snapshotUpdatedAt: nil))
     }
 
     func testAFailedPostResetRefreshWarnsWithoutClaimingFailure() {
-        let consumption = CodexResetCreditConsumption(
-            windowsReset: 1,
-            refreshedMetrics: nil,
-            usageRefreshErrorDescription: "timed out"
+        let alert = ProviderCardResetCreditOutcome.recordRedemption(
+            profile: .init(service: .codexCli, id: UUID()), accepted: false,
+            refreshError: "timed out", store: CodexResetCreditConsumptionStore()
         )
-        let alert = ProviderCardResetCreditOutcome.alert(for: consumption)
         XCTAssertEqual(alert?.title, ProviderCardResetCreditOutcome.partialSuccessTitle)
         XCTAssertNotEqual(
             alert?.title,

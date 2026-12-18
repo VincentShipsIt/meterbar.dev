@@ -227,6 +227,18 @@ final class QuotaDonutTests: XCTestCase {
         XCTAssertTrue(ProviderCardPresentation.allowsDetailNavigation(hasSelectionHandler: true, snapshot: claude))
     }
 
+    func testSelectionUsesCurrentAccountReadinessAlongsideLiveMetrics() {
+        let id = UUID()
+        let card = account("work", accountID: id)
+        let warning = ProviderReadiness(
+            identity: .account(.codexCli, id: id, name: "Work"), checks: [check("refresh", .warn)]
+        )
+        let selected = MenuBarView.selectedSnapshot(id: card.id, snapshots: [card], reports: [warning])
+        XCTAssertEqual(selected?.issues.map(\.id), ["refresh"])
+        XCTAssertEqual(MenuBarView.selectedSnapshot(id: card.id, snapshots: [card], reports: [])?.issues.count, 0)
+        XCTAssertNil(MenuBarView.selectedSnapshot(id: card.id, snapshots: [], reports: [warning]))
+    }
+
     /// An account report lands only on that account's card, and the
     /// provider-wide rollup of those accounts is not repeated on top of it.
     func testIssuesFollowTheirAccount() {

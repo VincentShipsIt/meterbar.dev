@@ -149,8 +149,9 @@ final class FillVialTests: XCTestCase {
         XCTAssertTrue(content.isRefilling)
         XCTAssertEqual(content.percentLeft, 0)
         XCTAssertEqual(content.countdown, "3h 7m")
-        XCTAssertEqual(content.caption, "Back in 3h 7m")
-        XCTAssertTrue(content.isShortfall)
+        XCTAssertNil(content.caption)
+        XCTAssertTrue(content.accessibilityValue.contains("3h 7m"))
+        XCTAssertLessThan(content.opacity, 1)
         XCTAssertEqual(
             content.refillClock,
             now.addingTimeInterval(3 * 3_600 + 7 * 60)
@@ -286,21 +287,22 @@ final class FillVialTests: XCTestCase {
         XCTAssertEqual(items.map(\.vialLabel), ["Grok · Studio", "xAI", "Antigravity"])
     }
 
-    func testResetCreditsAppearOnHealthyVialAndSuppressWhenZeroOrStale() {
-        var card = snapshot("Pro Lite", service: .codexCli, used: 48, resetCreditsAvailable: 1)
-        let healthy = FillVialContent(snapshot: card, now: now)
-        XCTAssertEqual(healthy.resetCreditsAvailable, 1)
-        XCTAssertTrue(healthy.accessibilityValue.contains("1 reset available"))
-        XCTAssertEqual(FillVial.resetBadgeText(count: 1, size: .regular), "1 reset")
-        XCTAssertEqual(FillVial.resetBadgeText(count: 2, size: .pair), "2 resets")
-        XCTAssertEqual(FillVial.resetBadgeText(count: 2, size: .compact), "2")
+    func testBankedCreditsDoNotChangeVialsOrChips() {
+        for used in [48.0, 100.0] {
+            let plain = snapshot("Pro", service: .codexCli, used: used, resetIn: 3600)
+            let banked = snapshot("Pro", service: .codexCli, used: used, resetIn: 3600, resetCreditsAvailable: 1)
+            let content = FillVialContent(snapshot: banked, now: now)
+            XCTAssertEqual(content, FillVialContent(snapshot: plain, now: now))
+            XCTAssertFalse(content.accessibilityValue.contains("reset available"))
+            if used < 100 { XCTAssertEqual(content.opacity, 1) }
+        }
+    }
 
-        let zero = FillVialContent(snapshot: snapshot("Zero", service: .codexCli, used: 48, resetCreditsAvailable: 0), now: now)
-        XCTAssertNil(zero.resetCreditsAvailable)
-
-        card.authNotice = .stale(since: now)
-        let stale = FillVialContent(snapshot: card, now: now)
-        XCTAssertNil(stale.resetCreditsAvailable)
+    func testEmptyVialWithoutARefillTimeStillDims() {
+        let empty = FillVialContent(snapshot: snapshot("Empty", used: 100), now: now)
+        let low = FillVialContent(snapshot: snapshot("Low", used: 99.9), now: now)
+        XCTAssertLessThan(empty.opacity, 1)
+        XCTAssertEqual(low.opacity, 1)
     }
 
     func testVialsAndChipsLayOutAtEverySize() {

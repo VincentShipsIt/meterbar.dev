@@ -24,8 +24,13 @@ struct ProviderStatusBadges: View {
 
     /// Convenience initializer from a `ProviderSnapshot`, which already carries
     /// every field these badges need.
-    init(snapshot: ProviderSnapshot, style: Style = .compact, includesExtraUsage: Bool = true) {
-        self.resetCreditsAvailable = snapshot.displayedResetCreditsAvailable
+    init(
+        snapshot: ProviderSnapshot,
+        style: Style = .compact,
+        includesExtraUsage: Bool = true,
+        includesResetCredits: Bool = true
+    ) {
+        self.resetCreditsAvailable = includesResetCredits ? snapshot.displayedResetCreditsAvailable : nil
         self.extraUsage = includesExtraUsage ? snapshot.displayedExtraUsage : nil
         self.accentColor = snapshot.accentColor
         self.style = style
