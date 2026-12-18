@@ -24,6 +24,7 @@ extension DemoData {
         "claude-fable-5", "claude-opus-5", "claude-haiku-4-5",
         "gpt-5.6-sol", "gpt-5.6-luna",
         "grok-4.5-build", "grok-4.5",
+        "gemini-4-neon", "gemini-4-hydrogen", "muse-wonder-1.0",
         "Main chat", "Agents", "Code review",
     ]
 
@@ -49,6 +50,13 @@ extension DemoData {
             DemoSplit(name: "grok-4.5-build", fraction: 0.74),
             DemoSplit(name: "grok-4.5", fraction: 0.26),
         ],
+        .antigravity: [
+            DemoSplit(name: "gemini-4-neon", fraction: 0.81),
+            DemoSplit(name: "gemini-4-hydrogen", fraction: 0.19),
+        ],
+        .museCode: [
+            DemoSplit(name: "muse-wonder-1.0", fraction: 1),
+        ],
     ]
 
     private static let demoOriginSplits: [ServiceType: [DemoSplit]] = [
@@ -64,6 +72,14 @@ extension DemoData {
         .xai: [
             DemoSplit(name: "Main chat", fraction: 0.61),
             DemoSplit(name: "Agents", fraction: 0.39),
+        ],
+        .antigravity: [
+            DemoSplit(name: "Main chat", fraction: 0.64),
+            DemoSplit(name: "Agents", fraction: 0.36),
+        ],
+        .museCode: [
+            DemoSplit(name: "Main chat", fraction: 0.7),
+            DemoSplit(name: "Agents", fraction: 0.3),
         ],
     ]
 
@@ -114,7 +130,7 @@ extension DemoData {
             outputTokens: 1_800_000,
             cacheCreationTokens: 0,
             cacheReadTokens: 0,
-            costUSD: 68.20,
+            costUSD: 58.20,
             sessionCount: 96
         ),
         // xAI folds the Grok CLI's token spend and Cursor's dollar-only spend.
@@ -124,7 +140,7 @@ extension DemoData {
             outputTokens: 610_000,
             cacheCreationTokens: 0,
             cacheReadTokens: 0,
-            costUSD: 63.70,
+            costUSD: 53.70,
             sessionCount: 95
         ),
         // OpenRouter is billed in dollars, not tokens, so it contributes cost only.
@@ -167,15 +183,14 @@ extension DemoData {
             costUSD: 0,
             sessionCount: 0
         ),
-        // Muse Code quota is a subscription gauge, not a token log.
         DemoProviderCost(
             provider: .museCode,
-            inputTokens: 0,
-            outputTokens: 0,
+            inputTokens: 620_000,
+            outputTokens: 98_000,
             cacheCreationTokens: 0,
-            cacheReadTokens: 0,
-            costUSD: 0,
-            sessionCount: 0
+            cacheReadTokens: 5_300_000,
+            costUSD: 5.50,
+            sessionCount: 14
         ),
         // Claude Platform is a credit balance read from the Console, not a token log.
         DemoProviderCost(
@@ -187,15 +202,14 @@ extension DemoData {
             costUSD: 0,
             sessionCount: 0
         ),
-        // Antigravity quota is a subscription gauge, not a token log.
         DemoProviderCost(
             provider: .antigravity,
-            inputTokens: 0,
-            outputTokens: 0,
+            inputTokens: 1_900_000,
+            outputTokens: 380_000,
             cacheCreationTokens: 0,
-            cacheReadTokens: 0,
-            costUSD: 0,
-            sessionCount: 0
+            cacheReadTokens: 21_000_000,
+            costUSD: 14.50,
+            sessionCount: 42
         )
     ]
 

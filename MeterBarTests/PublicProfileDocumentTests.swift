@@ -272,6 +272,9 @@ final class PublicProfileDocumentTests: XCTestCase {
         XCTAssertNil(PublicProfileDocument.sanitizedModelName("/Users/me/models/local"))
         XCTAssertEqual(PublicProfileDocument.sanitizedModelName("claude-opus-5-5"), "claude-opus-5-5")
         XCTAssertEqual(PublicProfileDocument.sanitizedModelName("gpt-5.6-sol"), "gpt-5.6-sol")
+        for name in ["gemini-4-hydrogen-tiered-xhigh", "muse-wonder-1.0"] {
+            XCTAssertEqual(PublicProfileDocument.sanitizedModelName(name), name)
+        }
     }
 
     /// The whole document may only ever contain these keys. A new field has to

@@ -281,9 +281,10 @@ prevents two from racing each other.
 ## Cost Tracking
 
 The **Usage** tab computes 30-day token spend by scanning your local Claude,
-Codex, and Grok session logs. The scan is incremental and resumable — it caches
-per-file results and picks up where it left off rather than re-reading the whole
-corpus each time. Nothing is uploaded; the numbers are derived entirely from
+Codex, Grok, Muse Code, and Antigravity session logs. The scan is incremental and
+resumable — it caches per-file results and picks up where it left off rather than
+re-reading the whole corpus each time. Tokens from a model with no verified price
+are counted but not priced. Nothing is uploaded; the numbers are derived entirely from
 files already on your disk.
 
 Choose **USD** or **EUR** under **Settings → Costs**. USD is the default and

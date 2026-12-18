@@ -193,28 +193,38 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Whether the provider's CLI writes per-session logs on disk that MeterBar
-    /// can scan into a dated token series.
-    ///
-    /// The dividing line behind every "where does this provider's history come
-    /// from" decision. Claude, Codex and Grok write session logs, so their
-    /// history is re-readable and a scan can rebuild it. Cursor and OpenRouter
-    /// publish a single running counter and nothing else, so their only dated
-    /// series is the one `ProviderUsageLedger` accumulates from MeterBar's own
-    /// polls — which also means it cannot be backfilled.
-    ///
-    /// Centralized here for the same reason as `weeklyQuotaTitle`: the cost
-    /// scanners, the usage manager and the popover each encode this split, and
-    /// a chart that picks the wrong source draws an empty week rather than an
-    /// error.
-    public var writesLocalTokenLogs: Bool {
+    /// Where a provider's dated usage series comes from.
+    public enum UsageHistorySource: Equatable, Sendable {
+        /// The CLI writes per-session logs with token counts, and a cost scanner
+        /// reads them. History is re-readable, so a scan can rebuild it. Every
+        /// service here must have a `CostScanProvider` case: a contract test
+        /// compares the two sets.
+        case localLogs
+        /// The provider publishes one running USD counter, and
+        /// `ProviderUsageLedger` dates it from MeterBar's own polls. It cannot
+        /// be backfilled.
+        case polledLedger
+        /// MeterBar has no dated series for this provider. Its quota card works,
+        /// but it adds no row to the usage report. If the CLI does write token
+        /// logs, the answer is to add a scanner, not to leave it here.
+        case unavailable
+    }
+
+    /// The single decision behind every "where does this provider's history
+    /// come from" question. Exhaustive on purpose: a new provider has to state
+    /// its source, because a wrong one draws an empty week, not an error.
+    public var usageHistorySource: UsageHistorySource {
         switch self {
-        case .claudeCode, .codexCli, .xai: return true
-        case .openRouter, .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform,
-             .antigravity:
-            return false
+        case .claudeCode, .codexCli, .xai, .museCode, .antigravity: return .localLogs
+        case .openRouter: return .polledLedger
+        case .kimiCode, .zaiCodingPlan, .githubCopilot, .claudePlatform: return .unavailable
         }
     }
+
+    /// Whether MeterBar scans this provider's own session logs into a dated
+    /// token series. `false` covers both a polled series and no series at all;
+    /// use `usageHistorySource` where that difference matters.
+    public var writesLocalTokenLogs: Bool { usageHistorySource == .localLogs }
 
     /// Which quota-window title a `(service, window, limit)` triple resolves to,
     /// separated from the English words it resolves *into*.

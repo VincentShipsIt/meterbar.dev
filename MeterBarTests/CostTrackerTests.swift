@@ -2634,7 +2634,7 @@ final class CostTrackerTests: XCTestCase {
             for: "/transcripts/a.jsonl"
         )
 
-        XCTAssertEqual(session.persist(), CostScanPersistReport(claude: .failed, codex: .persisted, grok: .persisted))
+        XCTAssertEqual(session.persist(), persistReport(claude: .failed))
         // Nothing reached disk, so the offsets this slice committed are not
         // resumable — the next slice would re-read the same bytes.
         XCTAssertTrue(store.loadClaude().records.isEmpty)
@@ -2711,7 +2711,7 @@ final class CostTrackerTests: XCTestCase {
         let partial = CostSummaryBuilder.CostSummaryScan(
             summary: makeEmptySummary(), deferredProviders: [.claude, .codex])
         let whole = CostSummaryBuilder.CostSummaryScan(summary: makeEmptySummary())
-        let failed = CostScanPersistReport(claude: .failed, codex: .failed, grok: .failed)
+        let failed = persistReport(claude: .failed, codex: .failed, grok: .failed, antigravity: .failed, muse: .failed)
 
         XCTAssertTrue(CostTracker.shouldRunAnotherSlice(after: partial, persistence: .persisted))
         // A slice whose caches never landed leaves the store exactly as it found
@@ -2732,7 +2732,7 @@ final class CostTrackerTests: XCTestCase {
             summary: makeEmptySummary(), deferredProviders: [.claude, .codex])
         let claudeDeferred = CostSummaryBuilder.CostSummaryScan(
             summary: makeEmptySummary(), deferredProviders: [.claude])
-        let report = CostScanPersistReport(claude: .failed, codex: .persisted, grok: .failed)
+        let report = persistReport(claude: .failed, grok: .failed)
 
         XCTAssertTrue(CostTracker.shouldRunAnotherSlice(after: bothDeferred, persistence: report))
         // Codex has finished; the only provider still deferring is the one whose
@@ -2762,6 +2762,17 @@ final class CostTrackerTests: XCTestCase {
 
         XCTAssertFalse(session.isComplete)
         XCTAssertEqual(session.deferredProviders, [.codex])
+    }
+
+    /// Every provider persisted, except the ones a test names.
+    private func persistReport(
+        claude: CostScanPersistOutcome = .persisted,
+        codex: CostScanPersistOutcome = .persisted,
+        grok: CostScanPersistOutcome = .persisted,
+        antigravity: CostScanPersistOutcome = .persisted,
+        muse: CostScanPersistOutcome = .persisted
+    ) -> CostScanPersistReport {
+        CostScanPersistReport(claude: claude, codex: codex, grok: grok, antigravity: antigravity, muse: muse)
     }
 
     private func makeEmptySummary() -> CostSummary {

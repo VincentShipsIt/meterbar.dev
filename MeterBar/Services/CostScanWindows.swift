@@ -332,7 +332,7 @@ nonisolated struct CostScanResult {
 /// from 10–13 parameters (a SwiftLint `function_parameter_count` error) down to
 /// a single `inout` argument.
 ///
-/// Shared by the Codex and Grok scanners rather than duplicated: both fold the
+/// Shared by every scanner except Claude's rather than duplicated: they fold the
 /// same nine breakdown dimensions plus dedup keys, and a second copy would mean
 /// a second `merge` and a second set of `_modify` forwarders to keep in step.
 /// Renaming the *type* is safe for the on-disk cache — `Codable` keys come from
@@ -421,16 +421,17 @@ nonisolated struct CostScanWindowContext: Sendable, Codable {
             other.dailyProjectSessionModels
         )
 
+        pricing.merge(other.pricing)
         eventKeys.formUnion(other.eventKeys)
         sessionIDs.formUnion(other.sessionIDs)
         earliestDate = min(earliestDate, other.earliestDate)
         latestDate = max(latestDate, other.latestDate)
     }
 
-    /// Seeds both windows the way the Codex and Grok scans each used to seed
-    /// themselves: `earliestDate` starts at now and only decreases, `latestDate`
-    /// starts at the window floor (the cutoff for the period, `.distantPast` for
-    /// lifetime) and only increases.
+    /// Seeds both windows the same way for every scan that uses this type:
+    /// `earliestDate` starts at now and only decreases, `latestDate` starts at the
+    /// window floor (the cutoff for the period, `.distantPast` for lifetime) and
+    /// only increases.
     ///
     /// A static on the window type rather than on either scanner: the two copies
     /// were byte-identical, and a scanner-owned factory is what let them drift

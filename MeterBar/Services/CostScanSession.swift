@@ -4,7 +4,7 @@ import os
 
 /// Type-safe route to one provider's cache inside a scan session.
 nonisolated struct CostScanCacheKey<Payload: Codable & Sendable> {
-    fileprivate let provider: CostScanProvider
+    let provider: CostScanProvider
     fileprivate let cache: ReferenceWritableKeyPath<CostScanSession, CostScanFileCache<Payload>>
     fileprivate let save: (CostScanCacheStore, CostScanFileCache<Payload>) throws -> Void
 }
@@ -39,6 +39,8 @@ nonisolated final class CostScanSession: @unchecked Sendable {
     fileprivate var claudeCache: CostScanFileCache<ClaudeFileTotals>
     fileprivate var codexCache: CostScanFileCache<CodexFileTotals>
     fileprivate var grokCache: CostScanFileCache<GrokFileTotals>
+    fileprivate var antigravityCache: CostScanFileCache<AntigravityFileTotals>
+    fileprivate var museCache: CostScanFileCache<MuseFileTotals>
     private var dirtyProviders: Set<CostScanProvider> = []
     private var deferred: Set<CostScanProvider> = []
     private var listedFiles = 0
@@ -68,6 +70,8 @@ nonisolated final class CostScanSession: @unchecked Sendable {
         self.claudeCache = store?.loadClaude() ?? CostScanFileCache<ClaudeFileTotals>()
         self.codexCache = store?.loadCodex() ?? CostScanFileCache<CodexFileTotals>()
         self.grokCache = store?.loadGrok() ?? CostScanFileCache<GrokFileTotals>()
+        self.antigravityCache = store?.loadAntigravity() ?? CostScanFileCache<AntigravityFileTotals>()
+        self.museCache = store?.loadMuse() ?? CostScanFileCache<MuseFileTotals>()
     }
 
     var claude: CostScanFileCache<ClaudeFileTotals> {
@@ -80,6 +84,14 @@ nonisolated final class CostScanSession: @unchecked Sendable {
 
     var grok: CostScanFileCache<GrokFileTotals> {
         cache(for: .grok)
+    }
+
+    var antigravity: CostScanFileCache<AntigravityFileTotals> {
+        cache(for: .antigravity)
+    }
+
+    var muse: CostScanFileCache<MuseFileTotals> {
+        cache(for: .muse)
     }
 
     func cache<Payload>(for provider: CostScanCacheKey<Payload>) -> CostScanFileCache<Payload> {
@@ -301,7 +313,9 @@ nonisolated final class CostScanSession: @unchecked Sendable {
         return CostScanPersistReport(
             claude: persist(provider: .claude, to: store),
             codex: persist(provider: .codex, to: store),
-            grok: persist(provider: .grok, to: store)
+            grok: persist(provider: .grok, to: store),
+            antigravity: persist(provider: .antigravity, to: store),
+            muse: persist(provider: .muse, to: store)
         )
     }
 
@@ -365,6 +379,26 @@ nonisolated extension CostScanCacheKey where Payload == GrokFileTotals {
     }
 }
 
+nonisolated extension CostScanCacheKey where Payload == AntigravityFileTotals {
+    static var antigravity: Self {
+        Self(
+            provider: .antigravity,
+            cache: \CostScanSession.antigravityCache,
+            save: { store, cache in try store.saveAntigravity(cache) }
+        )
+    }
+}
+
+nonisolated extension CostScanCacheKey where Payload == MuseFileTotals {
+    static var muse: Self {
+        Self(
+            provider: .muse,
+            cache: \CostScanSession.museCache,
+            save: { store, cache in try store.saveMuse(cache) }
+        )
+    }
+}
+
 /// The corpora a refresh reads. They have separate caches, separate budgets
 /// to run out of, and separate ways to fail a write, so every "did this make
 /// resumable progress" answer is scoped to one of them.
@@ -372,6 +406,8 @@ nonisolated enum CostScanProvider: Sendable, Hashable, CaseIterable {
     case claude
     case codex
     case grok
+    case antigravity
+    case muse
 
     /// The user-facing service this corpus bills against, so callers can gate a
     /// scan on `ProviderVisibilityStore` without a second parallel mapping.
@@ -380,6 +416,8 @@ nonisolated enum CostScanProvider: Sendable, Hashable, CaseIterable {
         case .claude: .claudeCode
         case .codex: .codexCli
         case .grok: .xai
+        case .antigravity: .antigravity
+        case .muse: .museCode
         }
     }
 
@@ -391,6 +429,8 @@ nonisolated enum CostScanProvider: Sendable, Hashable, CaseIterable {
         case .claude: "Claude"
         case .codex: "Codex"
         case .grok: "Grok"
+        case .antigravity: "Antigravity"
+        case .muse: "Muse Code"
         }
     }
 }
@@ -421,24 +461,36 @@ nonisolated enum CostScanPersistOutcome: Sendable, Equatable {
 /// Claude write cancel Codex's scan while Codex is still resuming cleanly.
 nonisolated struct CostScanPersistReport: Sendable, Equatable {
     /// Every cache reached disk.
-    static let persisted = CostScanPersistReport(claude: .persisted, codex: .persisted, grok: .persisted)
+    static let persisted = CostScanPersistReport(
+        claude: .persisted,
+        codex: .persisted,
+        grok: .persisted,
+        antigravity: .persisted,
+        muse: .persisted
+    )
 
     /// There was no store, so no cache could outlive the slice.
     static let unavailable = CostScanPersistReport(
         claude: .unavailable,
         codex: .unavailable,
-        grok: .unavailable
+        grok: .unavailable,
+        antigravity: .unavailable,
+        muse: .unavailable
     )
 
     let claude: CostScanPersistOutcome
     let codex: CostScanPersistOutcome
     let grok: CostScanPersistOutcome
+    let antigravity: CostScanPersistOutcome
+    let muse: CostScanPersistOutcome
 
     func outcome(for provider: CostScanProvider) -> CostScanPersistOutcome {
         switch provider {
         case .claude: claude
         case .codex: codex
         case .grok: grok
+        case .antigravity: antigravity
+        case .muse: muse
         }
     }
 }

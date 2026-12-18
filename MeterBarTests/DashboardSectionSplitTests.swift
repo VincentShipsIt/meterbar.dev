@@ -484,7 +484,13 @@ final class DashboardSectionSplitTests: XCTestCase {
     func testEnabledSourceLabelsCoverOnlyTheLogBackedProviders() {
         XCTAssertEqual(
             DashboardShareSection.enabledSourceLabels(for: Set(ServiceType.allCases)),
-            ["Claude JSONL", "Codex logs", "Grok JSONL, Cursor local state"]
+            [
+                "Claude JSONL",
+                "Codex logs",
+                "Grok JSONL, Cursor local state",
+                "Muse Code logs",
+                "Antigravity logs"
+            ]
         )
         XCTAssertEqual(
             DashboardShareSection.enabledSourceLabels(for: [.claudeCode]),

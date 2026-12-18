@@ -406,6 +406,8 @@ final class ProviderDailyUsageSeriesTests: XCTestCase {
         XCTAssertTrue(ServiceType.claudeCode.writesLocalTokenLogs)
         XCTAssertTrue(ServiceType.codexCli.writesLocalTokenLogs)
         XCTAssertTrue(ServiceType.xai.writesLocalTokenLogs)
+        XCTAssertTrue(ServiceType.antigravity.writesLocalTokenLogs)
+        XCTAssertTrue(ServiceType.museCode.writesLocalTokenLogs)
         XCTAssertFalse(ServiceType.openRouter.writesLocalTokenLogs)
     }
 

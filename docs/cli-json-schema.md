@@ -177,6 +177,12 @@ Version 1 shape:
 }
 ```
 
+`providers` holds one entry for each provider whose local session logs recorded usage in the
+period: `claude`, `codex`, `xai`, `muse-code`, and `antigravity`, plus `openrouter` from its polled
+spend. Tokens from a model with no verified price are included with no cost, so
+`estimatedCostUSD` can be lower than the real figure. Antigravity and Muse Code logs name no
+project, so their usage has no project attribution.
+
 With `--days`, MeterBar derives the response from cached daily rows without rescanning logs.
 Current daily rows retain `cacheCreationTokens`; legacy rows explicitly mark that value as
 non-authoritative until the app completes a fresh local scan. The version-1 windowed CLI DTO still

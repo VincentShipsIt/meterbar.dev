@@ -15,7 +15,7 @@ import MeterBarShared
 ///
 /// Two properties are load-bearing:
 ///
-/// - **Units never mix.** Claude, Codex and Grok are counted in tokens; Cursor
+/// - **Units never mix.** Providers with local logs are counted in tokens; Cursor
 ///   in requests; OpenRouter in dollars. The metric rides with the series so a
 ///   request count can never be printed with a `$` in front of it — the same
 ///   guard ``ProviderUsageLedger/dailyUSDSeries(for:)`` enforces upstream.

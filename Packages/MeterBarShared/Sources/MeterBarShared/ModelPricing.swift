@@ -187,6 +187,13 @@ public struct PricingProvenance: Codable, Equatable, Sendable {
 ///     `gpt-4`, and `gpt-3.5-turbo` predate prompt caching and list no cached
 ///     rate on their pages, so their `cacheRead` is set equal to `input`
 ///     (no discount) rather than guessed.
+///   - Google (Gemini models run by Antigravity), checked 2026-12-18 —
+///     https://aistudio.google.com/docs/pricing and
+///     https://cloud.google.com/vertex-ai/generative-ai/pricing
+///   - Meta (Muse Code), checked 2026-12-18 —
+///     https://dev.meta.ai/products/meta-model-api. `muse-spark-1.3` and
+///     `muse-wonder-1.0-contributor` have no verified price, so they are absent
+///     and stay unpriced.
 ///
 /// The seeded entries are deliberately open-ended backwards: we never verified
 /// what these models cost before that check, and inventing effective dates
@@ -199,6 +206,12 @@ public enum ModelPricing {
     /// Day the seeded OpenAI admin-usage-API entries (`openai-*` keys) were
     /// checked against their model pages (issue #554).
     private static let openAIVerification = "2026-09-08"
+    /// Day the Gemini and Muse entries were checked against the pages above.
+    private static let geminiVerification = "2026-12-18"
+    private static let museVerification = "2026-12-18"
+    /// Google starts billing Gemini 4 cache writes, at 1.25x input, on this day.
+    /// Before it no write rate is listed, so earlier entries carry 0.
+    private static let geminiCacheWriteStart = DatedTokenPricing.utcDay(2027, 1, 12)
 
     private static let table: [String: PricingSchedule] = [
         "claude-sonnet": .constant(
@@ -297,8 +310,48 @@ public enum ModelPricing {
         // this row only keeps the estimate roughly in the right neighborhood.
         "openai-default": .constant(
             TokenPricing(input: 2.50, output: 10.0, cacheCreation: 0, cacheRead: 1.25),
-            verifiedOn: openAIVerification)
+            verifiedOn: openAIVerification),
+        // Gemini output rates include thinking tokens.
+        "gemini-4-neon": gemini([
+            (.distantPast, TokenPricing(input: 3.0, output: 15.0, cacheCreation: 0, cacheRead: 0.15)),
+            (geminiCacheWriteStart, TokenPricing(input: 3.0, output: 15.0, cacheCreation: 3.75, cacheRead: 0.15))
+        ]),
+        "gemini-4-hydrogen": gemini([
+            (.distantPast, TokenPricing(input: 1.5, output: 7.5, cacheCreation: 0, cacheRead: 0.075)),
+            (geminiCacheWriteStart, TokenPricing(input: 1.5, output: 7.5, cacheCreation: 1.875, cacheRead: 0.075))
+        ]),
+        "gemini-4-carbon": gemini([
+            (.distantPast, TokenPricing(input: 2.0, output: 10.0, cacheCreation: 0, cacheRead: 0.10)),
+            (DatedTokenPricing.utcDay(2026, 12, 1),
+             TokenPricing(input: 4.0, output: 20.0, cacheCreation: 0, cacheRead: 0.20)),
+            (geminiCacheWriteStart, TokenPricing(input: 4.0, output: 20.0, cacheCreation: 5.0, cacheRead: 0.20))
+        ]),
+        "gemini-helium": gemini([
+            (.distantPast, TokenPricing(input: 1.5, output: 7.5, cacheCreation: 0, cacheRead: 0.075))
+        ]),
+        "gemini-3.8-flash": geminiFlash,
+        "gemini-3.7-flash": geminiFlash,
+        "gemini-3.6-flash": geminiFlash,
+        "gemini-3.5-flash": gemini([
+            (.distantPast, TokenPricing(input: 1.5, output: 9.0, cacheCreation: 0, cacheRead: 0.15))
+        ]),
+        "muse-wonder-1.0": .constant(
+            TokenPricing(input: 4.0, output: 20.0, cacheCreation: 0, cacheRead: 0.20),
+            verifiedOn: museVerification)
     ]
+
+    /// Gemini 3.6, 3.7 and 3.8 Flash share one price and one dated change.
+    private static let geminiFlash = gemini([
+        (.distantPast, TokenPricing(input: 0.75, output: 3.75, cacheCreation: 0, cacheRead: 0.075)),
+        (DatedTokenPricing.utcDay(2027, 1, 1),
+         TokenPricing(input: 1.5, output: 7.5, cacheCreation: 0, cacheRead: 0.15))
+    ])
+
+    private static func gemini(_ entries: [(effectiveFrom: Date, pricing: TokenPricing)]) -> PricingSchedule {
+        PricingSchedule(entries.map {
+            DatedTokenPricing(effectiveFrom: $0.effectiveFrom, verifiedOn: geminiVerification, pricing: $0.pricing)
+        })
+    }
 
     /// Verification dates of the shipped table itself — what the UI and CLI show
     /// before a scan has recorded which entries it actually used.
@@ -437,6 +490,42 @@ public enum ModelPricing {
         case "gpt-3.5-turbo", "gpt-3.5": return "openai-gpt-3.5"
         default: return nil
         }
+    }
+
+    // MARK: - Antigravity and Muse Code models (issue #716)
+
+    /// The rate for a model Antigravity logged, or `nil` when no verified price
+    /// exists. Antigravity also runs Claude models; those use the Claude table.
+    ///
+    /// Optional, unlike the resolvers above: an unknown Gemini name has no
+    /// family rate to fall back to, and a guessed one would look authoritative.
+    public static func resolveAntigravity(for model: String?, at timestamp: Date = Date()) -> ResolvedPricing? {
+        guard let model else { return nil }
+        let normalized = normalizeGeminiModel(model)
+        if normalized.contains("claude-") { return resolveClaude(for: normalized, at: timestamp) }
+        guard normalized.hasPrefix("gemini-") else { return nil }
+        return table[normalized]?.resolve(at: timestamp)
+    }
+
+    /// The rate for a Muse Code model, or `nil` when no verified price exists.
+    public static func resolveMuse(for model: String?, at timestamp: Date = Date()) -> ResolvedPricing? {
+        guard let model else { return nil }
+        let normalized = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard normalized.hasPrefix("muse-") else { return nil }
+        return table[normalized]?.resolve(at: timestamp)
+    }
+
+    /// Strips the reasoning effort and then the `tiered` marker, neither of
+    /// which changes the token rate: `gemini-4-hydrogen-tiered-xhigh` →
+    /// `gemini-4-hydrogen`.
+    public static func normalizeGeminiModel(_ raw: String) -> String {
+        var name = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        for suffix in ["-low", "-medium", "-high", "-xhigh"] where name.hasSuffix(suffix) {
+            name.removeLast(suffix.count)
+            break
+        }
+        if name.hasSuffix("-tiered") { name.removeLast("-tiered".count) }
+        return name
     }
 
     private static func resolve(key: String, at timestamp: Date) -> ResolvedPricing {

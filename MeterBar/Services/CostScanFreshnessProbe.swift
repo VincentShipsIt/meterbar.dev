@@ -18,8 +18,7 @@ import MeterBarShared
 nonisolated enum CostScanFreshnessProbe {
     /// Whether any enabled provider's transcripts changed after `lastScanDate`.
     ///
-    /// Resolves the same roots a real scan would (`ClaudeCostScanner`,
-    /// `CodexCostScanner`, `GrokCostScanner`), so this is the probe
+    /// Resolves the same roots each provider's scanner would, so this is the probe
     /// `CostTracker.refreshMissingDaysInBackground` hands to
     /// `CostTracker.evidenceOfNewTranscripts`. Callers are expected to run
     /// this off the main actor; it does no actor hopping itself so it stays
@@ -38,17 +37,26 @@ nonisolated enum CostScanFreshnessProbe {
         since lastScanDate: Date,
         enabledServices: Set<ServiceType>,
         claudeAccounts: [ClaudeCodeAccount],
-        grokAccounts: [GrokAccount]
+        grokAccounts: [GrokAccount],
+        logHome: URL = URL(fileURLWithPath: ServiceSupport.realHomeDirectory(), isDirectory: true)
     ) -> Bool? {
         let providers = CostScanProvider.allCases.filter { enabledServices.contains($0.service) }
         guard !providers.isEmpty else { return false }
 
         var sawIncompleteWalk = false
         for provider in providers {
+            let roots = roots(
+                for: provider,
+                claudeAccounts: claudeAccounts,
+                grokAccounts: grokAccounts,
+                logHome: logHome
+            )
+            if !roots.isComplete { sawIncompleteWalk = true }
             let evidence = hasNewTranscripts(
-                in: roots(for: provider, claudeAccounts: claudeAccounts, grokAccounts: grokAccounts),
+                in: roots.urls,
                 since: lastScanDate,
-                fileNames: fileNames(for: provider)
+                fileNames: fileNames(for: provider),
+                prunesUnchangedDirectories: prunesUnchangedDirectories(for: provider)
             )
             switch evidence {
             case .some(true):
@@ -73,12 +81,18 @@ nonisolated enum CostScanFreshnessProbe {
     static func hasNewTranscripts(
         in roots: [URL],
         since date: Date,
-        fileNames: Set<String>? = nil
+        fileNames: Set<String>? = nil,
+        prunesUnchangedDirectories: Bool = true
     ) -> Bool? {
         var sawIncompleteWalk = false
         for root in roots {
             guard CostScanFileSystem.isLocalDirectory(root) else { continue }
-            switch walk(root, since: date, fileNames: fileNames) {
+            switch walk(
+                root,
+                since: date,
+                fileNames: fileNames,
+                prunesUnchangedDirectories: prunesUnchangedDirectories
+            ) {
             case .foundEvidence:
                 return true
             case .noEvidence:
@@ -128,7 +142,12 @@ nonisolated enum CostScanFreshnessProbe {
     /// "racy git" problem), not a correctness regression of #517: the
     /// decision this probe feeds still comes from real disk evidence, never
     /// from the calendar.
-    private static func walk(_ root: URL, since date: Date, fileNames: Set<String>?) -> WalkOutcome {
+    private static func walk(
+        _ root: URL,
+        since date: Date,
+        fileNames: Set<String>?,
+        prunesUnchangedDirectories: Bool
+    ) -> WalkOutcome {
         let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey, .contentModificationDateKey]
         let keySet = Set(keys)
         let status = CostScanWalkStatus()
@@ -153,7 +172,7 @@ nonisolated enum CostScanFreshnessProbe {
                 // A stale mtime proves nothing was added, removed, or
                 // renamed here since `date` — prune without descending. An
                 // unreadable mtime is treated as "must check," not pruned.
-                if let modified = values.contentModificationDate, modified < date {
+                if prunesUnchangedDirectories, let modified = values.contentModificationDate, modified < date {
                     enumerator.skipDescendants()
                 }
                 continue
@@ -169,20 +188,40 @@ nonisolated enum CostScanFreshnessProbe {
         return status.isComplete ? .noEvidence : .incomplete
     }
 
+    /// The roots to walk, and whether finding them read every folder it had to.
     private static func roots(
         for provider: CostScanProvider,
         claudeAccounts: [ClaudeCodeAccount],
-        grokAccounts: [GrokAccount]
-    ) -> [URL] {
+        grokAccounts: [GrokAccount],
+        logHome: URL
+    ) -> (urls: [URL], isComplete: Bool) {
         switch provider {
         case .claude:
-            ClaudeCostScanner.projectRoots(accounts: claudeAccounts)
+            return (ClaudeCostScanner.projectRoots(accounts: claudeAccounts), true)
         case .codex:
-            CodexCostScanner.rolloutDirectories(
+            return (CodexCostScanner.rolloutDirectories(
                 in: URL(fileURLWithPath: CodexHomeDirectory.path(), isDirectory: true)
-            )
+            ), true)
         case .grok:
-            GrokCostScanner.sessionRoots(accounts: grokAccounts)
+            return (GrokCostScanner.sessionRoots(accounts: grokAccounts), true)
+        case .antigravity:
+            let logs = AntigravityCostScanner.logRoots(home: logHome)
+            return (logs.directories, logs.isComplete)
+        case .muse:
+            return (MuseCostScanner.sessionRoots(home: logHome), true)
+        }
+    }
+
+    /// Muse files sessions under `YYYY/MM/DD/<session>/`, so a new session bumps
+    /// only its day's directory: pruning at an unchanged `YYYY` would hide it.
+    /// The corpus is small enough to walk in full.
+    ///
+    /// Antigravity needs no exception. Its roots are the per-conversation log
+    /// directories, and a root itself is never pruned.
+    private static func prunesUnchangedDirectories(for provider: CostScanProvider) -> Bool {
+        switch provider {
+        case .claude, .codex, .grok, .antigravity: true
+        case .muse: false
         }
     }
 
@@ -191,7 +230,8 @@ nonisolated enum CostScanFreshnessProbe {
     /// would treat an unrelated file in the same directory as evidence.
     private static func fileNames(for provider: CostScanProvider) -> Set<String>? {
         switch provider {
-        case .claude, .codex: nil
+        case .claude, .codex, .muse: nil
+        case .antigravity: [AntigravityCostScanner.transcriptFileName]
         case .grok: ["updates.jsonl"]
         }
     }
