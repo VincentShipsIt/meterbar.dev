@@ -505,8 +505,9 @@ public enum ModelPricing {
     public static func resolveAntigravity(for model: String?, at timestamp: Date = Date()) -> ResolvedPricing? {
         guard let model else { return nil }
         let normalized = normalizeGeminiModel(model)
-        if normalized.hasPrefix("claude-") {
-            let key = claudeKey(for: normalized)
+        let claudeName = normalizeClaudeModel(normalized)
+        if claudeName.hasPrefix("claude-") {
+            let key = claudeKey(for: claudeName)
             return key == unknownClaudeKey ? nil : resolve(key: key, at: timestamp)
         }
         guard normalized.hasPrefix("gemini-") else { return nil }

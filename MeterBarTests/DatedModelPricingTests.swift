@@ -307,6 +307,14 @@ final class DatedModelPricingTests: XCTestCase {
         XCTAssertEqual(ModelPricing.resolveMuse(for: "muse-wonder-1.0")?.pricing.output, 20)
     }
 
+    func testAntigravityAcceptsProviderQualifiedClaudeNames() {
+        let expected = ModelPricing.claude(for: "claude-opus-4-6").output
+        for model in ["anthropic.claude-opus-4-6", "us.anthropic.claude-opus-4-6-v1:0", "anthropic.claude-opus-4-6-high"] {
+            XCTAssertEqual(ModelPricing.resolveAntigravity(for: model)?.pricing.output, expected, model)
+        }
+        XCTAssertNil(ModelPricing.resolveAntigravity(for: "anthropic.claude-new-unpriced"))
+    }
+
     func testAntigravityClaudeModelsUseTheClaudeTable() throws {
         let now = Date()
 
