@@ -28,6 +28,30 @@ final class ProviderUsageLedgerStoreTests: XCTestCase {
         try super.tearDownWithError()
     }
 
+    /// The caller uses this to decide which boundaries are safely stored, so an
+    /// observation the ledger refuses must not be reported as recorded.
+    func testRecordReturnsOnlyTheObservationsTheLedgerAccepted() throws {
+        let store = ProviderUsageLedgerStore(directory: directory)
+        let start = Date(timeIntervalSince1970: 1_780_000_000)
+        let first = observation(.openRouter, unit: .usd, total: 10, at: start)
+        let tooOld = observation(.openRouter, unit: .usd, total: 11, at: start.addingTimeInterval(-60))
+        let invalid = observation(.claudePlatform, unit: .usd, total: -1, at: start)
+
+        XCTAssertEqual(try store.record([first]), [first])
+        XCTAssertEqual(try store.record([tooOld, invalid]), [])
+        XCTAssertEqual(store.load().entries.map(\.lastObservedTotal), [10])
+    }
+
+    func testRecordThrowsWhenTheLedgerCannotBeSaved() throws {
+        let blocker = directory.appendingPathComponent("not-a-directory")
+        try Data().write(to: blocker)
+        let store = ProviderUsageLedgerStore(directory: blocker)
+
+        XCTAssertThrowsError(
+            try store.record([observation(.openRouter, unit: .usd, total: 10, at: Date())])
+        )
+    }
+
     /// Round-trip must preserve day boundaries exactly. The payload keys its
     /// daily buckets by `Date`, and an encoder/decoder pair that disagreed on
     /// the date strategy would not throw — it would decode every bucket decades

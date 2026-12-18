@@ -30,14 +30,21 @@ protocol SimpleUsageProviding: AnyObject {
     /// value is serialized into the app-group cache the widget and the CLI
     /// decode.
     var latestUsageObservation: ProviderUsageObservation? { get }
+
+    /// Called after the ledger accepted `observation` and was saved. A provider
+    /// whose reading marks an account change must keep marking until then.
+    func didPersistUsageObservation(_ observation: ProviderUsageObservation)
 }
 
-/// Only `prepareAccess()` is defaulted: providers whose `hasAccess` is computed
-/// on demand have nothing to prepare. `latestUsageObservation` is deliberately
+/// `prepareAccess()` is defaulted because providers whose `hasAccess` is
+/// computed on demand have nothing to prepare, and `didPersistUsageObservation`
+/// because only a provider that marks series boundaries has state to clear.
+/// `latestUsageObservation` is deliberately
 /// not, so a new provider has to decide whether it has a counter to record
 /// instead of silently opting out of the ledger.
 extension SimpleUsageProviding {
     func prepareAccess() async {}
+    func didPersistUsageObservation(_ observation: ProviderUsageObservation) {}
 }
 
 extension CursorLocalService: SimpleUsageProviding {}
@@ -191,7 +198,7 @@ class UsageDataManager: ObservableObject {
     /// from log files that can be re-read, while this ledger is the only copy
     /// of Cursor's and OpenRouter's history that will ever exist. `CostTracker`
     /// reads the same file back when it builds the published summary.
-    private let usageLedgerStore = ProviderUsageLedgerStore.applicationSupport
+    private let usageLedgerStore: ProviderUsageLedgerStore?
 
     /// When true, the manager publishes the synthetic `DemoData` fixture and
     /// performs no real fetches, cache reads, or shared-store writes. Gated at
@@ -232,6 +239,7 @@ class UsageDataManager: ObservableObject {
         openRouterAccountStore: OpenRouterAccountStore? = nil,
         providerVisibilityStore: ProviderVisibilityStore? = nil,
         sharedStore: SharedDataStore = .shared,
+        usageLedgerStore: ProviderUsageLedgerStore? = .applicationSupport,
         preferences: UserDefaults = .standard,
         cacheDefaults: UserDefaults = .standard,
         parseHealthStore: ProviderParseHealthStore? = nil,
@@ -248,6 +256,7 @@ class UsageDataManager: ObservableObject {
         demoMode: Bool = false
     ) {
         self.demoMode = demoMode
+        self.usageLedgerStore = usageLedgerStore
         self.codexCliService = codexCliService ?? CodexCliLocalService.shared
         let additionalSimpleProviders = additionalSimpleProviders ?? [
             .kimiCode: KimiCodeService.shared,
@@ -822,12 +831,10 @@ class UsageDataManager: ObservableObject {
         let observations = services.compactMap { simpleProvider(for: $0)?.latestUsageObservation }
         guard !observations.isEmpty else { return }
 
-        var ledger = store.load()
-        for observation in observations {
-            ledger.record(observation)
-        }
         do {
-            try store.save(ledger)
+            for observation in try store.record(observations) {
+                simpleProvider(for: observation.provider)?.didPersistUsageObservation(observation)
+            }
         } catch {
             AppLog.usage.error(
                 "Failed to persist provider usage observations: \(error.localizedDescription, privacy: .public)"
@@ -1875,10 +1882,8 @@ class UsageDataManager: ObservableObject {
             return
         }
 
-        var ledger = store.load()
-        ledger.record(aggregated)
         do {
-            try store.save(ledger)
+            try store.record([aggregated])
         } catch {
             AppLog.usage.error(
                 "Failed to persist provider usage observations: \(error.localizedDescription, privacy: .public)"

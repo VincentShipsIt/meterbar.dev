@@ -281,8 +281,9 @@ nonisolated struct ProviderUsageLedger: Codable, Sendable, Equatable {
     /// `calendar` is the *local* calendar. A provider that dates its figures in
     /// UTC is bucketed in UTC regardless of what is passed here — see
     /// `ProviderUsageDayBoundary`.
-    mutating func record(_ observation: ProviderUsageObservation, calendar: Calendar = .current) {
-        guard observation.runningTotal.isFinite, observation.runningTotal >= 0 else { return }
+    @discardableResult
+    mutating func record(_ observation: ProviderUsageObservation, calendar: Calendar = .current) -> Bool {
+        guard observation.runningTotal.isFinite, observation.runningTotal >= 0 else { return false }
 
         let bucketCalendar = observation.dayBoundary.calendar(local: calendar)
         let day = bucketCalendar.startOfDay(for: observation.observedAt)
@@ -295,7 +296,7 @@ nonisolated struct ProviderUsageLedger: Codable, Sendable, Equatable {
 
         guard let index = entries.firstIndex(where: { $0.provider == observation.provider }) else {
             entries.append(Self.makeEntry(from: observation, day: day, authoritative: authoritative))
-            return
+            return true
         }
 
         // A unit change means the counter now measures something else, so the
@@ -307,17 +308,17 @@ nonisolated struct ProviderUsageLedger: Codable, Sendable, Equatable {
         guard entries[index].unit == observation.unit,
               entries[index].dayBoundary == observation.dayBoundary else {
             entries[index] = Self.makeEntry(from: observation, day: day, authoritative: authoritative)
-            return
+            return true
         }
 
-        guard observation.observedAt >= entries[index].lastObservedAt else { return }
+        guard observation.observedAt >= entries[index].lastObservedAt else { return false }
 
         if observation.startsNewSeries {
             // A different account's counter: move the baseline and book nothing,
             // not even a published daily total (it belongs to the other account).
             entries[index].lastObservedTotal = observation.runningTotal
             entries[index].lastObservedAt = observation.observedAt
-            return
+            return true
         }
 
         if let authoritative {
@@ -345,6 +346,7 @@ nonisolated struct ProviderUsageLedger: Codable, Sendable, Equatable {
         entries[index].lastObservedTotal = observation.runningTotal
         entries[index].lastObservedAt = observation.observedAt
         Self.prune(&entries[index], calendar: bucketCalendar)
+        return true
     }
 
     /// The first entry for a provider: a baseline, and nothing more.

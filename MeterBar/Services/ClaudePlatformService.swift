@@ -57,9 +57,14 @@ final class ClaudePlatformService: ObservableObject, SimpleUsageProviding {
     private var lastOrganizationID: String?
 
     /// A key change, sign-out or organization switch is pending and the next
-    /// published observation must start a new series. Held until one is
-    /// published, so a poll with no spend reading does not lose it.
+    /// published observation must start a new series. Held until the ledger has
+    /// stored one (`didPersistUsageObservation`), so neither a poll with no
+    /// spend reading nor a failed save loses it.
     private var needsNewSeries = false
+
+    /// Counts credential changes, so a poll that was in flight across one can
+    /// tell that its result belongs to the previous key.
+    private var credentialGeneration = 0
 
     init(
         keychain: KeychainManager = .shared,
@@ -133,17 +138,29 @@ final class ClaudePlatformService: ObservableObject, SimpleUsageProviding {
         }
         let fetch = fetch
         let now = now
+        let generation = credentialGeneration
+        let result: Result<Outcome, Error>
         do {
-            let outcome = try await ServiceSupport.detached {
+            result = .success(try await ServiceSupport.detached {
                 try await Self.resolve(sessionKey: sessionKey, fetch: fetch, now: now())
-            }
+            })
+        } catch {
+            result = .failure(error)
+        }
+        // The key changed mid-poll, so this result (or failure) describes the
+        // previous account. Poll again with the current key, which fails as
+        // signed out when there is none.
+        guard generation == credentialGeneration else { return try await fetchUsageMetrics() }
+
+        switch result {
+        case .success(let outcome):
             lastError = nil
             support = outcome.support
             balanceNote = outcome.note
             ClaudePlatformSupportSetting.save(outcome.support, directory: settingsDirectory)
             latestUsageObservation = observation(from: outcome, observedAt: now())
             return outcome.metrics
-        } catch {
+        case .failure(let error):
             latestUsageObservation = nil
             let serviceError = ServiceSupport.serviceError(from: error)
             lastError = serviceError
@@ -156,9 +173,18 @@ final class ClaudePlatformService: ObservableObject, SimpleUsageProviding {
     /// Drops the published counter and forces the next one to start a new
     /// series, because whatever comes next may not be the same account.
     private func markSeriesBoundary() {
+        credentialGeneration += 1
         latestUsageObservation = nil
         lastOrganizationID = nil
         needsNewSeries = true
+    }
+
+    /// Clears the pending boundary once the ledger has stored the reading that
+    /// carried it. Ignored for anything but the published reading: a key change
+    /// since then raised a newer boundary that is still unstored.
+    func didPersistUsageObservation(_ observation: ProviderUsageObservation) {
+        guard observation.startsNewSeries, observation == latestUsageObservation else { return }
+        needsNewSeries = false
     }
 
     /// Builds the ledger observation for one poll, or `nil` when it carries no
@@ -173,14 +199,12 @@ final class ClaudePlatformService: ObservableObject, SimpleUsageProviding {
         }
         lastOrganizationID = organizationID
         guard let spend = outcome.spend else { return nil }
-        let startsNewSeries = needsNewSeries
-        needsNewSeries = false
         return ProviderUsageObservation(
             provider: .claudePlatform,
             unit: .usd,
             runningTotal: spend,
             dayBoundary: .local,
-            startsNewSeries: startsNewSeries,
+            startsNewSeries: needsNewSeries,
             observedAt: observedAt
         )
     }

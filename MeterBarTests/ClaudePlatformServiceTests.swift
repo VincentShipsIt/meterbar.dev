@@ -565,8 +565,9 @@ final class ClaudePlatformServiceTests: XCTestCase {
         _ = try await service.fetchUsageMetrics()
 
         XCTAssertEqual(service.latestUsageObservation?.startsNewSeries, true)
+        service.didPersistUsageObservation(try XCTUnwrap(service.latestUsageObservation))
         _ = try await service.fetchUsageMetrics()
-        XCTAssertEqual(service.latestUsageObservation?.startsNewSeries, false, "only the first poll after the change")
+        XCTAssertEqual(service.latestUsageObservation?.startsNewSeries, false, "only until the boundary is persisted")
     }
 
     func testSwitchingOrganizationStartsANewSeriesOnce() async throws {
@@ -580,8 +581,131 @@ final class ClaudePlatformServiceTests: XCTestCase {
         _ = try await service.fetchUsageMetrics()
         XCTAssertEqual(service.latestUsageObservation?.startsNewSeries, true)
 
+        service.didPersistUsageObservation(try XCTUnwrap(service.latestUsageObservation))
         _ = try await service.fetchUsageMetrics()
         XCTAssertEqual(service.latestUsageObservation?.startsNewSeries, false)
+    }
+
+    /// A flagged reading the ledger never stored (failed save, rejected
+    /// timestamp) must not use up the boundary: the next poll would difference
+    /// the new account's counter against the old account's baseline.
+    func testUnpersistedBoundaryStaysPendingAndBooksNoCrossAccountSpend() async throws {
+        let active = ActiveOrganization(apiOrg, spend: #"{"amount":10000}"#)
+        let (service, _, _) = makeService(respond: scripted(active))
+        var ledger = ProviderUsageLedger()
+        _ = try await service.fetchUsageMetrics()
+        ledger.record(try XCTUnwrap(service.latestUsageObservation))
+
+        active.id = otherOrg
+        active.spendBody = #"{"amount":90000}"#
+        _ = try await service.fetchUsageMetrics()
+        XCTAssertEqual(service.latestUsageObservation?.startsNewSeries, true)
+        // Not recorded and not acknowledged: the save failed.
+
+        active.spendBody = #"{"amount":90100}"#
+        _ = try await service.fetchUsageMetrics()
+        ledger.record(try XCTUnwrap(service.latestUsageObservation))
+
+        XCTAssertEqual(ledger.dailyUSDSeries(for: .claudePlatform), [])
+    }
+
+    /// An acknowledgement for a reading that is no longer the published one
+    /// must not clear a boundary raised after it.
+    func testAcknowledgingAStaleObservationKeepsTheNewBoundary() async throws {
+        let active = ActiveOrganization(apiOrg)
+        let (service, _, _) = makeService(respond: scripted(active))
+        _ = try await service.fetchUsageMetrics()
+        let stale = try XCTUnwrap(service.latestUsageObservation)
+
+        XCTAssertTrue(service.saveSessionKey("sk-ant-sid01-replacement"))
+        service.didPersistUsageObservation(stale)
+        _ = try await service.fetchUsageMetrics()
+
+        XCTAssertEqual(service.latestUsageObservation?.startsNewSeries, true)
+    }
+
+    func testRemovingTheKeyMidPollPublishesNothing() async throws {
+        let service = makeService { $0.removeSessionKey() }
+
+        do {
+            _ = try await service.fetchUsageMetrics()
+            XCTFail("a poll for a removed key must not succeed")
+        } catch {
+            guard case ServiceError.notAuthenticated = error else { return XCTFail("unexpected \(error)") }
+        }
+
+        XCTAssertNil(service.latestUsageObservation)
+        XCTAssertNil(service.balanceNote)
+        XCTAssertNil(service.support)
+    }
+
+    /// The first key answers as one organization and its replacement as another:
+    /// only the replacement's figures may be published.
+    func testReplacingTheKeyMidPollPublishesOnlyTheNewAccount() async throws {
+        let service = makeService { XCTAssertTrue($0.saveSessionKey("sk-ant-sid01-replacement")) }
+
+        _ = try await service.fetchUsageMetrics()
+
+        let observation = try XCTUnwrap(service.latestUsageObservation)
+        XCTAssertEqual(observation.runningTotal, 2, accuracy: 0.0001)
+        XCTAssertTrue(observation.startsNewSeries)
+    }
+
+    /// The old key's rejection says nothing about the key that replaced it.
+    func testAFailureForAReplacedKeyDoesNotRejectTheNewOne() async throws {
+        let service = makeService(oldKeyFails: true) {
+            XCTAssertTrue($0.saveSessionKey("sk-ant-sid01-replacement"))
+        }
+
+        _ = try await service.fetchUsageMetrics()
+
+        XCTAssertNil(service.lastError)
+        XCTAssertTrue(service.hasAccess)
+    }
+
+    private final class ServiceBox {
+        var service: ClaudePlatformService?
+        var pendingChange: ((ClaudePlatformService) -> Void)?
+
+        func applyPendingChange() {
+            guard let service, let change = pendingChange else { return }
+            pendingChange = nil
+            change(service)
+        }
+    }
+
+    /// A service whose credential is changed by `change` while its first poll is
+    /// in flight. The original key spends $1, any other key $2.
+    private func makeService(
+        oldKeyFails: Bool = false,
+        changingKeyMidPoll change: @escaping (ClaudePlatformService) -> Void
+    ) -> ClaudePlatformService {
+        let keychain = KeychainManager(
+            backend: SeededKeychainBackend(),
+            currentService: "test.claudeplatform.\(UUID().uuidString)",
+            legacyServices: []
+        )
+        XCTAssertTrue(keychain.save(key: ClaudePlatformService.keychainKey, value: "sk-ant-sid01-original"))
+        let box = ServiceBox()
+        box.pendingChange = change
+        let original = ActiveOrganization(apiOrg, spend: #"{"amount":100}"#)
+        let replacement = ActiveOrganization(otherOrg, spend: #"{"amount":200}"#)
+        let respondOriginal = scripted(original)
+        let respondReplacement = scripted(replacement)
+        let now = now
+        let service = ClaudePlatformService(
+            keychain: keychain,
+            fetch: { request in
+                let isOriginal = request.value(forHTTPHeaderField: "Cookie")?.contains("original") == true
+                await box.applyPendingChange()
+                if isOriginal, oldKeyFails { return Self.status(401) }
+                return try isOriginal ? respondOriginal(request) : respondReplacement(request)
+            },
+            settingsDirectory: settingsDirectory,
+            now: { now }
+        )
+        box.service = service
+        return service
     }
 
     /// If the new organization's spend cannot be read, the pending re-baseline
