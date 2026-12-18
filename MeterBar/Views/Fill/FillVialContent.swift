@@ -35,6 +35,9 @@ struct FillVialContent: Equatable, Identifiable {
     let headline: String
     /// "Out by Fri 10 PM", "Lasts until reset" for a running window.
     let caption: String?
+    /// The same outlook cut to fit under a vial: "Out Fri 6p", "On pace",
+    /// "Refilling". The full wording is in the tooltip and VoiceOver.
+    let shortOutlook: String?
     /// True when `caption` warns that the window runs dry before it resets.
     let isShortfall: Bool
     /// "3h 7m" until a refilling vial is back.
@@ -70,6 +73,7 @@ struct FillVialContent: Equatable, Identifiable {
             percentLeft = 0
             headline = tile.headline
             caption = nil
+            shortOutlook = "Refilling"
             isShortfall = false
             countdown = remaining
             refillClock = Self.clock(reset, locale: locale)
@@ -83,12 +87,14 @@ struct FillVialContent: Equatable, Identifiable {
         isShortfall = tile.outlookIsShortfall
         if let percent = tile.percentLeft, let fraction = tile.fractionLeft {
             percentLeft = percent
+            shortOutlook = primary.flatMap { Self.shortOutlook(for: $0.usageLimit, now: now, locale: locale) }
             state = .measured(
                 fractionLeft: fraction,
                 evenPaceLeft: primary.flatMap { Self.evenPaceLeft(for: $0.usageLimit, now: now) }
             )
         } else {
             percentLeft = nil
+            shortOutlook = nil
             state = .unmeasured
         }
     }
@@ -101,6 +107,17 @@ struct FillVialContent: Equatable, Identifiable {
 
     var accountName: String? {
         title == service.shortName || title == providerName ? nil : title
+    }
+
+    /// The one name under a vial. The logo already names the provider, so the
+    /// provider name only stands in when the account has none of its own.
+    var vialName: String { accountName ?? providerName }
+
+    /// Everything the vial leaves out, one fact per line.
+    var hoverText: String {
+        let other = companion.map { "\($0.title): \($0.valueText)" }
+        let outlook = countdown.map { "Back in \($0)" } ?? caption
+        return [vialLabel, other, outlook, detail].compactMap { $0 }.joined(separator: "\n")
     }
 
     var vialLabel: String {
@@ -133,6 +150,22 @@ struct FillVialContent: Equatable, Identifiable {
     static func evenPaceLeft(for limit: UsageLimit, now: Date) -> Double? {
         guard let reset = limit.resetTime, let window = limit.windowSeconds, window > 0 else { return nil }
         return min(1, max(0, reset.timeIntervalSince(now) / window))
+    }
+
+    static func shortOutlook(for limit: UsageLimit, now: Date, locale: Locale) -> String? {
+        if let runway = RunwayContent(limit: limit, now: now) {
+            return runway.emptyAt.map { "Out \(shortClock($0, locale: locale))" } ?? "On pace"
+        }
+        guard !limit.isAtLimit, let reset = limit.resetTime, reset > now else { return nil }
+        // The largest unit only: "2d 3h" does not fit a compact vial.
+        let duration = UsageDurationText.short(seconds: reset.timeIntervalSince(now))
+        return duration.split(separator: " ").first.map { "Resets \($0)" }
+    }
+
+    /// "Fri 6p": the hour with a narrow day period set tight against it.
+    private static func shortClock(_ date: Date, locale: Locale) -> String {
+        date.formatted(.dateTime.weekday(.abbreviated).hour(.defaultDigits(amPM: .narrow)).locale(locale))
+            .replacingOccurrences(of: #"(?<=\d)\s+(?=\p{L}$)"#, with: "", options: .regularExpression)
     }
 
     static func clock(_ date: Date, locale: Locale) -> String {

@@ -13,6 +13,8 @@ struct PopoverOverviewPanel: View {
     // renders a status card; `openStatusDetail` is retained for source/test compat.
     let openStatusDetail: () -> Void
     let openProviderOverview: (ProviderSnapshot) -> Void
+    /// The account whose detail column is open, if any.
+    let selectedProviderID: String?
     /// Hover-driven open for a provider card (opens its detail panel on pointer
     /// enter). Optional so existing/test call sites stay valid.
     var hoverProviderOverview: ((ProviderSnapshot, Bool) -> Void)?
@@ -46,6 +48,7 @@ struct PopoverOverviewPanel: View {
         openDashboard: @escaping () -> Void,
         openStatusDetail: @escaping () -> Void,
         openProviderOverview: @escaping (ProviderSnapshot) -> Void,
+        selectedProviderID: String? = nil,
         hoverProviderOverview: ((ProviderSnapshot, Bool) -> Void)? = nil,
         openProviderErrors: (([ProviderSnapshot]) -> Void)? = nil,
         hoverProviderErrors: (([ProviderSnapshot], Bool) -> Void)? = nil,
@@ -64,6 +67,7 @@ struct PopoverOverviewPanel: View {
         self.openDashboard = openDashboard
         self.openStatusDetail = openStatusDetail
         self.openProviderOverview = openProviderOverview
+        self.selectedProviderID = selectedProviderID
         self.hoverProviderOverview = hoverProviderOverview
         self.openProviderErrors = openProviderErrors
         self.hoverProviderErrors = hoverProviderErrors
@@ -231,6 +235,7 @@ struct PopoverOverviewPanel: View {
     private var providerTiles: some View {
         FillVialStack(
             snapshots: normalSnapshots,
+            selectedID: selectedProviderID,
             onHoverChange: hoverProviderOverview,
             onSelect: openProviderOverview
         )

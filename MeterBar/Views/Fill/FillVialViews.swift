@@ -7,8 +7,26 @@ import SwiftUI
 /// opened, so the pace chart and the refill countdown live one gesture away.
 struct FillVialStack: View {
     let snapshots: [ProviderSnapshot]
+    /// The account whose detail column is open. Its tile stays lifted while
+    /// the pointer is in the column.
+    var selectedID: String?
     var onHoverChange: ((ProviderSnapshot, Bool) -> Void)?
     let onSelect: (ProviderSnapshot) -> Void
+
+    @State private var hoveredID: String?
+
+    // Explicit: the private state would lower the memberwise initializer.
+    init(
+        snapshots: [ProviderSnapshot],
+        selectedID: String? = nil,
+        onHoverChange: ((ProviderSnapshot, Bool) -> Void)? = nil,
+        onSelect: @escaping (ProviderSnapshot) -> Void
+    ) {
+        self.snapshots = snapshots
+        self.selectedID = selectedID
+        self.onHoverChange = onHoverChange
+        self.onSelect = onSelect
+    }
 
     var body: some View {
         TimelineView(.periodic(from: ResetCountdownSchedule.anchor, by: ResetCountdownSchedule.interval)) { timeline in
@@ -25,13 +43,11 @@ struct FillVialStack: View {
         return VStack(spacing: MenuBarPopoverGeometry.cardGap) {
             if !plan.vialIDs.isEmpty {
                 LazyVGrid(
-                    // Top-aligned so every vial starts at the same height even
-                    // when one figure ("100") or caption runs longer.
                     columns: Array(
-                        repeating: GridItem(.flexible(), spacing: 4, alignment: .top),
+                        repeating: GridItem(.flexible(), spacing: Self.tileGap, alignment: .top),
                         count: plan.columns
                     ),
-                    spacing: 8
+                    spacing: Self.tileGap
                 ) {
                     ForEach(plan.vialIDs, id: \.self) { id in
                         if let item = itemsByID[id], let snapshot = snapshotsByID[id] {
@@ -39,9 +55,12 @@ struct FillVialStack: View {
                                 FillVial(
                                     content: item,
                                     size: plan.size,
-                                    accent: MeterBarTheme.vialAccent(for: item.service)
+                                    accent: MeterBarTheme.vialAccent(for: item.service),
+                                    isActive: id == selectedID || (id == hoveredID && Self.canSelect(snapshot))
                                 )
                             }
+                            // The tile draws its own hover and selection.
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -76,11 +95,14 @@ struct FillVialStack: View {
                         interactive(snapshot) {
                             FillChip(content: item, accent: MeterBarTheme.vialAccent(for: item.service))
                         }
+                        .buttonStyle(ProviderCardButtonStyle(cornerRadius: 16))
                     }
                 }
             }
         }
     }
+
+    private static let tileGap: CGFloat = 6
 
     static func canSelect(_ snapshot: ProviderSnapshot) -> Bool {
         ProviderCardPresentation.allowsDetailNavigation(hasSelectionHandler: true, snapshot: snapshot)
@@ -97,34 +119,44 @@ struct FillVialStack: View {
         Group {
             if Self.canSelect(snapshot) {
                 Button { onSelect(snapshot) } label: { label() }
-                    .buttonStyle(ProviderCardButtonStyle(cornerRadius: 16))
                     .accessibilityHint("Show \(snapshot.title) details")
             } else {
                 label()
             }
         }
-        .onHover { onHoverChange?(snapshot, $0) }
+        .onHover { isHovered in
+            if isHovered {
+                hoveredID = snapshot.id
+            } else if hoveredID == snapshot.id {
+                hoveredID = nil
+            }
+            onHoverChange?(snapshot, isHovered)
+        }
         .providerCardContextMenu(ProviderCardCommands.standard(snapshot: snapshot))
         .reportPopoverCardFrame(id: snapshot.id)
     }
 }
 
-/// One vial: the share left on top, the vial, then the account, plan, and
-/// what happens next.
+/// One vial tile: the share left on top, the vial, then the account and a
+/// short outlook. Plan, the other window and full wording are in the tooltip
+/// and VoiceOver; the detail column carries the charts.
 struct FillVial: View {
     let content: FillVialContent
     let size: FillVialLayout.Size
     let accent: Color
+    /// Hovered, or the account whose detail column is open.
+    let isActive: Bool
 
     @Environment(\.meterBarThemeTokens)
     private var themeTokens
 
     // Explicit: the private environment storage would lower the memberwise
     // initializer to file-private, and tests host vials directly.
-    init(content: FillVialContent, size: FillVialLayout.Size, accent: Color) {
+    init(content: FillVialContent, size: FillVialLayout.Size, accent: Color, isActive: Bool = false) {
         self.content = content
         self.size = size
         self.accent = accent
+        self.isActive = isActive
     }
 
     private var metrics: (width: CGFloat, height: CGFloat, figure: CGFloat) {
@@ -139,69 +171,44 @@ struct FillVial: View {
 
     private var ink: Color { themeTokens?.ink.color ?? .primary }
 
-    private var captionStyle: AnyShapeStyle {
+    private var outlookStyle: AnyShapeStyle {
         content.isShortfall ? AnyShapeStyle(MeterBarTheme.warning) : AnyShapeStyle(.secondary)
     }
 
     var body: some View {
         VStack(spacing: 5) {
             VStack(spacing: 0) {
-                if let title = content.windowTitle {
-                    windowLabel(title)
-                }
+                windowLabel(content.windowTitle ?? " ")
                 figure
             }
             vial
+            // Always two lines in fixed boxes, so every tile in a row is equally
+            // tall even when a long one is scaled down.
             VStack(spacing: 1) {
-                Text(content.providerName)
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(accent)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                if let account = content.accountName {
-                    Text(account)
-                        .font(.caption2.weight(.semibold))
-                        .lineLimit(1)
-                }
-                if let plan = content.planLabel {
-                    Text(plan)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                if let caption = content.caption {
-                    Text(caption)
-                        .font(.system(size: 10))
-                        .foregroundStyle(captionStyle)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2, reservesSpace: content.companion != nil)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                Text(content.vialName)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(ink)
+                    .truncationMode(.tail)
+                    .minimumScaleFactor(0.8)
+                    .frame(height: 14)
+                Text(content.shortOutlook ?? " ")
+                    .font(.caption2)
+                    .foregroundStyle(outlookStyle)
+                    .minimumScaleFactor(0.8)
+                    .frame(height: 13)
             }
+            .lineLimit(1)
             .frame(maxWidth: .infinity)
-            if let other = content.companion {
-                VStack(spacing: 1) {
-                    windowLabel(other.title)
-                    Text(other.valueText)
-                        .font(.caption.weight(.bold))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-                .padding(.top, 3)
-                .frame(maxWidth: .infinity)
-                .overlay(alignment: .top) { Divider().opacity(0.45) }
-            }
         }
         .opacity(content.opacity)
-        .padding(.vertical, 6)
-        .padding(.horizontal, 2)
+        .padding(.vertical, MeterBarTheme.Spacing.sm)
+        .padding(.horizontal, MeterBarTheme.Spacing.xs)
         .frame(maxWidth: .infinity)
-        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .modifier(FillVialTileSurface(isActive: isActive, recedes: content.opacity < 1, accent: accent))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(content.vialLabel)
         .accessibilityValue(content.accessibilityValue)
-        .help(content.detail ?? "")
+        .help(content.hoverText)
     }
 
     private func windowLabel(_ title: String) -> some View {
@@ -214,15 +221,16 @@ struct FillVial: View {
     }
 
     private var figure: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 1) {
-            Text(content.percentLeft.map { "\($0)" } ?? "–")
-                .font(.system(size: metrics.figure, weight: .heavy, design: .rounded))
-                .monospacedDigit()
-            Text("% left")
-                .font(.system(size: max(9, metrics.figure * 0.32), weight: .semibold))
-                .foregroundStyle(.secondary)
-        }
-        .foregroundStyle(ink)
+        let number = Text(verbatim: content.percentLeft.map { "\($0)" } ?? "–")
+            .font(.system(size: metrics.figure, weight: .heavy, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(ink)
+        let unit = Text("% left")
+            .font(.system(size: max(9, metrics.figure * 0.32), weight: .semibold))
+            .foregroundStyle(.secondary)
+        // One text run, so "100% left" scales as a whole in a compact tile
+        // instead of truncating the number.
+        return Text("\(number)\(unit)")
         .lineLimit(1)
         .minimumScaleFactor(0.7)
         // A fixed line box: a figure scaled down to fit "100" keeps the same
@@ -284,6 +292,37 @@ struct FillVial: View {
             .allowsHitTesting(false)
         }
         .overlay(shape.strokeBorder(ink.opacity(0.22), lineWidth: 1.5))
+    }
+}
+
+/// The soft tile behind a vial. Empty accounts recede into the popover; the
+/// active one lifts onto the raised fill with a quiet provider-coloured edge.
+private struct FillVialTileSurface: ViewModifier {
+    let isActive: Bool
+    let recedes: Bool
+    let accent: Color
+
+    @Environment(\.meterBarThemeTokens)
+    private var themeTokens
+    @Environment(\.accessibilityReduceMotion)
+    private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: MeterBarTheme.Radius.card, style: .continuous)
+        content
+            .background { shape.fill(fill) }
+            .overlay { shape.strokeBorder(isActive ? accent.opacity(0.55) : .primary.opacity(0.06), lineWidth: 1) }
+            .contentShape(shape)
+            .animation(
+                MeterBarTheme.Motion.resolve(MeterBarTheme.Motion.standard, reduceMotion: reduceMotion),
+                value: isActive
+            )
+    }
+
+    private var fill: Color {
+        if isActive { return themeTokens?.raised.color ?? .primary.opacity(0.1) }
+        let rest = themeTokens?.surface.color ?? .primary.opacity(0.05)
+        return recedes ? rest.opacity(0.5) : rest
     }
 }
 

@@ -168,6 +168,7 @@ struct MenuBarView: View {
           openDashboard: openDashboard,
           openStatusDetail: openStatusDetail,
           openProviderOverview: { openProviderDetail($0, isSelected: true) },
+          selectedProviderID: detailPresented ? detail?.id : nil,
           hoverProviderOverview: hoverProviderDetailChanged,
           openProviderErrors: openProviderErrors,
           hoverProviderErrors: hoverProviderErrorsChanged,

@@ -290,6 +290,8 @@ struct RunwayContent: Equatable {
     let windowSeconds: TimeInterval
     /// How long the quota is gone before the reset, or `nil` when it lasts.
     let shortfallDuration: String?
+    /// When the quota is projected to run dry, or `nil` when it lasts.
+    let emptyAt: Date?
     /// Hours for a window of a day or less, local midnights for a longer one.
     let ticks: [Tick]
 
@@ -321,13 +323,15 @@ struct RunwayContent: Equatable {
                 ? "Resets \(resetText) · \(reserve)% in reserve"
                 : "Resets \(resetText) · on pace"
             shortfallDuration = nil
+            emptyAt = nil
             let slope = elapsedShare > 0 ? usedShare / elapsedShare : 0
             projectionEnd = CGPoint(x: 1, y: min(1, slope))
         } else if let eta = pace.etaSeconds {
             outlook = .shortfall
-            let emptyAt = now.addingTimeInterval(eta)
+            let projectedEmpty = now.addingTimeInterval(eta)
+            emptyAt = projectedEmpty
             let short = UsageDurationText.short(seconds: remaining - eta)
-            headline = "Out by \(Self.clock(emptyAt, calendar: calendar, locale: locale))"
+            headline = "Out by \(Self.clock(projectedEmpty, calendar: calendar, locale: locale))"
             detail = "Resets \(resetText) · \(short) short"
             shortfallDuration = short
             projectionEnd = CGPoint(x: min(1, elapsedShare + eta / window), y: 1)
