@@ -7,8 +7,9 @@ final class ModelPricingTests: XCTestCase {
         // Each entry now carries its own verification date (issue #339); the
         // table's provenance is the span across every shipped entry. The
         // OpenAI admin-usage-API entries (issue #554) were verified later
-        // than the Anthropic/Codex seed, so the span now covers both dates.
-        XCTAssertEqual(ModelPricing.tableProvenance.verificationDates, ["2026-07-02", "2026-09-08"])
+        // than the Anthropic/Codex seed, and the Gemini and Muse entries (issue
+        // #716) later again, so the span covers all three dates.
+        XCTAssertEqual(ModelPricing.tableProvenance.verificationDates, ["2026-07-02", "2026-09-08", "2026-12-18"])
         XCTAssertEqual(ModelPricing.claude(for: "claude-fable-5").input, 10.0)
         XCTAssertEqual(ModelPricing.claude(for: "claude-opus-4-8-20260101").input, 5.0)
         XCTAssertEqual(ModelPricing.claude(for: "mystery-model").input, 3.0)

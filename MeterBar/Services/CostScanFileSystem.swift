@@ -17,4 +17,13 @@ enum CostScanFileSystem {
         // fast and avoid surprising remote I/O when users point accounts there.
         return values?.volumeIsLocal != false
     }
+
+    /// Whether the system refused to say if `url` exists, for example because a
+    /// parent folder is locked. `isLocalDirectory` is `false` then too, but the
+    /// folder may still hold logs, so its cached totals must not be dropped.
+    nonisolated static func isUncheckable(_ url: URL) -> Bool {
+        var info = stat()
+        guard stat(url.standardizedFileURL.path, &info) != 0 else { return false }
+        return errno != ENOENT && errno != ENOTDIR
+    }
 }

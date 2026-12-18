@@ -39,14 +39,16 @@ enum CostSummaryBuilder {
     /// The published summary is the visible period only. Lifetime totals used
     /// to force a walk of every archived transcript; they are no longer filled.
     ///
-    /// `enabledProviders` replaces what used to be one `Bool` per provider: with
-    /// three corpora that shape had grown to three flags whose order at the call
-    /// site was load-bearing, and a set states the same thing without letting a
-    /// fourth provider silently push the argument list past the linter's cap.
+    /// `enabledProviders` is a set rather than one `Bool` per provider, so the
+    /// order at the call site carries no meaning and another provider does not
+    /// lengthen the argument list.
+    ///
+    /// `logHome` is the home directory Antigravity and Muse Code logs sit under.
+    /// Both use fixed locations with no account list, so tests inject a home.
     ///
     /// `usageLedger` carries the providers that have no corpus to scan at all.
-    /// Cursor and OpenRouter publish a running counter and no session log, so
-    /// their rows come from MeterBar's own poll history rather than from disk —
+    /// OpenRouter, GitHub Copilot and Claude Platform publish a running spend
+    /// counter and no session log, so their rows come from MeterBar's own poll history rather than from disk —
     /// see `ProviderUsageLedger`. It arrives pre-filtered to the enabled
     /// services (there is no `CostScanProvider` case to test against, and adding
     /// one would drag a poll into the byte-offset deferral machinery it has no
@@ -58,6 +60,7 @@ enum CostSummaryBuilder {
         grokAccounts: [GrokAccount],
         session: CostScanSession,
         claudeProjectRoots: [URL]? = nil,
+        logHome: URL = URL(fileURLWithPath: ServiceSupport.realHomeDirectory(), isDirectory: true),
         usageLedger: ProviderUsageLedger = ProviderUsageLedger()
     ) -> CostSummaryScan {
         var scan = ScanWindows(
@@ -66,25 +69,38 @@ enum CostSummaryBuilder {
             cutoff: session.cutoff
         )
 
-        if enabledProviders.contains(.claude) {
-            let roots = claudeProjectRoots ?? ClaudeCostScanner.projectRoots(accounts: claudeAccounts)
-            let claude = ClaudeCostScanner.scanRoots(roots, session: session)
-            scan.period.append(ClaudeCostScanner.makeCost(from: claude.period, windowStart: session.cutoff))
-            scan.period.record(claude.period.pricing)
-        }
-
-        if enabledProviders.contains(.codex) {
-            let codex = CodexCostScanner.scanSessions(session: session)
-            scan.period.append(CodexCostScanner.makeCost(from: codex.period))
-            scan.period.record(codex.period.pricing)
-        }
-
-        // No `record(...)` pass: Grok bills each turn itself, so its rows are
-        // never priced from the local table and have no provenance to report.
-        if enabledProviders.contains(.grok) {
-            let roots = GrokCostScanner.sessionRoots(accounts: grokAccounts)
-            let grok = GrokCostScanner.scanRoots(roots, session: session)
-            scan.period.append(GrokCostScanner.makeCost(from: grok.period))
+        // An exhaustive switch, so a new `CostScanProvider` case cannot compile
+        // without being read here.
+        for provider in CostScanProvider.allCases where enabledProviders.contains(provider) {
+            switch provider {
+            case .claude:
+                let roots = claudeProjectRoots ?? ClaudeCostScanner.projectRoots(accounts: claudeAccounts)
+                let claude = ClaudeCostScanner.scanRoots(roots, session: session)
+                scan.period.append(ClaudeCostScanner.makeCost(from: claude.period, windowStart: session.cutoff))
+                scan.period.record(claude.period.pricing)
+            case .codex:
+                let codex = CodexCostScanner.scanSessions(session: session)
+                scan.period.append(CodexCostScanner.makeCost(from: codex.period))
+                scan.period.record(codex.period.pricing)
+            case .grok:
+                // No `record(...)` pass: Grok bills each turn itself, so its
+                // rows are never priced from the local table and have no
+                // provenance to report.
+                let roots = GrokCostScanner.sessionRoots(accounts: grokAccounts)
+                let grok = GrokCostScanner.scanRoots(roots, session: session)
+                scan.period.append(GrokCostScanner.makeCost(from: grok.period))
+            case .antigravity:
+                let antigravity = AntigravityCostScanner.scan(
+                    AntigravityCostScanner.logRoots(home: logHome),
+                    session: session
+                )
+                scan.period.append(AntigravityCostScanner.makeCost(from: antigravity.period))
+                scan.period.record(antigravity.period.pricing)
+            case .muse:
+                let muse = MuseCostScanner.scanRoots(MuseCostScanner.sessionRoots(home: logHome), session: session)
+                scan.period.append(MuseCostScanner.makeCost(from: muse.period))
+                scan.period.record(muse.period.pricing)
+            }
         }
 
         // No pricing pass either: these totals arrive already denominated in

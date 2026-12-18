@@ -112,10 +112,10 @@ nonisolated protocol CostScanPeriodRebasable: Codable, Sendable {
 
 /// A rebasable payload whose two windows are both full breakdown sets.
 ///
-/// All three providers store exactly this — a period window and a lifetime
+/// Every provider stores exactly this — a period window and a lifetime
 /// window of the same type — so the hourly trim in ``CostScanResumption`` can
 /// reach `hourly` generically instead of once per scanner. The Claude payload
-/// spells the property `hourly` and the Codex/Grok one spells it
+/// spells the property `hourly` and the others spell it
 /// `hourlyTotals`; `CostScanBreakdowns` already forwards between them.
 nonisolated protocol CostScanWindowedPayload: CostScanPeriodRebasable {
     associatedtype Window: CostScanBreakdowns
@@ -161,6 +161,12 @@ nonisolated struct CostScanCacheStore: Sendable {
     static var grokFileName: String {
         "cost-scan-grok-v\(CostScanFileCache<GrokFileTotals>.currentSchemaVersion).json"
     }
+    static var antigravityFileName: String {
+        "cost-scan-antigravity-v\(CostScanFileCache<AntigravityFileTotals>.currentSchemaVersion).json"
+    }
+    static var museFileName: String {
+        "cost-scan-muse-v\(CostScanFileCache<MuseFileTotals>.currentSchemaVersion).json"
+    }
 
     let directory: URL
 
@@ -189,6 +195,14 @@ nonisolated struct CostScanCacheStore: Sendable {
         Self.loadGrok(from: directory.appendingPathComponent(Self.grokFileName))
     }
 
+    func loadAntigravity() -> CostScanFileCache<AntigravityFileTotals> {
+        Self.loadAntigravity(from: directory.appendingPathComponent(Self.antigravityFileName))
+    }
+
+    func loadMuse() -> CostScanFileCache<MuseFileTotals> {
+        Self.loadMuse(from: directory.appendingPathComponent(Self.museFileName))
+    }
+
     func saveClaude(_ cache: CostScanFileCache<ClaudeFileTotals>) throws {
         try Self.saveClaude(cache, to: directory.appendingPathComponent(Self.claudeFileName))
     }
@@ -199,6 +213,14 @@ nonisolated struct CostScanCacheStore: Sendable {
 
     func saveGrok(_ cache: CostScanFileCache<GrokFileTotals>) throws {
         try Self.saveGrok(cache, to: directory.appendingPathComponent(Self.grokFileName))
+    }
+
+    func saveAntigravity(_ cache: CostScanFileCache<AntigravityFileTotals>) throws {
+        try Self.saveAntigravity(cache, to: directory.appendingPathComponent(Self.antigravityFileName))
+    }
+
+    func saveMuse(_ cache: CostScanFileCache<MuseFileTotals>) throws {
+        try Self.saveMuse(cache, to: directory.appendingPathComponent(Self.museFileName))
     }
 
     static func loadClaude(
@@ -222,6 +244,20 @@ nonisolated struct CostScanCacheStore: Sendable {
         Self.load(from: url, maximumBytes: maximumBytes)
     }
 
+    static func loadAntigravity(
+        from url: URL,
+        maximumBytes: Int = maximumArtifactBytes
+    ) -> CostScanFileCache<AntigravityFileTotals> {
+        Self.load(from: url, maximumBytes: maximumBytes)
+    }
+
+    static func loadMuse(
+        from url: URL,
+        maximumBytes: Int = maximumArtifactBytes
+    ) -> CostScanFileCache<MuseFileTotals> {
+        Self.load(from: url, maximumBytes: maximumBytes)
+    }
+
     static func saveClaude(
         _ cache: CostScanFileCache<ClaudeFileTotals>,
         to url: URL,
@@ -240,6 +276,22 @@ nonisolated struct CostScanCacheStore: Sendable {
 
     static func saveGrok(
         _ cache: CostScanFileCache<GrokFileTotals>,
+        to url: URL,
+        maximumBytes: Int = maximumArtifactBytes
+    ) throws {
+        try Self.save(cache, to: url, maximumBytes: maximumBytes)
+    }
+
+    static func saveAntigravity(
+        _ cache: CostScanFileCache<AntigravityFileTotals>,
+        to url: URL,
+        maximumBytes: Int = maximumArtifactBytes
+    ) throws {
+        try Self.save(cache, to: url, maximumBytes: maximumBytes)
+    }
+
+    static func saveMuse(
+        _ cache: CostScanFileCache<MuseFileTotals>,
         to url: URL,
         maximumBytes: Int = maximumArtifactBytes
     ) throws {
@@ -436,7 +488,7 @@ nonisolated extension ClaudeFileTotals: CostScanWindowedPayload {
     }
 }
 
-/// The identical period/lifetime shape shared by Codex and Grok payloads.
+/// The identical period/lifetime shape shared by every payload except Claude's.
 nonisolated protocol CostScanWindowPeriodRebasable: CostScanWindowedPayload
     where Window == CostScanWindowContext {}
 

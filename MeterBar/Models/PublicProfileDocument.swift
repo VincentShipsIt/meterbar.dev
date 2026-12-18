@@ -181,6 +181,18 @@ nonisolated struct PublicProfileDocument: Codable, Equatable, Sendable {
         return text
     }
 
+    /// Antigravity and Muse Code logs can name any string as the model, so a
+    /// name is published only when it has a published price. Local views still
+    /// show every name.
+    static func publishableModelName(_ raw: String, provider: ServiceType) -> String? {
+        guard let name = sanitizedModelName(raw) else { return nil }
+        return switch provider {
+        case .antigravity: ModelPricing.resolveAntigravity(for: name) == nil ? nil : name
+        case .museCode: ModelPricing.resolveMuse(for: name) == nil ? nil : name
+        default: name
+        }
+    }
+
     // MARK: Private
 
     /// Provider-wide plans describe one account. Count the complete input,
@@ -244,7 +256,7 @@ nonisolated struct PublicProfileDocument: Codable, Equatable, Sendable {
             generatedAt: now
         )
         let models = content.modelSlices.compactMap { slice -> Model? in
-            guard let name = sanitizedModelName(slice.name) else { return nil }
+            guard let name = publishableModelName(slice.name, provider: slice.provider) else { return nil }
             return Model(provider: slice.provider.rawValue, name: name, tokens: max(0, slice.tokens))
         }
         var daily = content.dailyBurn.map { max(0, $0.tokens) }

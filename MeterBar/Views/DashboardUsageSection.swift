@@ -235,7 +235,7 @@ struct DashboardUsageSection: View {
                     .foregroundColor(.secondary)
 
                     Label(
-                        "The scan reads your local Claude, Codex and Grok logs on-device. Only token totals "
+                        "The scan reads the session logs your coding tools keep on this Mac. Only token totals "
                             + "and model names are analyzed — never prompt contents, and nothing is uploaded.",
                         systemImage: "lock.shield"
                     )

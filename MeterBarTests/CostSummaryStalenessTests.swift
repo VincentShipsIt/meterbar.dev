@@ -530,6 +530,66 @@ final class CostSummaryStalenessTests: XCTestCase {
         )
     }
 
+    // MARK: - Antigravity and Muse Code roots
+
+    /// A new Muse session changes only its day's folder, so an old year or
+    /// month folder must not stop the walk.
+    func testProbeFindsANewMuseSessionUnderUnchangedDateFolders() throws {
+        let home = try makeCorpusDirectory()
+        let cutoff = Date().addingTimeInterval(-3_600)
+        let sessions = home.appendingPathComponent(".local/share/muse/sessions", isDirectory: true)
+        let session = sessions.appendingPathComponent("2026/10/13/session-a", isDirectory: true)
+        try FileManager.default.createDirectory(at: session, withIntermediateDirectories: true)
+        try writeCorpusFile(in: session, name: "session.jsonl", modified: Date())
+        for path in ["2026/10/13", "2026/10", "2026"] {
+            try FileManager.default.setAttributes(
+                [.modificationDate: cutoff.addingTimeInterval(-86_400)],
+                ofItemAtPath: sessions.appendingPathComponent(path).path
+            )
+        }
+
+        XCTAssertEqual(probe([.museCode], since: cutoff, home: home), true)
+        XCTAssertEqual(probe([.museCode], since: Date().addingTimeInterval(60), home: home), false)
+    }
+
+    func testProbeReadsOnlyAntigravityTranscripts() throws {
+        let home = try makeCorpusDirectory()
+        let cutoff = Date().addingTimeInterval(-3_600)
+        let logs = home.appendingPathComponent(
+            ".gemini/antigravity/brain/conversation-a/.system_generated/logs",
+            isDirectory: true
+        )
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        try writeCorpusFile(in: logs, name: "transcript_full.jsonl", modified: Date())
+        XCTAssertEqual(probe([.antigravity], since: cutoff, home: home), false)
+
+        try writeCorpusFile(in: logs, name: "transcript.jsonl", modified: Date())
+        XCTAssertEqual(probe([.antigravity], since: cutoff, home: home), true)
+    }
+
+    /// "Could not look" is not "nothing new".
+    func testProbeIsInconclusiveWhenAntigravityConversationsCannotBeListed() throws {
+        let home = try makeCorpusDirectory()
+        let brain = home.appendingPathComponent(".gemini/antigravity/brain", isDirectory: true)
+        try FileManager.default.createDirectory(at: brain, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: brain.path)
+        addTeardownBlock {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: brain.path)
+        }
+
+        XCTAssertNil(probe([.antigravity], since: Date(), home: home))
+    }
+
+    private func probe(_ services: Set<ServiceType>, since date: Date, home: URL) -> Bool? {
+        CostScanFreshnessProbe.hasNewTranscripts(
+            since: date,
+            enabledServices: services,
+            claudeAccounts: [],
+            grokAccounts: [],
+            logHome: home
+        )
+    }
+
     private func makeCorpusDirectory() throws -> URL {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("CostSummaryStaleness-\(UUID().uuidString)", isDirectory: true)

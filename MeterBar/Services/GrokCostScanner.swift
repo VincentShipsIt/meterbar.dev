@@ -194,65 +194,12 @@ enum GrokCostScanner {
     /// figures it reports, so `apply` already unpacked them at ingest. Doing it
     /// again here would bill the cached prefix twice and double-count reasoning.
     ///
-    /// Pricing is all-zero rather than a Grok rate card. Every record carries
-    /// its own cost, so the only totals that reach the fallback are ones Grok
-    /// itself billed at $0 — which is the right answer for them.
+    /// No Grok rate card is applied. Every record carries its own cost, so a
+    /// total of $0 is what Grok itself billed.
     nonisolated static func makeCost(
         from context: CostScanWindowContext
     ) -> (TokenCost, [DailyTokenUsage], [HourlyTokenUsage])? {
-        let totals = context.totals
-        guard totals.input > 0 || totals.output > 0 || totals.cacheRead > 0 else { return nil }
-
-        let pricing = TokenPricing(input: 0, output: 0, cacheCreation: 0, cacheRead: 0)
-
-        return (TokenCost(
-            provider: .xai,
-            inputTokens: totals.input,
-            outputTokens: totals.output,
-            cacheCreationTokens: 0,
-            cacheReadTokens: totals.cacheRead,
-            estimatedCostUSD: totals.estimatedCostUSD,
-            sessionCount: context.sessionIDs.count,
-            periodStart: context.earliestDate,
-            periodEnd: context.latestDate,
-            modelBreakdowns: TokenUsageAggregator.makeBreakdowns(
-                from: context.modelTotals,
-                provider: .xai,
-                pricing: pricing
-            ),
-            originBreakdowns: TokenUsageAggregator.makeBreakdowns(
-                from: context.originTotals,
-                provider: .xai,
-                pricing: pricing
-            ),
-            projectBreakdowns: TokenUsageAggregator.makeProjectBreakdowns(
-                from: context.projectTotals,
-                modelsByProject: context.projectModelTotals,
-                sessionsByProject: context.projectSessions,
-                sessionModelsByProject: context.projectSessionModels,
-                provider: .xai,
-                pricing: pricing
-            ),
-            sessionBreakdowns: TokenUsageAggregator.makeSessionBreakdowns(
-                from: TokenUsageAggregator.flattenSessions(context.projectSessions),
-                modelsBySession: TokenUsageAggregator.flattenSessionModels(context.projectSessionModels),
-                provider: .xai,
-                pricing: pricing
-            )
-        ), TokenUsageAggregator.makeDailyUsage(
-            from: context.dailyTotals,
-            provider: .xai,
-            pricing: pricing,
-            modelsByDay: context.dailyModelTotals,
-            projectsByDay: context.dailyProjectTotals,
-            projectModelsByDay: context.dailyProjectModelTotals,
-            projectSessionsByDay: context.dailyProjectSessions,
-            projectSessionModelsByDay: context.dailyProjectSessionModels
-        ), TokenUsageAggregator.makeHourlyUsage(
-            from: context.hourlyTotals,
-            provider: .xai,
-            pricing: pricing
-        ))
+        context.pricedPerEventCost(provider: .xai)
     }
 
     /// One `updates.jsonl`'s isolated tally: cached, resumed, or skipped.

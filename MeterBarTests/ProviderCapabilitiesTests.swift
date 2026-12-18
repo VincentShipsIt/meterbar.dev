@@ -147,7 +147,7 @@ final class ProviderCapabilitiesTests: XCTestCase {
                 hasAccountScopedQuotaEvents: false
             )
         )
-        XCTAssertFalse(ServiceType.museCode.writesLocalTokenLogs)
+        XCTAssertTrue(ServiceType.museCode.writesLocalTokenLogs)
         XCTAssertTrue(ServiceType.museCode.isOptInByDefault)
         XCTAssertFalse(ServiceType.museCode.hasStatusPage)
         XCTAssertNil(ServiceType.museCode.statusPageURL)
@@ -193,7 +193,7 @@ final class ProviderCapabilitiesTests: XCTestCase {
                 hasAccountScopedQuotaEvents: false
             )
         )
-        XCTAssertFalse(ServiceType.antigravity.writesLocalTokenLogs)
+        XCTAssertTrue(ServiceType.antigravity.writesLocalTokenLogs)
         XCTAssertTrue(ServiceType.antigravity.isOptInByDefault)
         XCTAssertFalse(ServiceType.antigravity.hasStatusPage)
         XCTAssertNil(ServiceType.antigravity.statusPageURL)
@@ -518,6 +518,22 @@ final class ProviderCapabilitiesTests: XCTestCase {
         }
     }
 
+    /// A provider cannot claim local logs without a scanner, or the reverse.
+    func testEveryProviderWithLocalLogsHasExactlyOneCostScanner() {
+        let scanned = CostScanProvider.allCases.map(\.service)
+        let claimed = ServiceType.allCases.filter { $0.usageHistorySource == .localLogs }
+
+        XCTAssertEqual(Set(scanned), Set(claimed))
+        XCTAssertEqual(scanned.count, Set(scanned).count)
+    }
+
+    func testProvidersThatPublishASpendCounterUseThePolledLedger() {
+        XCTAssertEqual(
+            Set(ServiceType.allCases.filter { $0.usageHistorySource == .polledLedger }),
+            [.openRouter, .githubCopilot, .claudePlatform]
+        )
+    }
+
     func testShareSourceLabelsIncludeEveryLocalLogProvider() {
         let labels = DashboardShareSection.enabledSourceLabels(for: Set(ServiceType.allCases))
         let expected = ServiceType.allCases.compactMap { service -> String? in
@@ -526,6 +542,8 @@ final class ProviderCapabilitiesTests: XCTestCase {
         }
         XCTAssertEqual(labels, expected)
         XCTAssertTrue(labels.contains("Grok JSONL, Cursor local state"))
+        XCTAssertTrue(labels.contains("Antigravity logs"))
+        XCTAssertTrue(labels.contains("Muse Code logs"))
         XCTAssertFalse(labels.contains(where: { $0.localizedCaseInsensitiveContains("OpenRouter") }))
         XCTAssertEqual(
             DashboardShareSection.enabledSourceLabels(for: [.openRouter]),

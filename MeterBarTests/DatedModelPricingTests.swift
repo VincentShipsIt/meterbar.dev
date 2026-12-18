@@ -207,11 +207,11 @@ final class DatedModelPricingTests: XCTestCase {
 
     func testTableProvenanceDescribesTheShippedEntries() {
         // OpenAI admin-usage-API entries (issue #554) were verified on a
-        // later date than the Anthropic/Codex seed, so the shipped table now
-        // spans both dates.
+        // later date than the Anthropic/Codex seed, and the Gemini and Muse
+        // entries (issue #716) later again. The label spans first to last.
         XCTAssertFalse(ModelPricing.tableProvenance.isEmpty)
         XCTAssertEqual(ModelPricing.tableProvenance.eventsBeforeFirstEntry, 0)
-        XCTAssertEqual(ModelPricing.tableProvenance.label, "Rates verified 2026-07-02–2026-09-08")
+        XCTAssertEqual(ModelPricing.tableProvenance.label, "Rates verified 2026-07-02–2026-12-18")
     }
 
     /// Every dashboard consumer filters the summary to the enabled services
@@ -250,6 +250,93 @@ final class DatedModelPricingTests: XCTestCase {
         )
 
         XCTAssertNil(summary.filtered(to: [.claudeCode]).pricing)
+    }
+
+    // MARK: - Gemini and Muse Code (issue #716)
+
+    func testGeminiModelsResolveThroughTheirEffortAndTierSuffixes() {
+        let names = [
+            "gemini-4-neon-low": "gemini-4-neon",
+            "gemini-4-neon-medium": "gemini-4-neon",
+            "gemini-4-neon-high": "gemini-4-neon",
+            "gemini-4-hydrogen-tiered-high": "gemini-4-hydrogen",
+            "gemini-4-hydrogen-tiered-xhigh": "gemini-4-hydrogen",
+            "gemini-4-carbon": "gemini-4-carbon",
+            "gemini-3.8-flash": "gemini-3.8-flash"
+        ]
+        for (raw, expected) in names {
+            XCTAssertEqual(ModelPricing.normalizeGeminiModel(raw), expected)
+            XCTAssertNotNil(ModelPricing.resolveAntigravity(for: raw), raw)
+        }
+    }
+
+    func testGeminiPriceChangesApplyFromTheirOwnDay() throws {
+        func inputRate(_ model: String, _ year: Int, _ month: Int, _ day: Int) throws -> Double {
+            let instant = DatedTokenPricing.utcDay(year, month, day)
+            return try XCTUnwrap(ModelPricing.resolveAntigravity(for: model, at: instant)).pricing.input
+        }
+
+        XCTAssertEqual(try inputRate("gemini-4-carbon", 2026, 11, 30), 2)
+        XCTAssertEqual(try inputRate("gemini-4-carbon", 2026, 12, 1), 4)
+        for model in ["gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash"] {
+            XCTAssertEqual(try inputRate(model, 2026, 12, 31), 0.75, model)
+            XCTAssertEqual(try inputRate(model, 2027, 1, 1), 1.5, model)
+        }
+    }
+
+    func testGeminiCacheWritesAreFreeUntilGoogleStartsBillingThem() throws {
+        for (model, rate) in [("gemini-4-neon", 3.75), ("gemini-4-hydrogen", 1.875), ("gemini-4-carbon", 5)] {
+            let before = DatedTokenPricing.utcDay(2027, 1, 11)
+            let after = DatedTokenPricing.utcDay(2027, 1, 12)
+            XCTAssertEqual(ModelPricing.resolveAntigravity(for: model, at: before)?.pricing.cacheCreation, 0)
+            XCTAssertEqual(
+                try XCTUnwrap(ModelPricing.resolveAntigravity(for: model, at: after)).pricing.cacheCreation,
+                rate,
+                accuracy: 1e-9
+            )
+        }
+    }
+
+    func testModelsWithoutAVerifiedPriceHaveNone() {
+        for model in [nil, "", "gemini-9", "gpt-5.5", "muse-wonder-1.0", "claude-new-unpriced"] {
+            XCTAssertNil(ModelPricing.resolveAntigravity(for: model), model ?? "nil")
+        }
+        for model in [nil, "muse-spark-1.3", "muse-wonder-1.0-contributor", "gemini-4-neon"] {
+            XCTAssertNil(ModelPricing.resolveMuse(for: model), model ?? "nil")
+        }
+        XCTAssertEqual(ModelPricing.resolveMuse(for: "muse-wonder-1.0")?.pricing.output, 20)
+    }
+
+    func testAntigravityAcceptsProviderQualifiedClaudeNames() {
+        let expected = ModelPricing.claude(for: "claude-opus-4-6").output
+        for model in ["anthropic.claude-opus-4-6", "us.anthropic.claude-opus-4-6-v1:0", "anthropic.claude-opus-4-6-high"] {
+            XCTAssertEqual(ModelPricing.resolveAntigravity(for: model)?.pricing.output, expected, model)
+        }
+        XCTAssertNil(ModelPricing.resolveAntigravity(for: "anthropic.claude-new-unpriced"))
+    }
+
+    func testAntigravityClaudeModelsUseTheClaudeTable() throws {
+        let now = Date()
+
+        XCTAssertEqual(
+            try XCTUnwrap(ModelPricing.resolveAntigravity(for: "claude-opus-5-5", at: now)).pricing.input,
+            ModelPricing.claude(for: "claude-opus-5-5", at: now).input
+        )
+    }
+
+    /// Per-file tallies are merged into one context. The price dates have to
+    /// travel with them, or the receipt loses its "rates verified" line.
+    func testMergingScanContextsKeepsThePricingProvenance() throws {
+        let now = Date()
+        var file = CostScanWindowContext(earliestDate: now, latestDate: now)
+        // A context with no event is skipped whole, so give it one.
+        file.eventKeys.insert("event-a")
+        file.pricing.record(try XCTUnwrap(ModelPricing.resolveMuse(for: "muse-wonder-1.0", at: now)))
+        var total = CostScanWindowContext(earliestDate: now, latestDate: now)
+
+        total.merge(file)
+
+        XCTAssertEqual(total.pricing.verificationDates, ["2026-12-18"])
     }
 
     private func tokenCost(provider: ServiceType) -> TokenCost {

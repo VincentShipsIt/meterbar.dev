@@ -1,7 +1,7 @@
 import Foundation
 import MeterBarShared
 
-/// Value coercion and display naming shared by the Claude, Codex, and Grok scans.
+/// Value coercion and display naming shared by the provider scans.
 /// Split out of `CostTracker` (audit C1d) so each rule is directly assertable
 /// instead of reachable only through a full filesystem scan.
 enum CostScanValues {

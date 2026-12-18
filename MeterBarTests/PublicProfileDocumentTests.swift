@@ -272,6 +272,29 @@ final class PublicProfileDocumentTests: XCTestCase {
         XCTAssertNil(PublicProfileDocument.sanitizedModelName("/Users/me/models/local"))
         XCTAssertEqual(PublicProfileDocument.sanitizedModelName("claude-opus-5-5"), "claude-opus-5-5")
         XCTAssertEqual(PublicProfileDocument.sanitizedModelName("gpt-5.6-sol"), "gpt-5.6-sol")
+        for name in ["gemini-4-hydrogen-tiered-xhigh", "muse-wonder-1.0"] {
+            XCTAssertEqual(PublicProfileDocument.sanitizedModelName(name), name)
+        }
+    }
+
+    /// These logs can hold any string as the model, so only a model with a
+    /// published price is known to be a public name.
+    func testOnlyKnownAntigravityAndMuseModelsArePublished() {
+        let expected: [(ServiceType, String, Bool)] = [
+            (.antigravity, "gemini-4-hydrogen-tiered-xhigh", true),
+            (.antigravity, "acme-project", false),
+            (.antigravity, "acme-claude-opus", false),
+            (.museCode, "muse-wonder-1.0", true),
+            (.museCode, "muse-acme", false),
+            (.claudeCode, "claude-opus-5-5", true),
+        ]
+        for (provider, name, isPublished) in expected {
+            XCTAssertEqual(
+                PublicProfileDocument.publishableModelName(name, provider: provider),
+                isPublished ? name : nil,
+                name
+            )
+        }
     }
 
     /// The whole document may only ever contain these keys. A new field has to

@@ -281,10 +281,12 @@ prevents two from racing each other.
 ## Cost Tracking
 
 The **Usage** tab computes 30-day token spend by scanning your local Claude,
-Codex, and Grok session logs. The scan is incremental and resumable — it caches
-per-file results and picks up where it left off rather than re-reading the whole
-corpus each time. Nothing is uploaded; the numbers are derived entirely from
-files already on your disk.
+Codex, Grok, Muse Code, and Antigravity session logs. The scan is incremental and
+resumable — it caches per-file results and picks up where it left off rather than
+re-reading the whole corpus each time. Antigravity and
+Muse Code tokens from a model with no verified price are counted but not priced; an
+unrecognized Claude or Codex model is estimated at a default rate. Nothing is uploaded;
+the numbers are derived entirely from files already on your disk.
 
 Choose **USD** or **EUR** under **Settings → Costs**. USD is the default and
 needs no conversion. When EUR is selected, MeterBar refreshes the official ECB
