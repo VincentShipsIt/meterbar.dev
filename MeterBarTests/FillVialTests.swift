@@ -287,6 +287,63 @@ final class FillVialTests: XCTestCase {
         XCTAssertEqual(items.map(\.vialLabel), ["Grok · Studio", "xAI", "Antigravity"])
     }
 
+    func testVialNamesTheAccountAndFallsBackToTheProvider() {
+        var planned = snapshot("Work", used: 40)
+        planned.planLabel = "Max"
+        let items = contents([planned, snapshot("Antigravity", service: .antigravity, used: 40)])
+        XCTAssertEqual(items.map(\.vialName), ["Work", "Antigravity"])
+    }
+
+    func testBlankStoredNameFallsBackToTheProviderEverywhere() {
+        let content = contents([snapshot("  ", service: .codexCli, used: 40)])[0]
+        XCTAssertEqual(content.vialName, content.providerName)
+        XCTAssertEqual(content.vialLabel, content.providerName)
+    }
+
+    func testShortOutlookIsOneShortPhrasePerState() throws {
+        let items = contents([
+            snapshot("Short", used: 63, resetIn: 6 * 86_400, window: week),
+            snapshot("Lasts", used: 10, resetIn: 86_400, window: week),
+            snapshot("Empty", used: 100, resetIn: 3_600),
+            snapshot("No window", used: 10, resetIn: 2 * 86_400 + 3 * 3_600),
+            snapshot("No reset", used: 10),
+        ])
+        let short = try XCTUnwrap(items[0].shortOutlook)
+        XCTAssertNotNil(short.range(of: #"^Out [A-Z][a-z]{2} \d{1,2}[ap]$"#, options: .regularExpression), short)
+        XCTAssertTrue(items[0].isShortfall)
+        XCTAssertEqual(items.dropFirst().map(\.shortOutlook), ["On pace", "Refilling", "Resets 2d", nil])
+        XCTAssertFalse(items[1].isShortfall)
+    }
+
+    func testPlanCompanionAndFullOutlookMoveToTheTooltip() {
+        var card = codex(session: 61, weekly: 82)
+        card.planLabel = "Pro Lite"
+        let content = FillVialContent(snapshot: card, now: now)
+        let lines = content.hoverText.components(separatedBy: "\n")
+        XCTAssertEqual(lines.first, content.vialLabel)
+        XCTAssertTrue(content.vialLabel.contains("Pro Lite"))
+        XCTAssertTrue(lines.contains("Session: 39% left"))
+        XCTAssertTrue(lines.contains { $0 == content.caption })
+    }
+
+    func testEveryVialTileIsTheSameHeight() {
+        var planned = snapshot("A very long account name", used: 63, resetIn: 6 * 86_400, window: week)
+        planned.planLabel = "Max"
+        let items = contents([
+            planned,
+            snapshot("No reset", used: 10),
+            snapshot("Premium", service: .xai, used: 100, resetIn: 3_600),
+        ]) + [FillVialContent(snapshot: codex(session: 61, weekly: 82), now: now)]
+        for size in [FillVialLayout.Size.single, .pair, .triple, .regular, .compact] {
+            let heights = items.map { item in
+                let host = NSHostingView(rootView: FillVial(content: item, size: size, accent: .orange).frame(width: 56))
+                host.layoutSubtreeIfNeeded()
+                return host.fittingSize.height
+            }
+            XCTAssertEqual(Set(heights).count, 1, "\(size): \(heights)")
+        }
+    }
+
     func testBankedCreditsDoNotChangeVialsOrChips() {
         for used in [48.0, 100.0] {
             let plain = snapshot("Pro", service: .codexCli, used: used, resetIn: 3600)
