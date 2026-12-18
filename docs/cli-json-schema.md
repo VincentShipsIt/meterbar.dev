@@ -693,10 +693,21 @@ malformed non-null value uses that task's default; valid integers retain the doc
 
 ### How a candidate is judged
 
-Routing currently supports Claude Code, Codex, xAI and OpenRouter. Kimi, Z.ai, Copilot,
-Muse Code, Claude Platform and Antigravity remain available for usage tracking but are not eligible for routing. Enabling them yields
-`provider_unsupported` before policy, quota or cost evaluation; they never enter recommendations
-or fallbacks, and Copilot budgets are not described as included subscription quota.
+Routing covers every tracked provider: Claude Code, Codex, xAI, OpenRouter, Kimi Code, Z.ai,
+GitHub Copilot, Muse Code, Claude Platform and Antigravity. Kimi, Z.ai, Copilot, Muse Code, Claude
+Platform and Antigravity have no account list, so each is one provider-wide candidate with no
+`account` field, and it routes under every account scope. Those providers are opt-in: a provider
+that is hidden, never switched on, or whose configuration cannot be read is rejected as
+`provider_disabled`, and Muse Code and Antigravity also need MeterBar's recorded opt-in.
+
+Only a depleting session or weekly window counts as headroom. A snapshot that reports a balance
+with no such window (for example a prepaid credit balance with no readable grant), or only a
+tool-quota or secondary-pool window, is rejected as `no_quota_window`. Providers whose quota is
+a currency value (OpenRouter, GitHub Copilot, Claude Platform) are classed as metered and carry
+`metered_usage`; they are not described as included subscription quota.
+
+`provider_unsupported` is kept as a reserved rejection for any future provider added without
+routing support. No current provider returns it.
 
 A candidate is one provider, or one account of a multi-account provider. When per-account
 snapshots exist a provider is routed per account and its provider-wide roll-up is not counted a
@@ -715,12 +726,12 @@ Hard filters run first, in this order; the first one a candidate fails is its re
 | Code | Rejected because |
 | --- | --- |
 | `provider_disabled` | The provider/account is turned off, or a new default-off provider has no readable visibility configuration. |
-| `provider_unsupported` | Workload routing does not support this provider yet. This capability restriction precedes policy, snapshot, quota and cost evaluation. |
+| `provider_unsupported` | Reserved: the provider has no workload-routing support. No current provider returns it; the check precedes policy, snapshot, quota and cost evaluation. |
 | `provider_not_permitted` | The policy limits routing to preferred providers and this is not one. |
 | `account_not_permitted` | The policy pins accounts for this provider and this is not one. |
 | `snapshot_missing` | No usage has been cached. |
 | `snapshot_stale` | The snapshot is older than two hours (the bound `guard` and provider health share). |
-| `no_quota_window` | No usable session or weekly window, or any present provider-blocking window is malformed (nonpositive/nonfinite total or negative/nonfinite usage). An absent optional window is allowed; a model-scoped or code-review window never decides a route. |
+| `no_quota_window` | No usable session or weekly window, any present provider-blocking window is malformed (nonpositive/nonfinite total or negative/nonfinite usage), or a present window is a balance rather than a depleting quota (remainder or unlimited reading). An absent optional window is allowed; a model-scoped, code-review, tool-only or secondary-pool window never decides a route. |
 | `estimate_not_allowed` | The quota total is MeterBar's estimate and the policy requires a reported one. |
 | `quota_exhausted` | The tighter window is spent. Paid overage ("extra usage") is not treated as headroom. |
 | `below_minimum_headroom` | Less quota remains than the policy's minimum. |
@@ -824,9 +835,9 @@ stable for scripting and mirror `guard`:
 | `12` | `dataUnavailable` | Every rejection concerns unavailable/untrustworthy quota data, or there are no candidates. Re-run with `--refresh` or open MeterBar. |
 | `13` | `usageError` | An invalid `--task` or `--refresh-timeout`. |
 
-Unsupported-only candidates return `11`. A mixture of unsupported/disabled candidates and
+Restriction-only candidates (disabled, policy, exhausted) return `11`. A mixture of those and
 missing or stale snapshots also returns `11`, preserving the same rejection aggregation.
-An eligible supported provider still returns `0` regardless of unsupported alternatives.
+An eligible provider still returns `0` regardless of rejected alternatives.
 
 A usage error carries the same `error` object as `guard`, with a stable `code` — `missing_task`,
 `invalid_task`, `unknown_task`, or `invalid_refresh_timeout` — plus `flag` and `value`.

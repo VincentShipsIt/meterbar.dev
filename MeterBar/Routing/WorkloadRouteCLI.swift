@@ -160,6 +160,9 @@ nonisolated public enum WorkloadRouteCLI {
             metrics: store.loadMetrics(),
             accounts: store.loadAccountMetrics(),
             configuration: UsageRefreshConfigurationStore.load(),
+            optedInServices: UsageRefreshConfigurationStore.loadOptedInServices(
+                directory: SharedMetricsStore.containerURL
+            ),
             health: ProviderParseHealthStore.sharedRecords()
         )
     }

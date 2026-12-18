@@ -137,10 +137,6 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Whether MeterBar can poll a verified first-party status page for this
-    /// provider. Kimi Code's plan has no status page of its own that MeterBar
-    /// has verified, so it is left out of the status surfaces rather than
-    /// pointed at a neighbouring product's page.
     /// Providers whose limit windows are dollar amounts rather than a request
     /// or token quota. Shared so the app, widget and status item agree on
     /// whether a balance is money.
@@ -151,6 +147,13 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Whether MeterBar can poll a verified first-party status page for this
+    /// provider. Kimi Code, Z.ai, Muse Code, Claude Platform and Antigravity
+    /// have none MeterBar has verified, so they are left out of the status
+    /// surfaces rather than pointed at a neighbouring product's page: Z.ai's
+    /// old `zai.statuspage.io` has been stale since March 2026 and is not
+    /// linked from any docs, and `status.claude.com` covers a different
+    /// surface than the Claude Platform API console.
     public var hasStatusPage: Bool {
         switch self {
         case .claudeCode, .codexCli, .xai, .openRouter, .githubCopilot: return true
@@ -159,18 +162,25 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 
     /// Whether cached quota supports workload recommendations.
+    ///
+    /// Every provider reports at least one quota window MeterBar can read as a
+    /// session or weekly limit, and the router already accepts a candidate with
+    /// no account identity, so none is excluded for structure. The router, not
+    /// this flag, rejects a snapshot that has no depleting window (a balance
+    /// only, a tool allowance, a secondary pool). The switch stays exhaustive so
+    /// a new provider has to answer the question rather than inherit a default.
     public var supportsWorkloadRouting: Bool {
         switch self {
         case .claudeCode,
              .codexCli,
              .xai,
-             .openRouter: true
-        case .kimiCode,
+             .openRouter,
+             .kimiCode,
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
              .claudePlatform,
-             .antigravity: false
+             .antigravity: true
         }
     }
 
