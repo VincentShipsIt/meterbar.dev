@@ -54,7 +54,7 @@ Recorded exclusions and limits:
 - **Z.ai**: the model-usage and tool-usage monitor endpoints publish no schema, units or time zone. They are not read. No history.
 - **GitHub Copilot**: no supported local token log source; no local Copilot app or CLI is read. Spend history comes from the budget's `consumed_amount`, so it only builds up for accounts with a GitHub budget.
 - **Claude Platform**: organization-wide spend, so it can overlap Claude Code's log-estimated cost when Claude Code runs on an API key. The rows are not de-duplicated.
-- **Antigravity**: cost covers Gemini and Claude models found in the logs, but routing uses the Gemini pool only. The Claude and GPT pool is displayed and never decides a route.
+- **Antigravity**: cost covers Gemini and Claude models found in the logs, but routing uses one pool: Gemini, or the first readable group when Gemini is missing. Any other pool is displayed and does not decide the route.
 
 Antigravity (`AntigravityCostScanner`, formats checked against real logs 2026-12-18): `brain/*/.system_generated/logs/transcript.jsonl` under `~/.gemini/antigravity`, `~/.gemini/antigravity-cli` and each T3 Code instance `~/.t3/userdata/providers/antigravity/*/antigravity-acp`. `transcript_full.jsonl` repeats the same series and is never read. Values are per step, and `input_tokens` excludes `cache_read_tokens`. `PLANNER_RESPONSE` and `CHECKPOINT` (compaction, names no model) steps count once finished, as `DONE`, `CANCELED` or `ERROR`. A conversation present under two roots counts each step once. Steps with no model stay unknown and unpriced. Whether `output_tokens` includes thinking is not verified, so no thinking charge is added.
 

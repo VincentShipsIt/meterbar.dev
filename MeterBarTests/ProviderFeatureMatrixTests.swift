@@ -120,7 +120,8 @@ final class ProviderFeatureMatrixTests: XCTestCase {
             ("Widget", yesNo(rendersInEveryWidgetFamily(service, metrics: metrics))),
             ("`usage`, `doctor`, `serve /usage`", yesNo(isEmittedByTheCLI(service, metrics: metrics))),
             ("`cost`, `serve /cost`", yesNo(service.usageHistorySource != .unavailable)),
-            ("Share card", yesNo(service.hasLocalHistorySource)),
+            ("Token receipt", yesNo(service.hasLocalHistorySource)),
+            ("Limits card", yesNo(hasLimitsCard(service, metrics: metrics))),
             ("Public profile", publicProfileLabel(service, metrics: metrics)),
             ("iCloud sync", iCloudLabel(service)),
         ]
@@ -187,6 +188,15 @@ final class ProviderFeatureMatrixTests: XCTestCase {
             )
         )
         .filter { $0.service == service && $0.hasMetrics && !$0.limits.isEmpty }
+    }
+
+    /// The Share gallery adds one limits card per snapshot, separate from the
+    /// token receipt, so a provider without logs can still have one.
+    private func hasLimitsCard(_ service: ServiceType, metrics: UsageMetrics) -> Bool {
+        ShareGalleryEntry.entries(for: snapshots(for: service, metrics: metrics)).contains { entry in
+            guard case let .limits(snapshot) = entry else { return false }
+            return !SocialLimitsCardContent.rows(for: snapshot, now: now).isEmpty
+        }
     }
 
     private func rendersInEveryWidgetFamily(_ service: ServiceType, metrics: UsageMetrics) -> Bool {

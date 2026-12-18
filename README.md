@@ -127,18 +127,18 @@ What MeterBar supports for each provider. Numbers in brackets point to the notes
 
 #### Surfaces and sharing
 
-| Provider | App and menu bar | Widget | `usage`, `doctor`, `serve /usage` | `cost`, `serve /cost` | Share card | Public profile | iCloud sync |
-|---|---|---|---|---|---|---|---|
-| **Claude Code** | Yes | Yes | Yes | Yes | Yes | Windows and tokens | Usage and quota |
-| **OpenAI Codex** | Yes | Yes | Yes | Yes | Yes | Windows and tokens | Usage and quota |
-| **xAI** | Yes | Yes | Yes | Yes | Yes | Windows and tokens | Usage and quota (18) |
-| **OpenRouter** | Yes | Yes | Yes | Yes | No (19) | No (20) | Usage (21) |
-| **Kimi Code** | Yes | Yes | Yes | No (22) | No (22) | Windows | No (23) |
-| **Z.ai GLM Coding Plan** | Yes | Yes | Yes | No (22) | No (22) | Windows | No (23) |
-| **GitHub Copilot** | Yes | Yes | Yes | Yes | No (19) | No (20) | Usage (21) |
-| **Muse Code** | Yes | Yes | Yes | Yes | Yes | Windows and tokens | Usage (21) |
-| **Claude Platform** | Yes | Yes | Yes | Yes | No (19) | No (20) | Usage (21) |
-| **Google Antigravity** | Yes | Yes | Yes | Yes | Yes | Windows and tokens | Usage (21) |
+| Provider | App and menu bar | Widget | `usage`, `doctor`, `serve /usage` | `cost`, `serve /cost` | Token receipt | Limits card | Public profile | iCloud sync |
+|---|---|---|---|---|---|---|---|---|
+| **Claude Code** | Yes | Yes | Yes | Yes | Yes | Yes | Windows and tokens | Usage and quota |
+| **OpenAI Codex** | Yes | Yes | Yes | Yes | Yes | Yes | Windows and tokens | Usage and quota |
+| **xAI** | Yes | Yes | Yes | Yes | Yes | Yes | Windows and tokens | Usage and quota (18) |
+| **OpenRouter** | Yes | Yes | Yes | Yes | No (19) | Yes | No (20) | Usage (21) |
+| **Kimi Code** | Yes | Yes | Yes | No (22) | No (22) | Yes | Windows | No (23) |
+| **Z.ai GLM Coding Plan** | Yes | Yes | Yes | No (22) | No (22) | Yes | Windows | No (23) |
+| **GitHub Copilot** | Yes | Yes | Yes | Yes | No (19) | Yes | No (20) | Usage (21) |
+| **Muse Code** | Yes | Yes | Yes | Yes | Yes | Yes | Windows and tokens | Usage (21) |
+| **Claude Platform** | Yes | Yes | Yes | Yes | No (19) | Yes | No (20) | Usage (21) |
+| **Google Antigravity** | Yes | Yes | Yes | Yes | Yes | Yes | Windows and tokens | Usage (21) |
 
 #### Notes
 
@@ -158,9 +158,9 @@ What MeterBar supports for each provider. Numbers in brackets point to the notes
 14. The provider offers no banked reset that MeterBar can redeem.
 15. No separate CLI profile directory to select; `meterbar guard` still checks the provider's quota.
 16. One sign-in or key at a time.
-17. Ranked on the Gemini group only. The Claude and GPT group is displayed but never routed on.
+17. Ranked on one group: Gemini, or the first readable group when Gemini is missing. Any other group is displayed but not routed on.
 18. Quota windows sync only when a Cursor sign-in supplies the account identity.
-19. Publishes dollar amounts only. The card shows tokens, which come from local logs.
+19. Reports dollar amounts only. The receipt shows tokens, which come from local logs.
 20. The public page shows quota windows and tokens, never account balances or provider-reported spend.
 21. Daily usage syncs; quota windows stay on this Mac because MeterBar reads no account identity that two Macs could match.
 22. No usage history, so there are no tokens or costs to show.
@@ -408,7 +408,7 @@ meterbar cost --json
 meterbar route --task implementation
 ```
 
-`meterbar route` ranks every enabled provider from cached quota and health. A provider whose cache holds no usable quota window, for example one that only reports a balance, is rejected with `no_quota_window`. Antigravity is ranked on its Gemini group only. Hidden providers are omitted, and a missing or unreadable configuration never enables an opt-in provider. `provider_unsupported` stays reserved in the schema; no provider returns it today. Route exits with 0 for a recommendation, 11 for a known capability, enablement, policy or quota restriction, 12 when every rejection is a data problem (or there are no candidates), and 13 for invalid input. See [the CLI JSON contract](docs/cli-json-schema.md).
+`meterbar route` ranks every enabled provider from cached quota and health. A provider whose cache holds no usable quota window, for example one that only reports a balance, is rejected with `no_quota_window`. Antigravity is ranked on its Gemini group, or on the first readable group when Gemini is missing. Hidden providers are omitted, and a missing or unreadable configuration never enables an opt-in provider. `provider_unsupported` stays reserved in the schema; no provider returns it today. Route exits with 0 for a recommendation, 11 for a known capability, enablement, policy or quota restriction, 12 when every rejection is a data problem (or there are no candidates), and 13 for invalid input. See [the CLI JSON contract](docs/cli-json-schema.md).
 
 `meterbar cost` reports the MeterBar app's cached 30-day scan (run one from
 the app's Usage tab) together with the recorded provider-reported spend, so the CLI and the app always show the same numbers.
