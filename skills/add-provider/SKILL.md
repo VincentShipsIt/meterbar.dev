@@ -21,13 +21,32 @@ Set the credential/storage boundary now: approved credential source and preceden
 
 ## Choose a current implementation lane
 
-Search open issues/PRs before claiming the surface. Record owned paths on the issue and use a separate `git wt` tree under `.worktrees/`; preserve active work. Before adding a pattern, read three comparable service/parser/settings implementations on the chosen base and their tests. On master, start with `CursorLocalService` (the Cursor source of the xAI provider), `OpenRouterService` and `GrokCLIUsageService` (its Grok source); their credential and account models differ, so copy only the applicable seam.
+Search open issues/PRs before claiming the surface. Record owned paths on the issue and work in your own checkout or worktree outside the repository; preserve active work. Before adding a pattern, read three comparable service/parser/settings implementations on the chosen base and their tests. Pick the closest match; their credential and account models differ, so copy only the applicable seam:
 
-Read [the prepared stack](references/prepared-stack.md) when Kimi, Z.ai, Copilot or their reusable seams are relevant. Verify merge state and actual source at use time. **Unmerged code is a dependency, not an available master API.** Name required PRs, base branch and merge order; do not transplant a sibling's entire implementation or silently build against absent symbols. Resolve consequential support/auth choices before writing code.
+- One user-entered key: `ZaiCodingPlanService`, `OpenRouterService`, with `ProviderAPIKeyStore`, `SingleKeyProviderSettingsSection` and `ProviderSharedSettings` (non-secret choices shared with the CLI).
+- Another tool's sign-in, read-only: `KimiCodeService`, `MuseCodeService`.
+- An official CLI that reports usage: `GrokCLIUsageService`, `AntigravityService`.
+- A dollar counter or budget: `GitHubCopilotService`, `ClaudePlatformService`.
+
+Lessons those integrations already paid for:
+
+- Another tool's sign-in file is read-only. Never send an expired token, and never refresh it on the tool's behalf. Never reuse another CLI's OAuth token where the provider documents a token of its own.
+- An authentication failure can arrive inside an HTTP 200 envelope. Check the envelope before parsing.
+- Choose hosts and regions from a closed list, never from free text.
+- Keep an unknown unit or cadence neutral, and omit a limit that has no cap. Only a budget proven to apply to this account becomes a bar.
+
+Resolve consequential support and authentication choices before writing code.
 
 ## Implement and prove parity
 
-Use [the parity map](references/parity.md) during implementation and again before delivery. Record each row as implemented with evidence, already covered by a generic path with a focused assertion, or unavailable with a capability/reason. Explicitly unavailable wake/reset/history/status integrations do not justify omitting the core app/widget/CLI/diagnostic/settings/notification surfaces.
+Use [the parity map](references/parity.md) during implementation and again before delivery. Every row ends in one of two states:
+
+- **Implemented**, with evidence. A generic path that already covers the provider counts once a focused assertion proves it.
+- **Excluded**, with the reason. The reason names what the provider lacks, such as no documented endpoint, no local log or no account identity. "Not done yet" is not a reason; finish it, or get the gap agreed on the issue.
+
+Nothing is left blank or silently skipped. Usage and cost history, pricing, routing, sharing, public profile, iCloud sync, `meterbar cost`, `serve` and multi-account are mandatory rows, the same as the app, widget, CLI, diagnostics, settings and notifications.
+
+Features with a matrix column are recorded in the [README feature matrix](../../README.md#provider-feature-matrix): add the provider's row to each table and a numbered note for each "No". `ProviderFeatureMatrixTests` compares it with the code and fails on a missing provider, a wrong cell or an unexplained "No". Put the outcome and evidence of every other parity row in the PR description, and the source-level reason in `.agents/memory/providers.md`. If the provider brings a feature the matrix does not have, add a column and fill it for every provider.
 
 Keep parsing pure and fixture-tested. Tolerate optional fields and documented numeric variants, reject unreadable shapes as parse drift, leave unknown cadence neutral, and omit uncapped/invalid limits. Maintain last-good metrics on refresh failure; distinguish auth rejection from parsing, transient transport and unsupported accounts. Disabled providers must perform no credential reads or network requests. New providers are opt-in, including existing installations whose stored hidden-provider set predates the new case.
 
@@ -37,9 +56,9 @@ Build redacted, deterministic fixtures from the first-party schema or authorized
 
 ## Verify and report delivery gates
 
-Identify the host from `$HOME`. Run tests on Mac Studio (`/Users/decod3rslabs`), or reach it via `ssh mac-studio-2022`; unknown/MacBook homes must not run tests/typechecks. Never replace XCTest, SwiftUI or the toolchain with shims to turn an unavailable verification gate into a pass.
+Run tests on a machine with full Xcode; Command Line Tools lack XCTest. Never replace XCTest, SwiftUI or the toolchain with shims to turn an unavailable verification gate into a pass.
 
-Use the repository's installed format/lint tools without reformatting unrelated files. Review `.swiftformat`, `.swiftlint.yml`, `Package.swift`, `MeterBarCLI/Package.swift` and `.github/workflows/ci.yml` for current commands/toolchain. On Studio, run:
+Use the repository's installed format/lint tools without reformatting unrelated files. Review `.swiftformat`, `.swiftlint.yml`, `Package.swift`, `MeterBarCLI/Package.swift` and `.github/workflows/ci.yml` for current commands/toolchain. Run:
 
 ```sh
 swiftformat --lint <changed Swift paths>
@@ -57,4 +76,4 @@ xcodebuild -project MeterBar.xcodeproj -scheme MeterBar -configuration Release \
 
 The Xcode scheme builds the real app and widget extension; confirm both in build output. Run `scripts/verify-build-identities.sh`, `scripts/test-cli-json-smoke.sh` and `scripts/verify-cli-json-smoke.sh <built CLI>` as relevant. Exercise provider-filtered usage/refresh/doctor JSON with isolated test state and safe credentials; do not refresh a real account as an unapproved smoke test. Report tool absence, license failures, skipped live tests and unavailable accounts as blockers/limitations. CI's real tests, coverage and builds remain mandatory at the final head.
 
-After focused verification, commit intended files only, push a scoped ready PR and attach it to the chat. Record the exact head SHA, implementation lab, reviewer lab and actual review state, local verification, required CI at that SHA, dependency state and remaining blockers. OpenAI implementation needs independent read-only `claude-review-gen` review (Sonnet high, gen); a same-lab self-check is not that gate. If capacity is unavailable or calls are prohibited, record the blocked gate without probing accounts, substituting a reviewer or claiming approval. Recheck exact-head review and required CI after any fixes. Done requires the repository's merge/deployment evidence; publishing a PR does not authorize an independent merge, release or install.
+After focused verification, commit intended files only, push a scoped ready PR and attach it to the chat. Record the exact head SHA, local verification, required CI at that SHA, the parity rows with their exclusions, and remaining blockers. Recheck required CI after any fix. Done requires the repository's merge/deployment evidence; publishing a PR does not authorize an independent merge, release or install.

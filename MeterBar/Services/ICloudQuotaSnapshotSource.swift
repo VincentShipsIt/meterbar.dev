@@ -57,7 +57,7 @@ enum ICloudQuotaSnapshotSource {
                ) {
                 snapshots.append(snapshot)
             }
-            return deduplicated(snapshots)
+            return deduplicated(snapshots.filter(\.provider.syncsQuotaToICloud))
         }.value
     }
 

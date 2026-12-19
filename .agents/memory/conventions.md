@@ -1,5 +1,5 @@
 ---
-last_verified: 2026-10-21
+last_verified: 2026-12-19
 status: active
 ---
 
@@ -57,6 +57,7 @@ For quota, cache, cost, routing, native UI, or CLI changes, use [verify-meterbar
 | One account reads another account's quota or error | `ProviderAccount` / `UsageCache`; display summaries are projections | `UsageCacheTests`, `UsageDataManagerTests` |
 | Token/cost addition traps or poisons JSON | `TokenCount` / `SafeAccumulate` | `NumericSafetyTests`, `CostAccumulationSafetyTests`, `check-agent-invariants.sh` |
 | A provider is added without a drift witness | Exhaustive `ServiceType` switch over readable/mutated controls | `ProviderPayloadDriftTests`; required test job |
+| A provider or capability ships undocumented | README provider feature matrix against `ServiceType` declarations | `ProviderFeatureMatrixTests`; every "No" needs a reason |
 | A parser reads an implicit clock | Inject `now` and calendar | `check-agent-invariants.sh` checks parser files; fixture tests use fixed dates |
 | Localized fallback copy has no target entry | Literal `String(localized:)` key in its target catalog | `check-agent-invariants.sh`; shared formatting keys need both catalogs |
 

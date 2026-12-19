@@ -41,7 +41,7 @@ Screenshot generation and the separate website-asset publishing step are documen
 ### Monitoring
 
 - **Menu Bar App**: Quick access to usage data from your menu bar
-- **Per-Account Menu Bar Items**: Give up to 4 Claude/Codex accounts their own status item, or use one merged item with an in-menu account switcher (Settings → General → Menu Bar Accounts)
+- **Per-Account Menu Bar Items**: Give up to 4 Claude Code, Codex, xAI or OpenRouter accounts their own status item, or use one merged item with an in-menu account switcher (Settings → General → Menu Bar Accounts)
 - **Multi-Service Support**: Track Claude Code, Codex CLI, xAI (Grok and Cursor in one card), OpenRouter, Kimi Code, Z.ai GLM Coding Plan, GitHub Copilot, Muse Code, Antigravity, and Claude Platform (Console API credit)
 - **Provider Status**: Service-health monitoring for every provider that publishes a status page, so you can tell a provider outage apart from your own exhausted quota
 - **Widget Support**: macOS widget for at-a-glance monitoring
@@ -63,13 +63,14 @@ Screenshot generation and the separate website-asset publishing step are documen
 ### Cost and optimization
 
 - **Local Cost Scan**: 30-day token spend computed from local session logs — nothing is uploaded unless you turn on the opt-in public profile
+- **Provider-reported Spend**: Daily spend for OpenRouter, GitHub Copilot and Claude Platform, built from the dollar totals those providers report
 - **Usage Tab**: One reporting window over tokens and spend: a headline strip, a time series stackable by provider, token type or model, a breakdown by model, origin, project or provider with each row's input/output/cache mix, and an insights column that says what to trim and how far to trust the numbers
 - **What To Use Next**: At the top of Limits, ranks which provider has the most headroom right now
 - **Display Currency**: Keep USD as the default or choose EUR with daily ECB reference rates and an offline cache (Settings → Costs)
 
 ### Scripting
 
-- **CLI Tool**: `meterbar usage` and `meterbar cost`, with a versioned `--json` schema ([details](#cli-tool))
+- **CLI Tool**: `meterbar usage`, `meterbar cost` and `meterbar route`, with a versioned `--json` schema ([details](#cli-tool))
 - **Local HTTP Endpoint**: `meterbar serve` exposes the same cached data read-only over loopback ([details](#http-endpoint))
 
 ## Supported Services
@@ -86,6 +87,86 @@ Screenshot generation and the separate website-asset publishing step are documen
 | **Muse Code** | Read-only Muse CLI sign-in (`muse login`). Off until you enable it in Settings → Providers. The first Connect may ask for Keychain access — choose Always Allow | Session and weekly windows when the account reports them. An idle 5-hour window is not shown as 0% |
 | **Antigravity** | The installed `agy` CLI (Antigravity 1.1.11 or later). MeterBar checks `agy --version` first and sends nothing else to an older one, then runs `agy -p /usage --output-format json` at most every two minutes (a failure you can fix, such as not being signed in, is not held back, so the next refresh sees the fix); `agy` keeps its own sign-in and MeterBar never reads an Antigravity credential or calls a Google endpoint. Off until you enable it in Settings → Providers. If `agy` is missing, the **Install** button there opens Terminal with Google's installer (`~/.local/bin`, no sudo), which runs only after you press Return | The Gemini group's 5-hour and weekly windows, plus the Claude and GPT group's windows as labelled rows. The output is not a published schema: when no group can be read at all, the card shows a read failure rather than a guess. A group or window MeterBar cannot identify is left out, never guessed, while the readable ones still show |
 | **Claude Platform** | Your Claude Console session: paste the `Cookie` header from a signed-in `platform.claude.com` request in Settings → Providers. MeterBar keeps only the `sessionKey` value in Keychain and sends it to `platform.claude.com` alone; no browser cookie store is read. An `sk-ant` API key cannot read billing, so it is not used. Off until you enable it. The cookie expires periodically and MeterBar asks for a fresh one when the Console rejects it | The API credit for your Console API organization: the monthly API credit a Max or Team plan includes (soonest-expiring grant, as a dollar bar), purchased credit, other grants, and month-to-date spend. Credit grants expire rather than reset, so no reset countdown is shown. Reads the Console's own billing endpoints, which are not a documented API |
+
+### Provider feature matrix
+
+What MeterBar supports for each provider. Numbers in brackets point to the notes below the tables.
+
+<!-- provider-feature-matrix:start -->
+<!-- Checked against the code by ProviderFeatureMatrixTests. Every "No" needs a note. -->
+
+#### Tracking
+
+| Provider | Quota gauge | Extra usage | Usage history | Cost figure | Status page |
+|---|---|---|---|---|---|
+| **Claude Code** | Windows | Yes | Local logs | Price table | Yes |
+| **OpenAI Codex** | Windows | No (1) | Local logs | Price table | Yes |
+| **xAI** | Windows | Yes | Local logs | Provider-reported | Yes |
+| **OpenRouter** | Dollars | No (1) | Spend ledger (2) | Provider-reported | Yes |
+| **Kimi Code** | Windows | Yes | No (3) | No (3) | No (4) |
+| **Z.ai GLM Coding Plan** | Windows | No (1) | No (5) | No (5) | No (4) |
+| **GitHub Copilot** | Dollars | No (1) | Spend ledger (6) | Provider-reported | Yes |
+| **Muse Code** | Windows | No (1) | Local logs | Price table (7) | No (4) |
+| **Claude Platform** | Dollars | No (1) | Spend ledger (8) | Provider-reported | No (9) |
+| **Google Antigravity** | Windows | No (1) | Local logs | Price table (7) | No (4) |
+
+#### Accounts and automation
+
+| Provider | Multi-account | Account fallback | Routing | Reset redemption | Session Wake | Guard profile | Alerts | Event integrations |
+|---|---|---|---|---|---|---|---|---|
+| **Claude Code** | Yes | Yes | Yes | No (10) | Yes | Yes | Per account | Per account |
+| **OpenAI Codex** | Yes | Yes | Yes | Yes | Yes | Yes | Per account | Per account |
+| **xAI** | Yes | No (11) | Yes | Yes | No (12) | Yes | Per account | Per account |
+| **OpenRouter** | Yes | No (11) | Yes (13) | No (14) | No (12) | No (15) | Per account | Per account |
+| **Kimi Code** | No (16) | No (11) | Yes | No (14) | No (12) | No (15) | Provider-wide | Provider-wide |
+| **Z.ai GLM Coding Plan** | No (16) | No (11) | Yes | No (14) | No (12) | No (15) | Provider-wide | Provider-wide |
+| **GitHub Copilot** | No (16) | No (11) | Yes (13) | No (14) | No (12) | No (15) | Provider-wide | Provider-wide |
+| **Muse Code** | No (16) | No (11) | Yes | No (14) | No (12) | No (15) | Provider-wide | Provider-wide |
+| **Claude Platform** | No (16) | No (11) | Yes (13) | No (14) | No (12) | No (15) | Provider-wide | Provider-wide |
+| **Google Antigravity** | No (16) | No (11) | Yes (17) | No (14) | No (12) | No (15) | Provider-wide | Provider-wide |
+
+#### Surfaces and sharing
+
+| Provider | App and menu bar | Widget | `usage`, `doctor`, `serve /usage` | `cost`, `serve /cost` | Token receipt | Limits card | Public profile | iCloud sync |
+|---|---|---|---|---|---|---|---|---|
+| **Claude Code** | Yes | Yes | Yes | Yes | Yes | Yes | Windows and tokens | Usage and quota |
+| **OpenAI Codex** | Yes | Yes | Yes | Yes | Yes | Yes | Windows and tokens | Usage and quota |
+| **xAI** | Yes | Yes | Yes | Yes | Yes | Yes | Windows and tokens | Usage and quota (18) |
+| **OpenRouter** | Yes | Yes | Yes | Yes | No (19) | Yes | No (20) | Usage (21) |
+| **Kimi Code** | Yes | Yes | Yes | No (22) | No (22) | Yes | Windows | No (23) |
+| **Z.ai GLM Coding Plan** | Yes | Yes | Yes | No (22) | No (22) | Yes | Windows | No (23) |
+| **GitHub Copilot** | Yes | Yes | Yes | Yes | No (19) | Yes | No (20) | Usage (21) |
+| **Muse Code** | Yes | Yes | Yes | Yes | Yes | Yes | Windows and tokens | Usage (21) |
+| **Claude Platform** | Yes | Yes | Yes | Yes | No (19) | Yes | No (20) | Usage (21) |
+| **Google Antigravity** | Yes | Yes | Yes | Yes | Yes | Yes | Windows and tokens | Usage (21) |
+
+#### Notes
+
+1. MeterBar reads no separate overage allowance or wallet from this source.
+2. History starts with MeterBar's first reading: OpenRouter reports a running total, which cannot be backfilled.
+3. Kimi Code has no supported local token log, and its usage API reports current windows, not past usage.
+4. No verified first-party status page covers this product.
+5. Z.ai's model-usage and tool-usage endpoints publish no schema, units or time zone, so MeterBar does not read them, and there is no local token log.
+6. History starts with MeterBar's first reading and only builds up for accounts with a GitHub budget. Copilot has no supported local token log.
+7. Tokens from a model with no verified price are counted but not priced.
+8. Organization-wide API spend. It can overlap Claude Code's estimated cost when Claude Code runs on an API key; MeterBar does not de-duplicate the two.
+9. `status.claude.com` does not cover Console billing, so it is not shown for this provider.
+10. Banked resets are displayed; MeterBar cannot redeem them.
+11. Only Claude Code and Codex CLI sign-ins can be switched on disk. MeterBar never switches any other provider.
+12. Waking needs a CLI session MeterBar can resume. Only the Claude Code and Codex runtimes are supported.
+13. Routed as metered usage, and only while a session or weekly limit is reported. A balance alone is rejected with `no_quota_window`.
+14. The provider offers no banked reset that MeterBar can redeem.
+15. No separate CLI profile directory to select; `meterbar guard` still checks the provider's quota.
+16. One sign-in or key at a time.
+17. Ranked on one group: Gemini, or the first readable group when Gemini is missing. Any other group is displayed but not routed on.
+18. Quota windows sync only when a Cursor sign-in supplies the account identity.
+19. Reports dollar amounts only. The receipt shows tokens, which come from local logs.
+20. The public page shows quota windows and tokens, never account balances or provider-reported spend.
+21. Daily usage syncs; quota windows stay on this Mac because MeterBar reads no account identity that two Macs could match.
+22. No usage history, so there are no tokens or costs to show.
+23. No usage history to sync, and MeterBar reads no account identity that two Macs could match for the quota windows.
+
+<!-- provider-feature-matrix:end -->
 
 ## Installation
 
@@ -285,8 +366,16 @@ Codex, Grok, Muse Code, and Antigravity session logs. The scan is incremental an
 resumable — it caches per-file results and picks up where it left off rather than
 re-reading the whole corpus each time. Antigravity and
 Muse Code tokens from a model with no verified price are counted but not priced; an
-unrecognized Claude or Codex model is estimated at a default rate. Nothing is uploaded;
-the numbers are derived entirely from files already on your disk.
+unrecognized Claude or Codex model is estimated at a default rate. The scan reads only
+files already on your disk and uploads nothing.
+
+OpenRouter, GitHub Copilot and Claude Platform have no local token log. They report a
+running dollar total instead, so MeterBar records the increase between refreshes and
+shows it as daily spend, without tokens or a model breakdown. History starts with the
+first reading and cannot be backfilled. Copilot spend only builds up for accounts with a
+GitHub budget. Claude Platform spend covers the whole organization, so it can overlap
+Claude Code's estimated cost if you run Claude Code on an API key. Kimi Code and Z.ai
+have no usage history.
 
 Choose **USD** or **EUR** under **Settings → Costs**. USD is the default and
 needs no conversion. When EUR is selected, MeterBar refreshes the official ECB
@@ -308,7 +397,7 @@ meterbar usage --json
 # grok and cursor are still accepted as aliases of xai)
 meterbar usage --provider claude
 
-# Show token costs from the app's last local scan
+# Show token costs from the app's last local scan, plus provider-reported spend
 meterbar cost
 
 # JSON output
@@ -319,10 +408,10 @@ meterbar cost --json
 meterbar route --task implementation
 ```
 
-`meterbar route` recommends Claude Code, Codex, xAI or OpenRouter from cached quota and health. Kimi Code, Z.ai, GitHub Copilot, Muse Code, Claude Platform, and Antigravity are tracked but return `provider_unsupported` when enabled; they never enter recommendations or fallbacks. Known hidden providers are omitted, and missing or unreadable configuration cannot enable the six newer providers. Route exits with 0 for a recommendation, 11 for a known capability, enablement, policy or quota restriction, 12 when every rejection is a data problem (or there are no candidates), and 13 for invalid input. See [the CLI JSON contract](docs/cli-json-schema.md).
+`meterbar route` ranks every enabled provider from cached quota and health. A provider whose cache holds no usable quota window, for example one that only reports a balance, is rejected with `no_quota_window`. Antigravity is ranked on its Gemini group, or on the first readable group when Gemini is missing. Hidden providers are omitted, and a missing or unreadable configuration never enables an opt-in provider. `provider_unsupported` stays reserved in the schema; no provider returns it today. Route exits with 0 for a recommendation, 11 for a known capability, enablement, policy or quota restriction, 12 when every rejection is a data problem (or there are no candidates), and 13 for invalid input. See [the CLI JSON contract](docs/cli-json-schema.md).
 
 `meterbar cost` reports the MeterBar app's cached 30-day scan (run one from
-the app's Usage tab), so the CLI and the app always show the same numbers.
+the app's Usage tab) together with the recorded provider-reported spend, so the CLI and the app always show the same numbers.
 The [`--json` schema](docs/cli-json-schema.md) is versioned for third-party integrations.
 
 ### HTTP Endpoint
@@ -389,8 +478,8 @@ Claude Code usage reads the authenticated `/api/oauth/usage` endpoint — the sa
 
 ## Privacy & Security
 
-- All credentials remain in their original locations (managed by CLI tools)
-- Cost figures are computed locally from session logs already on your disk; no log content leaves the machine
+- CLI sign-ins stay where each CLI keeps them. Keys, tokens and cookies you enter in MeterBar are stored in your macOS Keychain
+- Cost figures come from session logs already on your disk and from the dollar totals some providers report; MeterBar keeps the daily amounts on this Mac, and no log content leaves the machine
 - Multi-Mac sync is off by default. When enabled, it sends compact daily rollups, coarse quota
   windows/reset times, and deterministic hashes of provider account IDs to your private iCloud database.
   It never sends raw account IDs, credentials, or log content.
