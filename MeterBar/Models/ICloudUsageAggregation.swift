@@ -440,8 +440,14 @@ nonisolated enum ICloudUsageAggregation {
     ) -> [ICloudDailyUsageRollup] {
         guard summary?.localScanCompletion != .incomplete,
               summary?.hasAuthoritativeDailyCacheCreationTokens != false else { return [] }
+        // A total known to be short must not replace a fuller one published
+        // earlier, and neither may the zero-token row a quota snapshot would
+        // create. Rows left out here stay as they are in CloudKit.
+        let shortProviders = Set(
+            (summary?.incompleteListings ?? []).filter { $0.totals == .partial }.map(\.provider)
+        )
         var rows: [String: ICloudDailyUsageRollup] = [:]
-        for usage in summary?.dailyUsage ?? [] {
+        for usage in summary?.dailyUsage ?? [] where !shortProviders.contains(usage.provider) {
             let day = calendar.startOfDay(for: usage.date)
             let key = "\(usage.provider.rawValue):\(day.timeIntervalSinceReferenceDate)"
             rows[key] = ICloudDailyUsageRollup(
@@ -459,7 +465,8 @@ nonisolated enum ICloudUsageAggregation {
         }
 
         let today = calendar.startOfDay(for: now)
-        for (provider, snapshots) in Dictionary(grouping: quotaSnapshots, by: \.provider) {
+        for (provider, snapshots) in Dictionary(grouping: quotaSnapshots, by: \.provider)
+            where !shortProviders.contains(provider) {
             let key = "\(provider.rawValue):\(today.timeIntervalSinceReferenceDate)"
             if let existing = rows[key] {
                 rows[key] = ICloudDailyUsageRollup(

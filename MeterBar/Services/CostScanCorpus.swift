@@ -66,6 +66,8 @@ nonisolated struct CostScanCorpusListing: Sendable {
     let isComplete: Bool
 
     static let empty = CostScanCorpusListing(files: [], unreadableKeys: [], isComplete: true)
+    /// A folder that could not be looked into at all.
+    static let unreadable = CostScanCorpusListing(files: [], unreadableKeys: [], isComplete: false)
 }
 
 /// Accumulates listings across the several roots one provider scans, and the
@@ -79,6 +81,14 @@ nonisolated struct CostScanCorpusCoverage {
     /// must never make the file look already-visited.
     private var unreadable: Set<String> = []
     private(set) var isComplete = true
+
+    /// Whether every transcript the provider has on disk was reachable.
+    ///
+    /// Stricter than `isComplete`, which only says the *walk* finished. A folder
+    /// that lists its entries but refuses to stat them walks to the end and
+    /// still hides every token in it. A key one root could not stat and another
+    /// one read is not missing.
+    var reachedEveryTranscript: Bool { isComplete && unreadable.isSubset(of: scanned) }
 
     /// Everything the provider's cache is allowed to keep.
     var retainedKeys: Set<String> { scanned.union(unreadable) }
@@ -103,6 +113,23 @@ nonisolated enum CostScanCorpus {
     /// The per-file cache key. Standardized so `/tmp/...` and `/private/tmp/...`
     /// resolve to one entry rather than two half-read ones.
     static func cacheKey(for url: URL) -> String { url.standardizedFileURL.path }
+
+    /// `listing` for a root that may not be there.
+    ///
+    /// - Returns: `nil` when there is nothing to scan (the folder is missing, or
+    ///   on a volume the scan skips), which is a complete answer. A folder whose
+    ///   existence could not be checked is an incomplete listing instead: it may
+    ///   still hold logs.
+    static func listingIfPresent(
+        in root: URL,
+        modifiedSince: Date? = nil,
+        fileNames: Set<String>? = nil
+    ) -> CostScanCorpusListing? {
+        if CostScanFileSystem.isLocalDirectory(root) {
+            return listing(in: root, modifiedSince: modifiedSince, fileNames: fileNames)
+        }
+        return CostScanFileSystem.isUncheckable(root) ? .unreadable : nil
+    }
 
     /// Newest modification date first.
     ///
@@ -140,7 +167,7 @@ nonisolated enum CostScanCorpus {
                 return true
             }
         ) else {
-            return CostScanCorpusListing(files: [], unreadableKeys: [], isComplete: false)
+            return .unreadable
         }
 
         var files: [CostScanFile] = []

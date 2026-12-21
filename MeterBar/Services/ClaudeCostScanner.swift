@@ -115,7 +115,7 @@ enum ClaudeCostScanner {
         var seen = Set<String>()
         return roots.compactMap { url in
             let standardized = url.standardizedFileURL
-            guard CostScanFileSystem.isLocalDirectory(standardized),
+            guard CostScanFileSystem.mayHoldLogs(standardized),
                   seen.insert(standardized.path).inserted else {
                 return nil
             }
@@ -340,9 +340,10 @@ enum ClaudeCostScanner {
         var coverage = CostScanCorpusCoverage()
 
         for root in roots {
-            guard CostScanFileSystem.isLocalDirectory(root) else { continue }
-
-            let listing = CostScanCorpus.listing(in: root, modifiedSince: session.listingCutoff)
+            guard let listing = CostScanCorpus.listingIfPresent(
+                in: root,
+                modifiedSince: session.listingCutoff
+            ) else { continue }
             coverage.add(listing)
             session.noteListing(listing)
 

@@ -34,6 +34,10 @@ class CostTracker: ObservableObject {
     /// `false` while `costSummary` is a cached one priced by an older table.
     /// Only a complete scan sets it back.
     private var pricingIsCurrent = true
+    /// The summary from the last scan that ran to the end, which a provider with
+    /// unreadable logs falls back to. Not `costSummary`: that also holds the
+    /// partial results of a scan still in progress.
+    private(set) var lastCompletedSummary: CostSummary?
 
     private let providerVisibilityStore = ProviderVisibilityStore.shared
 
@@ -262,6 +266,11 @@ class CostTracker: ObservableObject {
                 newTranscriptsSinceLastScan: evidence,
                 now: now
             )
+            || visibleSummary.needsIncompleteListingRefresh(
+                lastScanDate: lastScanDate,
+                newTranscriptsSinceLastScan: evidence,
+                now: now
+            )
     }
 
     /// Runs the disk-evidence probe behind `needsBackgroundRefresh` off the
@@ -323,6 +332,7 @@ class CostTracker: ObservableObject {
         guard let scan else { return }
         costSummary = scan.summary
         guard scan.isComplete else { return }
+        lastCompletedSummary = scan.summary
         lastScanDate = Date()
         pricingIsCurrent = true
         saveCachedSummary()
@@ -373,6 +383,7 @@ class CostTracker: ObservableObject {
         // reused as-is so a scan never folds in a ledger older than itself.
         refreshUsageLedger()
         let usageLedger = usageLedger
+        let baseline = lastCompletedSummary
         var latest: CostSummaryBuilder.CostSummaryScan?
         await MainActor.run {
             scanProgress = CostScanProgress(windowDays: days)
@@ -403,7 +414,8 @@ class CostTracker: ObservableObject {
                     claudeAccounts: claudeAccounts,
                     grokAccounts: grokAccounts,
                     session: session,
-                    usageLedger: usageLedger
+                    usageLedger: usageLedger,
+                    baseline: baseline
                 )
                 // Persist even when the slice was cut short: offsets commit on
                 // line boundaries, so partial progress is exactly what the next
@@ -517,6 +529,7 @@ class CostTracker: ObservableObject {
     private func loadCachedSummary() {
         guard let cache = CostSummaryStore.load() else { return }
         costSummary = cache.summary
+        lastCompletedSummary = cache.summary
         lastScanDate = cache.lastScanDate
         pricingIsCurrent = cache.pricingIsCurrent
     }

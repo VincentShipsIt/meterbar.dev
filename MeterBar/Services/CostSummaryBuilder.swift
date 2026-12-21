@@ -53,6 +53,11 @@ enum CostSummaryBuilder {
     /// services (there is no `CostScanProvider` case to test against, and adding
     /// one would drag a poll into the byte-offset deferral machinery it has no
     /// use for).
+    ///
+    /// `baseline` is the last summary from a completed scan. A provider whose
+    /// logs could not all be listed keeps its rows from there: what is still
+    /// readable is an undercount, and publishing it would replace a fuller total
+    /// with a lower one (issue #724).
     nonisolated static func makeScan(
         days: Int,
         enabledProviders: Set<CostScanProvider>,
@@ -61,7 +66,8 @@ enum CostSummaryBuilder {
         session: CostScanSession,
         claudeProjectRoots: [URL]? = nil,
         logHome: URL = URL(fileURLWithPath: ServiceSupport.realHomeDirectory(), isDirectory: true),
-        usageLedger: ProviderUsageLedger = ProviderUsageLedger()
+        usageLedger: ProviderUsageLedger = ProviderUsageLedger(),
+        baseline: CostSummary? = nil
     ) -> CostSummaryScan {
         var scan = ScanWindows(
             period: CostScanResult(),
@@ -69,38 +75,51 @@ enum CostSummaryBuilder {
             cutoff: session.cutoff
         )
 
+        var incompleteListings: [CostSummary.IncompleteListing] = []
+
         // An exhaustive switch, so a new `CostScanProvider` case cannot compile
         // without being read here.
         for provider in CostScanProvider.allCases where enabledProviders.contains(provider) {
+            var result = CostScanResult()
             switch provider {
             case .claude:
                 let roots = claudeProjectRoots ?? ClaudeCostScanner.projectRoots(accounts: claudeAccounts)
                 let claude = ClaudeCostScanner.scanRoots(roots, session: session)
-                scan.period.append(ClaudeCostScanner.makeCost(from: claude.period, windowStart: session.cutoff))
-                scan.period.record(claude.period.pricing)
+                result.append(ClaudeCostScanner.makeCost(from: claude.period, windowStart: session.cutoff))
+                result.record(claude.period.pricing)
             case .codex:
                 let codex = CodexCostScanner.scanSessions(session: session)
-                scan.period.append(CodexCostScanner.makeCost(from: codex.period))
-                scan.period.record(codex.period.pricing)
+                result.append(CodexCostScanner.makeCost(from: codex.period))
+                result.record(codex.period.pricing)
             case .grok:
                 // No `record(...)` pass: Grok bills each turn itself, so its
                 // rows are never priced from the local table and have no
                 // provenance to report.
                 let roots = GrokCostScanner.sessionRoots(accounts: grokAccounts)
                 let grok = GrokCostScanner.scanRoots(roots, session: session)
-                scan.period.append(GrokCostScanner.makeCost(from: grok.period))
+                result.append(GrokCostScanner.makeCost(from: grok.period))
             case .antigravity:
                 let antigravity = AntigravityCostScanner.scan(
                     AntigravityCostScanner.logRoots(home: logHome),
                     session: session
                 )
-                scan.period.append(AntigravityCostScanner.makeCost(from: antigravity.period))
-                scan.period.record(antigravity.period.pricing)
+                result.append(AntigravityCostScanner.makeCost(from: antigravity.period))
+                result.record(antigravity.period.pricing)
             case .muse:
                 let muse = MuseCostScanner.scanRoots(MuseCostScanner.sessionRoots(home: logHome), session: session)
-                scan.period.append(MuseCostScanner.makeCost(from: muse.period))
-                scan.period.record(muse.period.pricing)
+                result.append(MuseCostScanner.makeCost(from: muse.period))
+                result.record(muse.period.pricing)
             }
+
+            if session.incompletelyListedProviders.contains(provider) {
+                let carried = baseline?.lastCompleteResult(for: provider.service, periodDays: days)
+                incompleteListings.append(CostSummary.IncompleteListing(
+                    provider: provider.service,
+                    totals: carried == nil ? .partial : .lastComplete
+                ))
+                result = carried ?? result
+            }
+            scan.period.merge(result)
         }
 
         // No pricing pass either: these totals arrive already denominated in
@@ -139,8 +158,36 @@ enum CostSummaryBuilder {
                 },
                 lifetime: nil,
                 pricing: scan.period.pricing.isEmpty ? nil : scan.period.pricing
-            ),
+            ).recordingIncompleteListings(incompleteListings),
             deferredProviders: session.deferredProviders
+        )
+    }
+}
+
+nonisolated extension CostSummary {
+    /// `provider`'s rows from this summary, when they are a complete total a
+    /// later scan of the same window can fall back to.
+    ///
+    /// `nil` when the provider has no rows here, when they were themselves short
+    /// (`.partial`), or when they predate the current daily-row format: carrying
+    /// those forward would ask for a backfill on every refresh that an
+    /// unreadable folder can never satisfy.
+    fileprivate func lastCompleteResult(for provider: ServiceType, periodDays: Int) -> CostScanResult? {
+        guard self.periodDays == periodDays,
+              localScanCompletion != .incomplete,
+              !incompleteListings.contains(where: { $0.provider == provider && $0.totals == .partial }) else {
+            return nil
+        }
+        let costs = costs.filter { $0.provider == provider }
+        let dailyUsage = dailyUsage.filter { $0.provider == provider }
+        guard !costs.isEmpty, dailyUsage.allSatisfy(\.hasCurrentFormat) else { return nil }
+        return CostScanResult(
+            costs: costs,
+            dailyUsage: dailyUsage,
+            hourlyUsage: (hourlyUsage ?? []).filter { $0.provider == provider },
+            // The pre-table event count covers the whole summary and cannot be
+            // split by provider, so only the verification dates are carried.
+            pricing: PricingProvenance(verificationDates: pricing?.verificationDates ?? [])
         )
     }
 }

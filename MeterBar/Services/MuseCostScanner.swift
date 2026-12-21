@@ -52,12 +52,8 @@ enum MuseCostScanner {
         _ roots: [URL],
         session: CostScanSession
     ) -> ScanWindows<CostScanWindowContext> {
-        let listings = roots.compactMap { root -> CostScanCorpusListing? in
-            if CostScanFileSystem.isLocalDirectory(root) {
-                return CostScanCorpus.listing(in: root, modifiedSince: session.listingCutoff)
-            }
-            guard CostScanFileSystem.isUncheckable(root) else { return nil }
-            return CostScanCorpusListing(files: [], unreadableKeys: [], isComplete: false)
+        let listings = roots.compactMap {
+            CostScanCorpus.listingIfPresent(in: $0, modifiedSince: session.listingCutoff)
         }
         return CostScanEventReader<MuseFileTotals>(
             cache: .muse,

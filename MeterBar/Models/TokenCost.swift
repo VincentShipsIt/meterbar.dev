@@ -215,6 +215,15 @@ nonisolated public struct DailyTokenUsage: Codable, Equatable, Identifiable, Sen
     /// scan ran but found none.
     public let sessionBreakdowns: [TokenUsageBreakdown]?
 
+    /// Whether the row carries every field current scans write. Rows from older
+    /// caches do not, and need a rescan to be backfilled.
+    var hasCurrentFormat: Bool {
+        cacheCreationTokensAreAuthoritative
+            && modelBreakdowns != nil
+            && projectBreakdowns != nil
+            && sessionBreakdowns != nil
+    }
+
     public init(
         date: Date,
         provider: ServiceType,
@@ -456,6 +465,21 @@ nonisolated public struct CostSummary: Codable, Equatable, Sendable {
         case incomplete
     }
 
+    /// A provider whose logs the scan could not all get to, and which totals
+    /// this summary shows for it.
+    struct IncompleteListing: Codable, Equatable, Sendable {
+        enum Totals: String, Codable, Sendable {
+            /// Carried over from the last scan that saw every log.
+            case lastComplete
+            /// Only what was still readable, because no earlier complete total
+            /// existed. Never to be used as one.
+            case partial
+        }
+
+        let provider: ServiceType
+        let totals: Totals
+    }
+
     public let costs: [TokenCost]
     public let totalCostUSD: Double
     public let totalTokens: Int
@@ -474,6 +498,12 @@ nonisolated public struct CostSummary: Codable, Equatable, Sendable {
     /// constructed outside `CostSummaryScan`. A completed empty scan needs an
     /// explicit positive marker so it does not trigger another full scan.
     private(set) var localScanCompletion: LocalScanCompletion?
+    /// Optional so summaries cached before issue #724 decode. Separate from
+    /// `localScanCompletion`: the scan finished, and running it again would not
+    /// open a locked folder.
+    private var incompleteListingRecords: [IncompleteListing]?
+
+    var incompleteListings: [IncompleteListing] { incompleteListingRecords ?? [] }
 
     public init(
         costs: [TokenCost],
@@ -536,6 +566,12 @@ nonisolated public struct CostSummary: Codable, Equatable, Sendable {
         return copy
     }
 
+    func recordingIncompleteListings(_ listings: [IncompleteListing]) -> CostSummary {
+        var copy = self
+        copy.incompleteListingRecords = listings.isEmpty ? nil : listings
+        return copy
+    }
+
     /// How long a scan may go without disk evidence before the "already
     /// scanned" gate below treats it as possibly stale (issue #517). Applies
     /// only when `newTranscriptsSinceLastScan` is `nil` — an enabled
@@ -585,14 +621,7 @@ nonisolated public struct CostSummary: Codable, Equatable, Sendable {
     ) -> Bool {
         guard !costs.isEmpty, totalTokens > 0 else { return false }
         guard !dailyUsage.isEmpty else { return true }
-        guard dailyUsage.allSatisfy({
-            $0.cacheCreationTokensAreAuthoritative
-                && $0.modelBreakdowns != nil
-                && $0.projectBreakdowns != nil
-                && $0.sessionBreakdowns != nil
-        }) else {
-            return true
-        }
+        guard dailyUsage.allSatisfy(\.hasCurrentFormat) else { return true }
 
         if let lastScanDate,
            Self.isCacheStillCurrent(
@@ -671,6 +700,26 @@ nonisolated public struct CostSummary: Codable, Equatable, Sendable {
 
         let present = Set(costs.map(\.provider))
         return enabledScanServices.contains { !present.contains($0) }
+    }
+
+    /// Whether to check again for logs an earlier scan could not list.
+    ///
+    /// A folder that becomes readable again can hold only old files, so a
+    /// freshness probe that finds nothing new does not prove it is still locked.
+    /// Time decides instead, at the interval used for any root that cannot
+    /// vouch for itself.
+    func needsIncompleteListingRefresh(
+        lastScanDate: Date?,
+        newTranscriptsSinceLastScan: Bool? = nil,
+        now: Date = Date()
+    ) -> Bool {
+        guard !incompleteListings.isEmpty else { return false }
+        guard let lastScanDate else { return true }
+        return !Self.isCacheStillCurrent(
+            lastScanDate: lastScanDate,
+            newTranscriptsSinceLastScan: newTranscriptsSinceLastScan == true ? true : nil,
+            now: now
+        )
     }
 
     /// The cached daily rows inside the last `days` calendar days (inclusive of
@@ -834,7 +883,9 @@ nonisolated public struct CostSummary: Codable, Equatable, Sendable {
             pricing: pricing
         )
         filtered.localScanCompletion = localScanCompletion
-        return filtered
+        return filtered.recordingIncompleteListings(
+            incompleteListings.filter { enabledServices.contains($0.provider) }
+        )
     }
 }
 
