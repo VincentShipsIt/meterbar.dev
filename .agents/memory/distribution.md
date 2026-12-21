@@ -28,9 +28,10 @@ Automatic Sparkle checks stay off until the user opts in. **Check Now** is alway
 - **A capacity failure is never a pass.** The run stays failed and the required check stays non-passing. Do not merge on it, admin-override, loosen the required checks, or substitute local `swift test` output for the CI result.
 - **Bounded recovery:**
   1. Confirm the signature above in the job annotations and check githubstatus.com for a hosted-runner incident.
-  2. Re-run only the failed jobs: `gh run rerun <run-id> --failed`. At most two re-runs per head SHA, at least 15 minutes apart. Completed `test` and `lint` results are kept, so a re-run only has to acquire the missing runner.
-  3. Still blocked after the third attempt: stop re-running. Comment on the PR with the three job URLs and the blocked job name, and link or open a `ci-failure` issue (#707 is the tracker). Escalation point: the repository owner decides between waiting for capacity or changing runner policy (a larger hosted runner, or a self-hosted one). Do not change `runs-on` unilaterally.
-  4. When capacity returns, push a successor commit or re-run on the same head. Done means one run on the current head shows `build`, `Tests + coverage gate`, `SwiftLint` and `Secret Scan` all green together.
+  2. Re-run only the failed jobs: `gh run rerun <run-id> --failed`. At most two re-runs per head SHA, at least 15 minutes apart. Jobs that already succeeded are kept, but every failed or cancelled job is re-run, including dependents: if `test` was starved, `build` fails its prerequisite guard and both jobs need a runner again, so a re-run can hit the same capacity wall.
+  3. Still blocked after the second re-run (the third attempt): stop re-running that head. Comment on the PR with the three job URLs and the blocked job name, and link or open a `ci-failure` issue (#707 is the tracker). Escalation point: the repository owner decides between waiting for capacity or changing runner policy (a larger hosted runner, or a self-hosted one). Do not change `runs-on` unilaterally. Do not re-run that head again, even once capacity returns, unless the owner explicitly approves the exception in writing.
+  4. When capacity returns, push a successor commit; that is a new head with a fresh budget of two re-runs.
+  5. Done means, for the current head, a successful `CI` run (`build`, `Tests + coverage gate` and `SwiftLint` all green together) and a separate successful `Secret Scan` run. `Secret Scan` lives in `secret-scan.yml`, so it is not part of the `CI` run.
 
 ## Local vs CI
 
