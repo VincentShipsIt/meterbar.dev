@@ -6,7 +6,7 @@ import XCTest
 /// Widget rendering validation (issue #18, absorbing #29's remainder).
 ///
 /// The widget views (`MeterBarWidget/UsageWidget.swift`) live in the app-extension
-/// target, which is not part of the SwiftPM package the CI test target builds, so
+/// target, which the test bundle does not link, so
 /// the SwiftUI views cannot be imported and rendered here. Instead this validates
 /// the exact **data → presentation contract** those views render from — every
 /// value the small / medium / large layouts display for a provider derives from

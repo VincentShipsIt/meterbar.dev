@@ -1,3 +1,4 @@
+import MeterBarShared
 import SwiftUI
 import XCTest
 @testable import MeterBar

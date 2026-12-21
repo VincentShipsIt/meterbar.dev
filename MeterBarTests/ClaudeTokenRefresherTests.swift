@@ -166,7 +166,7 @@ final class ClaudeTokenRefresherTests: XCTestCase {
         // scheduler: when the first attempt finished before the second task's
         // `refresh` ran, the user-initiated call bypassed cooldown, spawned a
         // second run, and parked forever on the already-spent gate — the
-        // silent `swift test` hang behind issue #319's CI cancellation.
+        // silent test-run hang behind issue #319's CI cancellation.
         await poll(until: "the second refresh joins the in-flight attempt") {
             await refresher.coalescedJoins > 0
         }

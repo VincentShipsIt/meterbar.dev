@@ -9,7 +9,8 @@ import XCTest
 /// MeterBar. Without one it skips rather than fails.
 ///
 /// ```
-/// METERBAR_INTEGRATION_TESTS=1 swift test --filter KimiCodeLiveTests
+/// TEST_RUNNER_METERBAR_INTEGRATION_TESTS=1 xcodebuild test -project MeterBar.xcodeproj -scheme MeterBar \
+///   -only-testing:MeterBarTests/KimiCodeLiveTests
 /// ```
 ///
 /// It asserts shape only — never a quota value — and prints no token or body.

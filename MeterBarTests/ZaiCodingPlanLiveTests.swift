@@ -7,7 +7,8 @@ import XCTest
 /// and a Coding Plan key already saved in MeterBar; without either it skips.
 ///
 /// ```
-/// METERBAR_INTEGRATION_TESTS=1 swift test --filter ZaiCodingPlanLiveTests
+/// TEST_RUNNER_METERBAR_INTEGRATION_TESTS=1 xcodebuild test -project MeterBar.xcodeproj -scheme MeterBar \
+///   -only-testing:MeterBarTests/ZaiCodingPlanLiveTests
 /// ```
 ///
 /// It asserts shape only — never a quota value — and prints no key or body.

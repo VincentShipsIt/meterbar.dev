@@ -1,0 +1,17 @@
+// The one place that decides how MeterBar's own Swift code is compiled.
+//
+// Base configuration of MeterBar (the app), MeterBarCore (the shared code),
+// MeterBarWidgetContent and MeterBarTests, in Debug and Release. Do not set
+// these keys on a target: scripts/verify-build-identities.sh checks that all
+// four still agree.
+//
+// Swift 5 language mode: the views target macOS 26 for Liquid Glass APIs, but
+// existing singletons compile without a concurrency refactor.
+//
+// MainActor default isolation: tests must compile with the same threading
+// semantics as the code that ships. The CLI and the widget extension do not use
+// this file, because neither is MainActor-isolated by default.
+SWIFT_VERSION = 5.0
+SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor
+SWIFT_APPROACHABLE_CONCURRENCY = YES
+SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES

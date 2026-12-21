@@ -7,11 +7,12 @@ import SwiftUI
 /// Real entry point, so the release gate's `--launch-smoke` probe can answer
 /// before SwiftUI (and therefore AppKit, the window server, and every shared
 /// singleton) starts. `MeterBarApp.main()` never returns, so this stays the only
-/// place either path is chosen.
-@main
-enum MeterBarMain {
-    static func main() {
+/// place either path is chosen. The app target's `@main` type only forwards here,
+/// passing in the update driver this module cannot build itself.
+public enum MeterBarMain {
+    public static func main(softwareUpdateDriver: @escaping SoftwareUpdateDriverFactory) {
         LaunchSmokeProbe.exitIfRequested()
+        SoftwareUpdateController.driverFactory = softwareUpdateDriver
         MeterBarApp.main()
     }
 }

@@ -160,21 +160,20 @@ enum ProviderLogoImageCache {
     /// tried.
     ///
     /// `Bundle.main` is the app when the app is running, but it is the test
-    /// runner under `swift test` and the preview host in an Xcode preview — and
+    /// runner under `xcodebuild test` and the preview host in an Xcode preview — and
     /// in both of those `ProviderLogoView` used to fall through to an SF Symbol
     /// with nothing reporting it. A share card rendered from a preview or a
     /// test therefore carried `terminal.fill` where Codex's mark belongs, and
     /// looked plausible enough to ship. Checking this type's own bundle as well
-    /// means the logo resolves wherever the code does.
+    /// means the logo resolves wherever the code does: this module is linked
+    /// statically, so in tests that is the test bundle, which carries the same
+    /// SVGs.
     private static var candidateBundles: [Bundle] {
         var bundles = [Bundle.main]
         let ownBundle = Bundle(for: ProviderLogoBundleToken.self)
         if ownBundle != Bundle.main {
             bundles.append(ownBundle)
         }
-        #if SWIFT_PACKAGE
-        bundles.append(Bundle.module)
-        #endif
         return bundles
     }
 

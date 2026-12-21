@@ -215,10 +215,10 @@ final class CodexCliLocalServiceTests: XCTestCase {
     // MARK: - Main-thread hygiene
 
     /// The auth-file read is disk I/O and must never run on the main thread when
-    /// triggered through the async fetch path. The Xcode app target builds with
-    /// default MainActor isolation, where an un-hopped read would land on main
-    /// and beachball the UI (the SwiftPM test build is laxer — this pins the
-    /// contract so the explicit off-main hop is not reverted).
+    /// triggered through the async fetch path. App code builds with default
+    /// MainActor isolation, where an un-hopped read would land on main and
+    /// beachball the UI. This pins the contract so the explicit off-main hop is
+    /// not reverted.
     @MainActor
     func testFetchUsageMetricsReadsAuthFileOffMainThread() async {
         final class ThreadRecorder: @unchecked Sendable {

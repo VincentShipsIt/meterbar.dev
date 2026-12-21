@@ -21,7 +21,7 @@ nonisolated public final class SharedDataStore: @unchecked Sendable {
     /// Overrides the App Group container location. `nil` in production (the
     /// container is resolved via `SharedMetricsStore`); tests inject a temp
     /// directory so the encode → atomic-write → decode round-trip can run
-    /// without the App Group entitlement (unavailable to `swift test`).
+    /// without the App Group entitlement (unavailable to unit tests).
     private let directoryOverride: URL?
 
     /// Invoked after a successful write. Defaults to reloading the widget

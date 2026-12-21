@@ -12,7 +12,7 @@ import XCTest
 ///
 /// This is the deterministic, credential-free equivalent of an XCUITest launch
 /// flow: full XCUITest UI automation needs a signed .app + a UITest target run
-/// via `xcodebuild`, which the SwiftPM CI (and credential-less daily run) cannot
+/// with a GUI session, which CI (and the credential-less daily run) cannot
 /// drive. Widget and menu-bar QA is covered by the widget contract tests and required CI.
 @MainActor
 final class MenuBarSmokeTests: XCTestCase {
@@ -205,7 +205,7 @@ final class MenuBarSmokeTests: XCTestCase {
 
     /// With no providers enabled the popover overview renders its empty state,
     /// whose sole CTA — "Open Settings" — adopted the `.glass` button style.
-    /// SwiftPM CI can't hit-test AppKit controls, so this guards that the
+    /// CI can't hit-test AppKit controls, so this guards that the
     /// glass-styled CTA still compiles and lays out with a non-zero size inside
     /// the real panel. A removed button or an invalid `.glass` style regresses
     /// here; the `openSettings` action itself is a standard SwiftUI environment

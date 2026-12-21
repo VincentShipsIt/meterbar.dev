@@ -5,7 +5,7 @@ import XCTest
 
 /// Covers `SharedDataStore`'s disk I/O path — encode → atomic write → decode —
 /// which the wire-format contract tests do not exercise (they round-trip through
-/// the codec only). The App Group container is unavailable to `swift test`, so
+/// the codec only). The App Group container is unavailable to unit tests, so
 /// the `directoryOverride` seam points writes at a temp directory.
 final class SharedDataStoreTests: XCTestCase {
     private var tempDirectory: URL!

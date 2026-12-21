@@ -10,7 +10,7 @@ import Foundation
 ///   short-circuited before Security is ever called). A decrypting
 ///   `SecItemCopyMatching` can make securityd raise an ACL approval dialog
 ///   when the calling process (Apple's `xctest` runner) is not in the item's
-///   trusted-application list; under a headless `swift test` nobody can
+///   trusted-application list; under a headless test run nobody can
 ///   answer it and the run parks forever at 0% CPU (issue #319). Simulating
 ///   absence also makes the default run machine-independent: logged in or
 ///   not, credentials present or not, every unit test sees the same world —
