@@ -156,6 +156,42 @@ release_build_job = job_block(release, "build", release_path)
 test_job = job_block(signed, "test", signed_path)
 build_job = job_block(signed, "build", signed_path)
 
+# The required `build` check must never be able to pass without every other
+# required macOS job having passed, and must never be skippable. A skipped
+# required check counts as passing, so `if: always()` is what turns a cancelled
+# or runner-starved `test`/`lint` into a failing `build` instead of a skipped one.
+# A job that never acquires a runner ends cancelled, which is non-passing, so the
+# gate must not gain a path filter, a continue-on-error, or a narrower `if`.
+ci_build_job = job_block(ci, "build", ci_path)
+require(
+    r"^    name:\s*build\s*$",
+    ci_build_job,
+    f"{ci_path}: jobs.build must keep the check name `build` (branch protection context)",
+)
+require(
+    r"^    needs:\s*\[\s*test\s*,\s*lint\s*\]\s*$",
+    ci_build_job,
+    f"{ci_path}: jobs.build must need both test and lint",
+)
+require(
+    r"^    if:\s*\$\{\{\s*always\(\)\s*\}\}\s*$",
+    ci_build_job,
+    f"{ci_path}: jobs.build must run `if: ${{{{ always() }}}}` so a failed or cancelled "
+    "prerequisite fails the required check instead of skipping it",
+)
+for forbidden_gate_key in ("continue-on-error", "paths", "paths-ignore", "branches-ignore"):
+    if re.search(rf"^\s*{forbidden_gate_key}\s*:", ci, re.MULTILINE):
+        raise SystemExit(
+            f"{ci_path}: `{forbidden_gate_key}:` could let a required check pass "
+            "without running; keep the CI gate unconditional"
+        )
+for gate_job in ("test", "lint"):
+    gate_block = job_block(ci, gate_job, ci_path)
+    if re.search(r"^    if:", gate_block, re.MULTILINE):
+        raise SystemExit(
+            f"{ci_path}: jobs.{gate_job} is a required check and must not be conditional"
+        )
+
 thresholds = {
     ci_path: coverage_threshold(ci, ci_path),
     e2e_path: coverage_threshold(e2e, e2e_path),
