@@ -1,5 +1,5 @@
 ---
-last_verified: 2026-10-21
+last_verified: 2026-12-21
 status: active
 ---
 
@@ -30,17 +30,17 @@ User contracts (not agent memory): `README.md`, `docs/cli-json-schema.md`, `docs
 - Shared models live in `Packages/MeterBarShared`. App group `group.dev.meterbar.app`.
 - Release bundle ids `dev.meterbar.app` / `dev.meterbar.app.Widget`. Debug uses `dev.meterbar.app.debug` so local builds cannot shadow the installed app.
 - The **app is not sandboxed** (must read other tools’ logs/credentials and spawn CLIs). The widget is sandboxed. Hardened runtime on both.
-- Three build systems: `MeterBar.xcodeproj` (app + widget), root `Package.swift` (`swift test`), `MeterBarCLI/Package.swift`.
-- Tests: `swift test` at repo root needs full Xcode. CI on `macos-26-intel` is the merge gate.
+- One build system: `MeterBar.xcodeproj` builds the app, widget, CLI and tests. There is no root `Package.swift`; `Packages/MeterBarShared` is the only local package. See [architecture.md](architecture.md).
+- Tests need full Xcode. CI on `macos-26-intel` is the merge gate.
 - Delivery state lives on **GitHub issues**, not a local TASKS folder.
 - Session logs: `.agents/sessions/YYYY-MM-DD.md` (lowercase), gitignored, never committed. This repo is public.
 - Unofficial provider APIs are the main residual risk. No crash-reporting service; `AppLog` (`os.Logger`) plus local-only MetricKit diagnostics (see `decisions.md`).
 
 ## Commands
 
-- Tests: `swift test` (full Xcode)
+- Tests: `xcodebuild test -project MeterBar.xcodeproj -scheme MeterBar` (full Xcode); one class: add `-only-testing:MeterBarTests/<Class>`
 - App: `xcodebuild -project MeterBar.xcodeproj -scheme MeterBar build`
-- CLI: `cd MeterBarCLI && swift build`
+- CLI: `xcodebuild -project MeterBar.xcodeproj -scheme MeterBarCLI build`
 
 ## Do not follow
 

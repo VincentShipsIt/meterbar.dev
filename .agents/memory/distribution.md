@@ -25,7 +25,7 @@ Automatic Sparkle checks stay off until the user opts in. **Check Now** is alway
 - **Affected requirement:** every Swift job needs a GitHub-hosted macOS runner. `build`, `Tests + coverage gate` and `SwiftLint` in `ci.yml` use Intel (`macos-26-intel`), a separate pool from the arm64 one that starved #741; `e2e.yml` and both jobs of `_build-signed.yml` stay on `macos-26` (arm64), so a chip-specific failure surfaces in the daily run or the signed build, not on the PR. Only `Secret Scan` (and the release/housekeeping workflows) run on `ubuntu-latest`. `build` starts last, after `test` and `lint` finish, so it queues for a runner a second time.
 - **Signature (#707, run 48812343222, 2026-12-11; earlier nightly #688):** a job ends `cancelled` with no steps and no runner name, about 15 minutes after it started queuing. Its annotations read "The job was not acquired by Runner of type hosted even after multiple attempts" plus "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times". That run lost `Tests + coverage gate` on attempt 1 and `build` on attempts 2 and 3. A job with executed steps, or a failed step, is not a capacity failure; debug it as a source or workflow defect.
 - **Not capacity:** a `cancelled` run whose PR has a newer run was superseded by a push (`concurrency` cancels in-flight PR runs). Only the latest head's run counts.
-- **A capacity failure is never a pass.** The run stays failed and the required check stays non-passing. Do not merge on it, admin-override, loosen the required checks, or substitute local `swift test` output for the CI result.
+- **A capacity failure is never a pass.** The run stays failed and the required check stays non-passing. Do not merge on it, admin-override, loosen the required checks, or substitute local test output for the CI result.
 - **Bounded recovery:**
   1. Confirm the signature above in the job annotations and check githubstatus.com for a hosted-runner incident.
   2. Re-run only the failed jobs: `gh run rerun <run-id> --failed`. At most two re-runs per head SHA, at least 15 minutes apart. Jobs that already succeeded are kept, but every failed or cancelled job is re-run, including dependents: if `test` was starved, `build` fails its prerequisite guard and both jobs need a runner again, so a re-run can hit the same capacity wall.
@@ -35,7 +35,7 @@ Automatic Sparkle checks stay off until the user opts in. **Check Now** is alway
 
 ## Local vs CI
 
-Run `swift test` / `xcodebuild` on the configured execution host with full Xcode. Command Line Tools alone cannot run XCTest. Record the actual local toolchain; the pinned CI toolchain remains the distribution gate. Universal checks verify each required architecture separately for compatibility across tool versions.
+Run `xcodebuild` builds and tests on the configured execution host with full Xcode. Command Line Tools alone cannot run XCTest. Record the actual local toolchain; the pinned CI toolchain remains the distribution gate. Universal checks verify each required architecture separately for compatibility across tool versions.
 
 ## CloudKit release gate
 

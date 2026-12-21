@@ -1,5 +1,5 @@
 ---
-last_verified: 2026-10-21
+last_verified: 2026-12-21
 status: active
 ---
 
@@ -22,8 +22,9 @@ First launch: `FirstRunOnboardingStore` offers launch-at-login once via `SMAppSe
 ```text
 MeterBar/                 app (App, Models, Services, SessionWake, Views, Resources)
 MeterBarWidget/           Usage + Burn Down widgets
-MeterBarCLI/              meterbar SwiftPM package
-MeterBarTests/            XCTest via root Package.swift
+MeterBarCLI/              meterbar command-line tool
+MeterBarTests/            XCTest (unit test bundle, no host app)
+Config/                   xcconfig shared by app code and tests
 Packages/MeterBarShared/  canonical models, pricing, widget planners, metrics codec
 scripts/                  coverage, screenshot, icon generators
 .github/workflows/        ci.yml, release.yml, update-homebrew.yml, secret-scan.yml
@@ -31,11 +32,23 @@ scripts/                  coverage, screenshot, icon generators
 docs/                     user/maintainer contracts
 ```
 
-## Build systems
+## Build system
 
-1. `MeterBar.xcodeproj` — app + widget. File-system-synchronized groups. `MACOSX_DEPLOYMENT_TARGET = 26.0`, Swift 5 language mode.
-2. Root `Package.swift` — library + `MeterBarTests` so `swift test` works.
-3. `MeterBarCLI/Package.swift` — `meterbar` executable (swift-argument-parser). Release copies it into the app bundle.
+`MeterBar.xcodeproj` builds everything. File-system-synchronized groups, `MACOSX_DEPLOYMENT_TARGET = 26.0`, Swift 5 language mode.
+
+| Target | Builds | Sources |
+|---|---|---|
+| `MeterBarCore` | static library, module `MeterBar` | all of `MeterBar/` except the two host files and the resources |
+| `MeterBar` | the app, module `MeterBarHost` | `App/MeterBarHost.swift` (`@main`), `App/SparkleUpdateDriver.swift`, resources |
+| `MeterBarWidgetExtension` | the widgets | `MeterBarWidget/` |
+| `MeterBarWidgetContent` | static library | `MeterBarWidget/WidgetLocalization.swift`, so tests can call it |
+| `MeterBarCLI` | `meterbar` | `MeterBarCLI/`, linking `MeterBarCore` |
+| `MeterBarTests` | unit test bundle | `MeterBarTests/`, linking both libraries |
+
+- A new Swift file under `MeterBar/` joins `MeterBarCore` by itself. A new **resource** needs the `MeterBar` target ticked (logos: `MeterBarTests` too); `scripts/verify-build-identities.sh` fails until it is.
+- `Config/AppCode.xcconfig` sets the Swift mode and MainActor default isolation for app code and tests. The CLI and the widget extension are not MainActor-isolated by default.
+- Only the app target links Sparkle, through `SoftwareUpdateDriver`. Release scripts copy a universal `meterbar` into the app bundle.
+- Why: [decisions.md](decisions.md).
 
 ## Shared data contract
 
@@ -70,7 +83,6 @@ CLI `--json` is a separate version-1 DTO with ISO-8601 dates (`docs/cli-json-sch
 
 - **R1** unofficial provider APIs — see [providers.md](providers.md)
 - **R5** model prices are checked by hand: `model-pricing.json` ships in the app and refreshes daily from `master`, but it is only as current as its last reviewed edit — see [decisions.md](decisions.md)
-- **R6** three build systems
 - **R8** remaining 1k-line files: `UsageDataManager`, `CodexCostScanner`, `WidgetSettingsView`, `ProviderSettingsView`
 
-R2 (unsigned distribution) and R4 (forked models) are **done**.
+R2 (unsigned distribution), R4 (forked models) and R6 (three build systems) are **done**.

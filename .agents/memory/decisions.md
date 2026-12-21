@@ -110,7 +110,7 @@ Page content caps at `UsageDashboardView.maximumContentWidth` (1280) and centres
 
 ## The Xcode pin lives in one file
 
-**Accepted 2026-08-26.** `.github/actions/select-xcode/action.yml` holds the version; workflows say `uses: ./.github/actions/select-xcode` and never name a toolchain path. Bumping is a one-line edit to that action's `default`, not the five-workflow, six-literal sweep the 26.2 → 26.6 bump required. The action fails loudly when the version is absent from the runner image, and exports `DEVELOPER_DIR` so later steps — including the `swift test` inside `check-coverage.sh` — cannot fall back to the image default. `verify-release-workflow-contract.sh` rejects any workflow that pins Xcode itself, and any job running `xcodebuild` or `check-coverage.sh` that skips the action.
+**Accepted 2026-08-26.** `.github/actions/select-xcode/action.yml` holds the version; workflows say `uses: ./.github/actions/select-xcode` and never name a toolchain path. Bumping is a one-line edit to that action's `default`, not the five-workflow, six-literal sweep the 26.2 → 26.6 bump required. The action fails loudly when the version is absent from the runner image, and exports `DEVELOPER_DIR` so later steps — including the `xcodebuild test` inside `check-coverage.sh` — cannot fall back to the image default. `verify-release-workflow-contract.sh` rejects any workflow that pins Xcode itself, and any job that runs `xcodebuild`, directly or through a script, without the action.
 
 ## CloudKit zone change tokens stay in memory
 
@@ -121,6 +121,22 @@ The token alone cannot be persisted. `fetchSnapshot()` rebuilds the whole snapsh
 The waste it would remove is small. `ICloudUsageAggregationCoordinator` floors syncs at `minimumInterval: 15 * 60`, so a running process syncs up to 96 times a day; relaunches are roughly daily (login, plus Sparkle — 15 releases shipped in August 2026). The in-process cache already turns ~96 full fetches a day into one full fetch and ~95 deltas. Persisting would remove that last one, and it would remove it least often in the case that motivates it: after a long gap between launches, the stored token is the most likely to come back `.changeTokenExpired` and force the full resync anyway.
 
 Against that it buys a new invalidation surface — archive schema drift, a corrupt archive, and an iCloud account switch that reuses the same zone name because `deviceID` is per-install in `UserDefaults.standard`. Revisit if retention pruning (#518) stops bounding a zone: a steady-state zone should hold at most `retentionDayCount` days x provider count records, so more than ~450 records in one zone across five providers means the prune is not running and the full resync is no longer cheap.
+
+## One Xcode project builds everything
+
+**Accepted 2026-12-21 (#745).** `MeterBar.xcodeproj` builds the app, widget, `meterbar` CLI and tests. The root `Package.swift`, `MeterBarCLI/Package.swift` and the Swift build parity check are gone: two build systems compiled the same sources with different settings, so tests could pass on code that differed from what shipped. `swift test` at the root no longer works; use `xcodebuild test`.
+
+- **The app is a thin host over a static library.** `MeterBarCore` (module `MeterBar`) compiles everything under `MeterBar/`. The app target (module `MeterBarHost`) compiles only `MeterBarHost.swift` (entry point) and `SparkleUpdateDriver.swift`. App, CLI and tests link the same library target. Static, because the CLI must run from `Contents/Helpers/` with no framework beside it. The CLI uses the app's own types instead of copies: a drifted copy (an `Int` against a `Double`) once emptied all CLI output.
+- **Sparkle stays in the host.** The library sees only a driver protocol, so Sparkle cannot reach the CLI or the tests.
+- **`-force_load` for our libraries.** A static archive otherwise drops members nothing references by symbol, and coverage would lose files no test calls.
+- **The libraries do not link `MeterBarShared`.** They depend on it for build order only (`PBXTargetDependency` with a `productRef`). Listing it in `packageProductDependencies` archives its objects into the library, and every consumer then fails with duplicate symbols. Each final binary links it itself.
+- **One setting for language semantics.** `Config/AppCode.xcconfig` gives the app, both libraries and the tests Swift 5 mode, `MainActor` default isolation and the same upcoming features. Tests that assume another isolation would check code that does not ship. The CLI is deliberately outside it: nonisolated by default, as before. Its deployment target matches the app because it ships inside it.
+- **`MeterBarWidgetContent` is one file.** `WidgetLocalization.swift` is its own library so tests can call it without linking the widget extension.
+- **Resource membership is explicit.** New files under `MeterBar/` default into the library, and a static library cannot carry resources, so a new resource must be added to the project's exception sets or it is silently missing. The tests also carry the provider logos as loose SVGs: when they were absent, lookups fell back to SF Symbols and a share card shipped a terminal glyph instead of the Codex mark. `scripts/verify-build-identities.sh` checks the shared settings, Sparkle isolation and resource membership.
+- **Coverage is off in `MeterBar.xctestplan`, on only in `check-coverage.sh`.** The app and the tests share a scheme, and Xcode instruments every build of a scheme that collects coverage, Release included: that grew the app binary by 44%. The scheme's own `codeCoverageEnabled = "NO"` did not stop it. `sign-and-verify-release.sh` rejects instrumented binaries.
+- **String extraction no longer reaches the app catalog.** Xcode syncs new strings into a catalog per target, and the strings live in the library while `Localizable.xcstrings` belongs to the app. Add keys by hand; the localization contract tests catch omissions.
+
+Rejected: keeping SwiftPM for tests behind a parity check (it compares settings, not the compiled code), a dynamic framework (the CLI would need it at run time), and tests hosted in the app (they would launch it, with its Keychain and menu bar side effects).
 
 ## Singletons for services
 

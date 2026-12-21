@@ -7,7 +7,11 @@
 ## Drive
 
 ```sh
-swift test --filter 'PublicProfileStoreTests|PublicProfileClientTests|PublicProfileDocumentTests|PublicProfilePresentationTests'
+xcodebuild test -project MeterBar.xcodeproj -scheme MeterBar \
+  -only-testing:MeterBarTests/PublicProfileStoreTests \
+  -only-testing:MeterBarTests/PublicProfileClientTests \
+  -only-testing:MeterBarTests/PublicProfileDocumentTests \
+  -only-testing:MeterBarTests/PublicProfilePresentationTests
 ```
 
 Use fixture clients and disposable identities by default. Live publication acceptance uses a synthetic disposable profile only when the task authorizes that external write; verify deletion and remove the fixture afterward. Reading the app's Share page does not require publishing the user's usage.

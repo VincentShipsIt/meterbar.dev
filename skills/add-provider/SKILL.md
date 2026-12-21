@@ -58,14 +58,14 @@ Build redacted, deterministic fixtures from the first-party schema or authorized
 
 Run tests on a machine with full Xcode; Command Line Tools lack XCTest. Never replace XCTest, SwiftUI or the toolchain with shims to turn an unavailable verification gate into a pass.
 
-Use the repository's installed format/lint tools without reformatting unrelated files. Review `.swiftformat`, `.swiftlint.yml`, `Package.swift`, `MeterBarCLI/Package.swift` and `.github/workflows/ci.yml` for current commands/toolchain. Run:
+Use the repository's installed format/lint tools without reformatting unrelated files. Review `.swiftformat`, `.swiftlint.yml`, `Config/AppCode.xcconfig` and `.github/workflows/ci.yml` for current commands/toolchain. Run:
 
 ```sh
 swiftformat --lint <changed Swift paths>
 swiftlint lint --strict --quiet
-swift test --filter <affected test class or regex>
-swift build
-swift build --package-path MeterBarCLI
+xcodebuild test -project MeterBar.xcodeproj -scheme MeterBar \
+  -only-testing:MeterBarTests/<affected test class>
+xcodebuild -project MeterBar.xcodeproj -scheme MeterBarCLI build
 xcodebuild -project MeterBar.xcodeproj -scheme MeterBar -configuration Debug \
   -destination 'generic/platform=macOS' CODE_SIGN_IDENTITY='-' \
   CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO build

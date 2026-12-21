@@ -6,7 +6,7 @@ Claude entry point. Start at [`.agents/memory/MEMORY.md`](.agents/memory/MEMORY.
 
 - Tests first (TDD). New features ship with tests.
 - Aim for 80%+ coverage on new code.
-- `swift test` requires full Xcode. Command Line Tools lack XCTest.
+- Run them with `xcodebuild test -project MeterBar.xcodeproj -scheme MeterBar`. It requires full Xcode; Command Line Tools lack XCTest.
 
 ## Sessions
 
