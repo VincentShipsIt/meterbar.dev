@@ -5,7 +5,9 @@ script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repository_root=$(cd "$script_dir/.." && pwd)
 
 python3 - "$repository_root" <<'PYTHON'
+import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -155,6 +157,105 @@ nightly_build_job = job_block(nightly, "build", nightly_path)
 release_build_job = job_block(release, "build", release_path)
 test_job = job_block(signed, "test", signed_path)
 build_job = job_block(signed, "build", signed_path)
+
+# The required `build` check must never be able to pass without every other
+# required macOS job having passed, and must never be skippable. A skipped
+# required check counts as passing, so `if: always()` is what turns a cancelled
+# or runner-starved `test`/`lint` into a failing `build` instead of a skipped
+# one, and the first `build` step is what turns `always()` into a failure. A job
+# that never acquires a runner ends cancelled, which is non-passing, so the gate
+# must not gain a path filter, a continue-on-error, or any conditional.
+# The checks read the parsed YAML mappings, not the line layout, so flow-style
+# triggers, `if :` spellings and `- if:` step keys cannot slip past them. Ruby
+# ships with macOS (including the hosted runners), unlike PyYAML.
+def load_workflow_yaml(path: Path) -> dict:
+    result = subprocess.run(
+        [
+            "ruby", "-ryaml", "-rjson", "-e",
+            "puts JSON.generate(YAML.safe_load(File.read(ARGV[0])))",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise SystemExit(f"{path}: unable to parse workflow YAML: {result.stderr.strip()}")
+    return json.loads(result.stdout)
+
+
+def find_key(node, key: str, trail: str = ""):
+    """Yield the trail of every mapping key named `key` anywhere in the document."""
+    if isinstance(node, dict):
+        for name, value in node.items():
+            here = f"{trail}.{name}" if trail else str(name)
+            if name == key:
+                yield here
+            yield from find_key(value, key, here)
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            yield from find_key(value, key, f"{trail}[{index}]")
+
+
+ci_workflow = load_workflow_yaml(ci_path)
+# YAML 1.1 parsers read the unquoted key `on` as the boolean true, which JSON
+# serializes as the string "true".
+ci_triggers = ci_workflow.get("on", ci_workflow.get("true"))
+if not isinstance(ci_triggers, dict):
+    raise SystemExit(f"{ci_path}: `on:` must be a mapping of events")
+for event, event_config in ci_triggers.items():
+    if isinstance(event_config, dict):
+        for filter_key in ("paths", "paths-ignore", "branches-ignore", "tags-ignore"):
+            if filter_key in event_config:
+                raise SystemExit(
+                    f"{ci_path}: on.{event}.{filter_key} could let a required check "
+                    "pass without running; keep the CI gate unconditional"
+                )
+for location in find_key(ci_workflow, "continue-on-error"):
+    raise SystemExit(
+        f"{ci_path}: {location} could let a failed required job report success"
+    )
+
+ci_jobs = ci_workflow.get("jobs", {})
+for gate_job in ("build", "test", "lint"):
+    if not isinstance(ci_jobs.get(gate_job), dict):
+        raise SystemExit(f"{ci_path}: missing required jobs.{gate_job}")
+    # A skipped step passes; a skipped job passes too. Neither may be conditional,
+    # except `build`'s own job-level `always()` verified below.
+    for location in find_key(ci_jobs[gate_job], "if"):
+        if gate_job == "build" and location == "if":
+            continue
+        raise SystemExit(
+            f"{ci_path}: jobs.{gate_job}.{location} is a required check and must not be conditional"
+        )
+
+ci_build = ci_jobs["build"]
+if ci_build.get("name") != "build":
+    raise SystemExit(f"{ci_path}: jobs.build must keep the check name `build` (branch protection context)")
+build_needs = ci_build.get("needs")
+if isinstance(build_needs, str):
+    build_needs = [build_needs]
+if sorted(build_needs or []) != ["lint", "test"]:
+    raise SystemExit(f"{ci_path}: jobs.build must need both test and lint")
+if str(ci_build.get("if", "")).strip() != "${{ always() }}":
+    raise SystemExit(
+        f"{ci_path}: jobs.build must run `if: ${{{{ always() }}}}` so a failed or cancelled "
+        "prerequisite fails the required check instead of skipping it"
+    )
+build_steps = ci_build.get("steps") or []
+prerequisite_guard = build_steps[0] if build_steps else {}
+prerequisite_env = prerequisite_guard.get("env") or {}
+prerequisite_script = str(prerequisite_guard.get("run", ""))
+prerequisite_results = {str(value).strip() for value in prerequisite_env.values()}
+if (
+    not {"${{ needs.test.result }}", "${{ needs.lint.result }}"} <= prerequisite_results
+    or not re.search(r'"\$TEST_RESULT"\s*!=\s*"success"', prerequisite_script)
+    or not re.search(r'"\$LINT_RESULT"\s*!=\s*"success"', prerequisite_script)
+    or not re.search(r"^\s*exit 1\s*$", prerequisite_script, re.MULTILINE)
+):
+    raise SystemExit(
+        f"{ci_path}: the first jobs.build step must fail unless needs.test.result and "
+        "needs.lint.result are both `success`; `always()` alone only schedules the job"
+    )
 
 thresholds = {
     ci_path: coverage_threshold(ci, ci_path),
