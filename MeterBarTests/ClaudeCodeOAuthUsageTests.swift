@@ -381,6 +381,86 @@ final class ClaudeCodeOAuthUsageTests: XCTestCase {
         XCTAssertEqual(ClaudeCodeLocalService.metrics(from: response, now: now).resetCreditsAvailable, 2)
     }
 
+    func testGrantSumAtIntMaxIsPreservedExactly() throws {
+        let now = Date(timeIntervalSince1970: 1_797_500_000)
+        let response = try decodeUsage(#"""
+        {
+          "five_hour": {"utilization": 10.0},
+          "cedar_ember": {"persistent_grants": [
+            {"resets_left_total": \#(Int.max - 1)},
+            {"resets_left_total": 1}
+          ]}
+        }
+        """#)
+
+        XCTAssertEqual(ClaudeCodeLocalService.metrics(from: response, now: now).resetCreditsAvailable, Int.max)
+    }
+
+    func testGrantSumPastIntMaxDiscardsResetCountAndKeepsQuotaWindows() throws {
+        let now = Date(timeIntervalSince1970: 1_797_500_000)
+        let response = try decodeUsage(#"""
+        {
+          "five_hour": {"utilization": 22.0, "resets_at": "2026-12-17T14:00:00Z"},
+          "seven_day": {"utilization": 45.0, "resets_at": "2026-12-20T00:00:00Z"},
+          "cedar_ember": {"persistent_grants": [
+            {"resets_left_total": \#(Int.max)},
+            {"resets_left_total": 1}
+          ]}
+        }
+        """#)
+
+        let metrics = ClaudeCodeLocalService.metrics(from: response, now: now)
+        XCTAssertNil(metrics.resetCreditsAvailable)
+        XCTAssertEqual(metrics.sessionLimit?.percentage ?? 0, 22.0, accuracy: 0.01)
+        XCTAssertEqual(metrics.weeklyLimit?.percentage ?? 0, 45.0, accuracy: 0.01)
+    }
+
+    func testCrossBlockSumAtIntMaxIsPreservedExactly() throws {
+        let now = Date(timeIntervalSince1970: 1_797_500_000)
+        let response = try decodeUsage(#"""
+        {
+          "five_hour": {"utilization": 10.0},
+          "cedar_ember": {"resets_left_total": \#(Int.max - 1)},
+          "juniper_tide": {"in_experiment": true, "usable_now": true}
+        }
+        """#)
+
+        XCTAssertEqual(ClaudeCodeLocalService.metrics(from: response, now: now).resetCreditsAvailable, Int.max)
+    }
+
+    func testCrossBlockSumPastIntMaxDiscardsResetCountAndKeepsQuotaWindows() throws {
+        let now = Date(timeIntervalSince1970: 1_797_500_000)
+        let response = try decodeUsage(#"""
+        {
+          "five_hour": {"utilization": 22.0, "resets_at": "2026-12-17T14:00:00Z"},
+          "seven_day": {"utilization": 45.0, "resets_at": "2026-12-20T00:00:00Z"},
+          "cedar_ember": {"resets_left_total": \#(Int.max)},
+          "juniper_tide": {"in_experiment": true, "usable_now": true}
+        }
+        """#)
+
+        let metrics = ClaudeCodeLocalService.metrics(from: response, now: now)
+        XCTAssertNil(metrics.resetCreditsAvailable)
+        XCTAssertEqual(metrics.sessionLimit?.percentage ?? 0, 22.0, accuracy: 0.01)
+        XCTAssertEqual(metrics.weeklyLimit?.percentage ?? 0, 45.0, accuracy: 0.01)
+    }
+
+    func testInvalidResetSumIsDistinctFromAbsentBlock() throws {
+        let now = Date(timeIntervalSince1970: 1_797_500_000)
+        let overflowed = try XCTUnwrap(JSONDecoder().decode(
+            ClaudeCedarEmberStatus.self,
+            from: Data(#"{"persistent_grants":[{"resets_left_total":\#(Int.max)},{"resets_left_total":1}]}"#.utf8)
+        ))
+        let absent = try XCTUnwrap(JSONDecoder().decode(ClaudeCedarEmberStatus.self, from: Data("{}".utf8)))
+
+        XCTAssertEqual(overflowed.availableCount(now: now), .invalid)
+        XCTAssertEqual(absent.availableCount(now: now), .absent)
+        XCTAssertEqual(ClaudeResetCount.absent.adding(.count(2)), .count(2))
+        XCTAssertEqual(ClaudeResetCount.invalid.adding(.count(2)), .invalid)
+        XCTAssertEqual(ClaudeResetCount.count(2).adding(.invalid), .invalid)
+        XCTAssertEqual(ClaudeResetCount.invalid.adding(.absent), .invalid)
+    }
+
     func testMalformedResetBlocksDoNotDropUsageWindows() throws {
         let response = try decodeUsage(#"""
         {
