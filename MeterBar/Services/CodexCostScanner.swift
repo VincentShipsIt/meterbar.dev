@@ -7,36 +7,6 @@ import SQLite3
 /// into cost totals. Split out of `CostTracker` (audit C1d) so rollout
 /// attribution and log parsing are testable without publishing a summary.
 enum CodexCostScanner {
-    // Cached regexes. The scan parses tens of thousands of log lines, so
-    // allocating an NSRegularExpression per call was a measurable hot-path
-    // cost. Date parsing shares the cached FlexibleISO8601 formatters.
-    nonisolated private static let logValueRegexes: [String: NSRegularExpression] = {
-        let keys = [
-            "event.timestamp", "input_token_count", "output_token_count",
-            "cached_token_count", "reasoning_token_count", "conversation.id",
-            "thread.id", "model", "slug", "originator"
-        ]
-        var result: [String: NSRegularExpression] = [:]
-        for key in keys {
-            let pattern = Self.logValuePattern(for: key)
-            if let regex = try? NSRegularExpression(pattern: pattern) {
-                result[key] = regex
-            }
-        }
-        return result
-    }()
-
-    /// A key=value pattern anchored so a longer key ending in the requested
-    /// key cannot match first (issue #539): unanchored, `input_token_count`
-    /// matched inside `cached_input_token_count`, feeding a cache-read count
-    /// through the full input rate instead of the cache-read rate. The
-    /// leading negative lookbehind rejects a match whose preceding character
-    /// is a word character or `.`, which is exactly the boundary Codex's
-    /// flat `key=value key=value` bodies never put in front of a real key.
-    nonisolated private static func logValuePattern(for key: String) -> String {
-        #"(?<![\w.])"# + NSRegularExpression.escapedPattern(for: key) + #"=([^\s}]+)"#
-    }
-
     /// The rate card in effect for `model` at `timestamp`. Every Codex price
     /// resolution goes through the shared table so the app, the widget, and the
     /// CLI cannot drift apart (issues #130 and #339).
@@ -848,80 +818,6 @@ enum CodexCostScanner {
         return payload
     }
 
-    nonisolated static func scanSQLiteLogs(
-        database: URL,
-        since cutoffDate: Date,
-        windows: inout ScanWindows<CostScanWindowContext>
-    ) {
-        guard FileManager.default.fileExists(atPath: database.path) else { return }
-
-        var db: OpaquePointer?
-        // SQLite hands back a handle even for most open failures, so the close
-        // has to be armed before the status check or the failure path leaks it.
-        let openResult = sqlite3_open_v2(database.path, &db, SQLITE_OPEN_READONLY, nil)
-        defer { sqlite3_close(db) }
-        guard openResult == SQLITE_OK else { return }
-
-        // `logs_2.sqlite` now stores the complete Codex diagnostic stream, not
-        // just the old OpenTelemetry cost rows. Restricting the indexed time
-        // range and producer target avoids reading arbitrary prompt/tool bodies
-        // merely because they happen to contain one of the parser's key names.
-        // Recent SQLite rows are enough here: rollouts above own lifetime
-        // history, while this fallback covers a current session before its
-        // rollout is visible.
-        let sql = """
-            SELECT feedback_log_body
-                FROM logs
-            WHERE ts >= ?
-              AND target = 'codex_otel.trace_safe'
-              AND (
-                    feedback_log_body LIKE '%input_token_count=%'
-                 OR feedback_log_body LIKE '%output_token_count=%'
-                 OR feedback_log_body LIKE '%cached_token_count=%'
-                 OR feedback_log_body LIKE '%reasoning_token_count=%'
-              )
-              AND feedback_log_body LIKE '%event.timestamp=%'
-            ORDER BY ts ASC, ts_nanos ASC, id ASC
-        """
-        var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return }
-        defer { sqlite3_finalize(statement) }
-        sqlite3_bind_int64(statement, 1, Int64(cutoffDate.timeIntervalSince1970.rounded(.down)))
-        let calendar = Calendar.current
-
-        while sqlite3_step(statement) == SQLITE_ROW {
-            guard let bodyPointer = sqlite3_column_text(statement, 0) else { continue }
-            let body = String(cString: bodyPointer)
-            guard let timestamp = Self.logDate(in: body) else { continue }
-
-            let usage: [String: Any] = [
-                "input_tokens": Self.logInt("input_token_count", in: body),
-                "output_tokens": Self.logInt("output_token_count", in: body),
-                "cached_input_tokens": Self.logInt("cached_token_count", in: body),
-                "reasoning_output_tokens": Self.logInt("reasoning_token_count", in: body)
-            ]
-            let sessionID = Self.logValue("conversation.id", in: body)
-                ?? Self.logValue("thread.id", in: body)
-                ?? "codex"
-            guard let event = Self.makeUsageEvent(
-                usage,
-                timestamp: timestamp,
-                sessionID: sessionID,
-                attribution: CodexUsageAttribution(
-                    modelName: Self.logValue("model", in: body) ?? Self.logValue("slug", in: body),
-                    originName: Self.logValue("originator", in: body) ?? "Codex CLI",
-                    // The flat SQLite log format carries no cwd/path field at
-                    // all (issue #270) — always the explicit unknown bucket,
-                    // never a guess.
-                    projectID: CostProjectAttribution.unknownProjectID
-                )
-            ) else { continue }
-            // Same `eventKeys` set the rollouts filled, so a turn recorded in
-            // both places is still billed once.
-            Self.apply(event, windows: &windows, calendar: calendar)
-        }
-    }
-
     /// Stays at four named parameters — SwiftLint's `function_parameter_count`
     /// warns at seven and CI lints with `--strict` — because `modelName`/
     /// `originName`/`projectID` are bundled into one `CodexUsageAttribution`
@@ -931,7 +827,7 @@ enum CodexCostScanner {
     /// on a worker thread: `[String: Any]` is not `Sendable` and never leaves
     /// the parse, while `CodexUsageEvent` is a plain value the fold can carry
     /// back to the shared windows.
-    nonisolated private static func makeUsageEvent(
+    nonisolated static func makeUsageEvent(
         _ usage: [String: Any],
         timestamp: Date,
         sessionID: String,
@@ -964,7 +860,7 @@ enum CodexCostScanner {
     ///
     /// `calendar` is passed in rather than resolved here: resolving the current
     /// calendar is not free, and it cannot change part-way through a scan.
-    nonisolated private static func apply(
+    nonisolated static func apply(
         _ event: CodexUsageEvent,
         windows: inout ScanWindows<CostScanWindowContext>,
         calendar: Calendar
@@ -1055,189 +951,5 @@ enum CodexCostScanner {
             ?? (info["slug"] as? String)
             ?? (payload["model"] as? String)
             ?? (payload["slug"] as? String)
-    }
-
-    /// Internal (not private) so the flat-log parsers can be unit-tested.
-    nonisolated static func logDate(in text: String) -> Date? {
-        guard let value = Self.logValue("event.timestamp", in: text) else { return nil }
-        return FlexibleISO8601.date(from: value)
-    }
-
-    nonisolated static func logInt(_ key: String, in text: String) -> Int {
-        guard let value = Self.logValue(key, in: text) else { return 0 }
-        return Int(value) ?? 0
-    }
-
-    nonisolated static func logValue(_ key: String, in text: String) -> String? {
-        let regex: NSRegularExpression
-        if let cached = Self.logValueRegexes[key] {
-            regex = cached
-        } else {
-            let pattern = Self.logValuePattern(for: key)
-            guard let built = try? NSRegularExpression(pattern: pattern) else { return nil }
-            regex = built
-        }
-
-        guard let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
-              let range = Range(match.range(at: 1), in: text) else {
-            return nil
-        }
-        return String(text[range]).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
-    }
-}
-
-/// Attribution carried forward while streaming a single rollout file. Codex
-/// `token_count` events name neither the model nor the front end: the model is
-/// declared once per turn in `turn_context`, the front end once per session in
-/// `session_meta`. Reset per file so one rollout never labels another's spend.
-/// `Codable` because `CodexFileTotals` persists it: a slice that resumes past a
-/// rollout's opening `session_meta`/`turn_context` would attribute every
-/// remaining event to "unknown" without the labels the previous slice read.
-nonisolated struct CodexRolloutContext: Sendable, Codable {
-    var turnModel: String?
-    var sessionModel: String?
-    var originator: String?
-    /// Real, unencoded working directory from `session_meta.payload.cwd`
-    /// (issue #270) — the non-prompt-content field project attribution is
-    /// derived from. `nil` until (or unless) a `session_meta` event supplies it.
-    var cwd: String?
-    /// Session counters observed before the current byte offset. Kept per
-    /// conversation because one rollout can interleave telemetry streams, and
-    /// persisted because resuming with an empty baseline would bill the full
-    /// session total again as if it were newly appended usage.
-    var cumulativeUsageBySession: [String: CodexTokenCounters] = [:]
-}
-
-/// The four cumulative counters Codex reports in `total_token_usage`.
-nonisolated struct CodexTokenCounters: Sendable, Codable {
-    var input = 0
-    var cached = 0
-    var output = 0
-    var reasoning = 0
-
-    init() {}
-
-    init(_ usage: [String: Any]) {
-        input = max(0, CostScanValues.int(usage["input_tokens"]))
-        cached = max(0, CostScanValues.int(usage["cached_input_tokens"]))
-        output = max(0, CostScanValues.int(usage["output_tokens"]))
-        reasoning = max(0, CostScanValues.int(usage["reasoning_output_tokens"]))
-    }
-
-    func delta(since previous: CodexTokenCounters) -> [String: Any] {
-        [
-            "input_tokens": Self.nonnegativeDifference(input, previous.input),
-            "cached_input_tokens": Self.nonnegativeDifference(cached, previous.cached),
-            "output_tokens": Self.nonnegativeDifference(output, previous.output),
-            "reasoning_output_tokens": Self.nonnegativeDifference(reasoning, previous.reasoning)
-        ]
-    }
-
-    func adding(_ other: CodexTokenCounters) -> CodexTokenCounters {
-        // Saturating (issue #541): these counters are clamped to be
-        // non-negative at construction but not capped at `Int.max`, and the
-        // result is persisted in `cumulativeUsageBySession` — a plain `+`
-        // would trap here once, then trap again on every later refresh that
-        // reads the poisoned cache back.
-        CodexTokenCounters(
-            input: SafeAccumulate.add(input, other.input),
-            cached: SafeAccumulate.add(cached, other.cached),
-            output: SafeAccumulate.add(output, other.output),
-            reasoning: SafeAccumulate.add(reasoning, other.reasoning)
-        )
-    }
-
-    private init(input: Int, cached: Int, output: Int, reasoning: Int) {
-        self.input = input
-        self.cached = cached
-        self.output = output
-        self.reasoning = reasoning
-    }
-
-    private static func nonnegativeDifference(_ current: Int, _ previous: Int) -> Int {
-        SafeAccumulate.clampedNonNegativeDifference(current, previous)
-    }
-}
-
-/// A `token_count` event parked because its rollout has not named a model yet.
-///
-/// Its usage is normalized to a per-event delta before parking; delaying
-/// cumulative subtraction until model attribution is known would reorder the
-/// counter stream. Deliberately not `Sendable`: it carries a raw `[String: Any]`
-/// payload and never outlives the single-threaded parse of the file that made it.
-nonisolated struct CodexDeferredUsage {
-    let usage: [String: Any]
-    let timestamp: Date
-    let sessionID: String
-    let originName: String
-    let projectID: String
-}
-
-/// Bundles the three "who/what/where" labels a single usage event needs so
-/// `makeUsageEvent` can stay under SwiftLint's `function_parameter_count` limit
-/// (issue #270 added `projectID` as the third label alongside the pre-existing
-/// model/origin pair).
-nonisolated struct CodexUsageAttribution: Sendable {
-    let modelName: String?
-    let originName: String?
-    let projectID: String
-}
-
-/// One usage event, extracted from a rollout line or a SQLite log row and ready
-/// to fold into a `CostScanWindowContext`.
-///
-/// This is the boundary between the parallel half of the scan and the serial
-/// half: rollouts are parsed into these on worker threads, then applied to the
-/// shared windows one at a time, in file order. It holds only value types so it
-/// can cross that boundary — the raw `[String: Any]` payload it came from stays
-/// behind on the worker.
-nonisolated struct CodexUsageEvent: Sendable {
-    let timestamp: Date
-    let sessionID: String
-    let input: Int
-    let cached: Int
-    let output: Int
-    let reasoning: Int
-    let attribution: CodexUsageAttribution
-}
-
-/// How many `.zst` rollouts Codex's compression job left inside the visible
-/// window with no readable copy anywhere in the corpus (issue #570), and the
-/// most recent one — enough to say something concrete in a log line without
-/// naming a path.
-nonisolated struct CodexCompressedRolloutGap: Sendable, Equatable {
-    static let empty = CodexCompressedRolloutGap(count: 0, latestModified: nil)
-
-    let count: Int
-    let latestModified: Date?
-
-    // Equivalent to `count == 0` given how every path below constructs this
-    // type — `latestModified` is set exactly when `count` is incremented —
-    // and phrased this way instead of comparing `count` to zero directly to
-    // stay clear of SwiftLint's `empty_count` rule.
-    var isEmpty: Bool { latestModified == nil }
-
-    /// Combines gaps found across the several rollout directories, or
-    /// several slices of the same budgeted refresh.
-    func merged(with other: CodexCompressedRolloutGap) -> CodexCompressedRolloutGap {
-        CodexCompressedRolloutGap(
-            count: count + other.count,
-            latestModified: [latestModified, other.latestModified].compactMap { $0 }.max()
-        )
-    }
-
-    /// Emits at most one line, only when the gap is non-empty — the same
-    /// silent-unless-affected shape as `CostScanTruncationTally.log(url:)`.
-    /// Never logs a path: the count and the most recent date are enough to
-    /// diagnose this from the log alone.
-    func log() {
-        guard !isEmpty else { return }
-        AppLog.cost.warning(
-            """
-            Codex compression left \(count, privacy: .public) \".zst\" rollout(s) inside the cost \
-            window with no readable copy; MeterBar reads \".jsonl\" only, so totals for those days \
-            are short. Most recent: \(latestModified?.description ?? "unknown", privacy: .public)
-            """
-        )
     }
 }
