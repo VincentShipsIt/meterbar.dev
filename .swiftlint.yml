@@ -16,9 +16,9 @@ included:
 # production-code fixes in test churn, so they stay a separate pass.
 
 # Paths to exclude.
-# `**/.build` (not just `.build`) matters now that the SwiftPM targets are
-# linted: MeterBarCLI and Packages each carry their own build directory full of
-# vendored dependency checkouts, which are not ours to lint.
+# `**/.build` (not just `.build`) matters because a package under Packages/ can
+# carry its own build directory full of vendored dependency checkouts, which are
+# not ours to lint.
 excluded:
   - Pods
   - DerivedData

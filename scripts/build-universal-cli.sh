@@ -8,47 +8,31 @@ fi
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repository_root=$(cd "$script_dir/.." && pwd)
-package_path="$repository_root/MeterBarCLI"
 output_path="$1"
 scratch_root="${2:-${TMPDIR:-/tmp}/meterbar-cli-universal}"
-deployment_target="${MACOSX_DEPLOYMENT_TARGET:-26.0}"
+built_binary="$scratch_root/Build/Products/Release/meterbar"
 
 mkdir -p "$(dirname "$output_path")" "$scratch_root"
 
-build_architecture() {
-  local architecture="$1"
-  local triple="${architecture}-apple-macosx${deployment_target}"
-  local scratch_path="$scratch_root/$architecture"
+# Unsigned on purpose: the release signs the CLI as part of the app bundle, and
+# sign-and-verify-release.sh checks that signature.
+xcodebuild \
+  -project "$repository_root/MeterBar.xcodeproj" \
+  -scheme MeterBarCLI \
+  -configuration Release \
+  -destination 'generic/platform=macOS' \
+  -derivedDataPath "$scratch_root" \
+  ARCHS="arm64 x86_64" \
+  ONLY_ACTIVE_ARCH=NO \
+  CODE_SIGNING_ALLOWED=NO \
+  build >&2
 
-  echo "Building MeterBar CLI for $architecture ($triple)" >&2
-  swift build \
-    --package-path "$package_path" \
-    --configuration release \
-    --triple "$triple" \
-    --scratch-path "$scratch_path" >&2
+if [ ! -x "$built_binary" ]; then
+  echo "Expected CLI executable not found: $built_binary" >&2
+  exit 1
+fi
 
-  swift build \
-    --package-path "$package_path" \
-    --configuration release \
-    --triple "$triple" \
-    --scratch-path "$scratch_path" \
-    --show-bin-path
-}
-
-arm64_bin_dir=$(build_architecture arm64)
-x86_64_bin_dir=$(build_architecture x86_64)
-
-arm64_binary="$arm64_bin_dir/meterbar"
-x86_64_binary="$x86_64_bin_dir/meterbar"
-
-for binary in "$arm64_binary" "$x86_64_binary"; do
-  if [ ! -x "$binary" ]; then
-    echo "Expected CLI executable not found: $binary" >&2
-    exit 1
-  fi
-done
-
-lipo -create "$arm64_binary" "$x86_64_binary" -output "$output_path"
+cp "$built_binary" "$output_path"
 chmod 755 "$output_path"
 # Verify each required slice separately: some toolchain versions parse a
 # multi-architecture -verify_arch invocation as multiple input files.

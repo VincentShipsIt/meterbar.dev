@@ -34,7 +34,7 @@ runs:
         fi
         sudo xcode-select -s "$developer_dir"
         # Exported as well as selected: DEVELOPER_DIR outranks the system-wide
-        # selection, so every later step in the job — including the `swift test`
+        # selection, so every later step in the job — including the `xcodebuild test`
         # inside scripts/check-coverage.sh — stays on the pinned toolchain.
         echo "DEVELOPER_DIR=$developer_dir" >> "$GITHUB_ENV"
         xcodebuild -version
