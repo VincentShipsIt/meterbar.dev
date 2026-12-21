@@ -34,7 +34,7 @@ User contracts (not agent memory): `README.md`, `docs/cli-json-schema.md`, `docs
 - Tests: `swift test` at repo root needs full Xcode. CI on `macos-26` is the merge gate.
 - Delivery state lives on **GitHub issues**, not a local TASKS folder.
 - Session logs: `.agents/sessions/YYYY-MM-DD.md` (lowercase), gitignored, never committed. This repo is public.
-- Unofficial provider APIs are the main residual risk. No crash reporter; `AppLog` (`os.Logger`) only.
+- Unofficial provider APIs are the main residual risk. No crash-reporting service; `AppLog` (`os.Logger`) plus local-only MetricKit diagnostics (see `decisions.md`).
 
 ## Commands
 

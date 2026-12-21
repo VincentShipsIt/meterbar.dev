@@ -810,6 +810,106 @@
         }
       }
     },
+    "settings.diagnostics.clear": {
+      "comment": "Button that deletes every stored diagnostic report from this Mac.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear"
+          }
+        }
+      }
+    },
+    "settings.diagnostics.copied": {
+      "comment": "Confirmation shown after the diagnostics report was copied to the clipboard.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied. Review it before posting."
+          }
+        }
+      }
+    },
+    "settings.diagnostics.copy": {
+      "comment": "Button that copies the scrubbed diagnostics report to the clipboard.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy diagnostics"
+          }
+        }
+      }
+    },
+    "settings.diagnostics.count": {
+      "comment": "Number of stored diagnostic reports. The variable is the count.",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld diagnostic report stored on this Mac"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld diagnostic reports stored on this Mac"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "settings.diagnostics.empty": {
+      "comment": "Shown when no diagnostic reports are stored. macOS delivers them after a crash or hang, usually at the next launch.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No diagnostics collected yet. macOS delivers them after a crash or hang, usually at the next launch."
+          }
+        }
+      }
+    },
+    "settings.diagnostics.nothing": {
+      "comment": "Shown when Copy diagnostics is used but no diagnostic reports are stored.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing to copy yet."
+          }
+        }
+      }
+    },
+    "settings.diagnostics.summary": {
+      "comment": "Explains what the Diagnostics settings row does. Stress that everything stays on this Mac.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MeterBar keeps the crash and hang reports macOS gives it, on this Mac only. Copy a version with names, paths, emails and keys removed to attach to a GitHub issue. Nothing is sent anywhere."
+          }
+        }
+      }
+    },
+    "settings.diagnostics.title": {
+      "comment": "Section title and label in Settings > About for the local crash and hang diagnostics.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagnostics"
+          }
+        }
+      }
+    },
     "settings.kimi.notice": {
       "comment": "Explanatory note at the top of the Kimi Code settings panel.",
       "localizations": {

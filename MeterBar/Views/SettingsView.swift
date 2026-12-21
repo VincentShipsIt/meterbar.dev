@@ -66,6 +66,7 @@ struct SettingsView: View {
 
             settingsTab {
                 AboutSettingsView()
+                DiagnosticsSettingsSection()
             }
             .tabItem { Label("About", systemImage: "info.circle") }
         }
