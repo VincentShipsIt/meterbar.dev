@@ -163,7 +163,7 @@ class CostTracker: ObservableObject {
             return BackgroundRefreshSnapshot(
                 summary: costSummary,
                 scanDate: lastScanDate,
-                pricingIsCurrent: pricedBy == .current,
+                pricingIsCurrent: self.pricedBy == .current,
                 enabledServices: providerVisibilityStore.enabledServices,
                 // Captured here, on the main actor that owns both stores, so the
                 // probe below never reads them from the scan queue. Every
