@@ -111,7 +111,10 @@ nonisolated struct DiagnosticsScrubber: Sendable {
         #"(?i)(\b[\w.\-]*"#
             + #"(?:api[_\-]?key|apikey|secret|token|passw(?:or)?d|passwd|authorization|cookie|credential|"#
             + #"session[_\-]?key|private[_\-]?key)"#
-            + #"[\w.\-]*"?\s*[=:]\s*)("?)[^\s"',;&]{3,}"#
+            + #"[\w.\-]*"?\s*[=:]\s*)"#
+            // A quoted value is redacted whole, spaces included; an unquoted
+            // one runs to the next separator.
+            + #"(?:(")[^"\n]+"|(')[^'\n]+'|(["']?)[^\s"',;&]{3,})"#
     )
 
     /// 40+ characters of base64/hex-looking text. Whether it is a secret is
@@ -181,10 +184,9 @@ nonisolated struct DiagnosticsScrubber: Sendable {
         if home.count > 1, home != "/" {
             result = result.replacingOccurrences(of: home, with: "~")
         }
+        // Whole words only: a host named `Mac` must not rewrite `refreshMacUsage`.
         for host in identity.hostNames where host.count >= 3 {
-            result = result.replacingOccurrences(
-                of: host, with: Self.hostPlaceholder, options: [.caseInsensitive]
-            )
+            result = replacingWord(host, in: result, with: Self.hostPlaceholder)
         }
         if identity.fullName.count >= 3 {
             result = result.replacingOccurrences(of: identity.fullName, with: Self.userPlaceholder)
@@ -192,15 +194,15 @@ nonisolated struct DiagnosticsScrubber: Sendable {
         // A two-letter account name would shred ordinary words, and the path
         // rule already catches it wherever it appears as a directory.
         if identity.userName.count >= 3 {
-            result = replacingWord(identity.userName, in: result)
+            result = replacingWord(identity.userName, in: result, with: Self.userPlaceholder)
         }
         return result
     }
 
-    private func replacingWord(_ word: String, in text: String) -> String {
+    private func replacingWord(_ word: String, in text: String, with placeholder: String) -> String {
         let escaped = NSRegularExpression.escapedPattern(for: word)
         let pattern = Self.regex("(?<![A-Za-z0-9])\(escaped)(?![A-Za-z0-9])", [.caseInsensitive])
-        return Self.replace(pattern, in: text, with: NSRegularExpression.escapedTemplate(for: Self.userPlaceholder))
+        return Self.replace(pattern, in: text, with: NSRegularExpression.escapedTemplate(for: placeholder))
     }
 
     private func redactCredentials(in text: String) -> String {
@@ -208,7 +210,7 @@ nonisolated struct DiagnosticsScrubber: Sendable {
         for shape in Self.tokenShapes {
             result = Self.replace(shape, in: result, with: Self.redacted)
         }
-        result = Self.replace(Self.secretAssignment, in: result, with: "$1$2\(Self.redacted)")
+        result = Self.replace(Self.secretAssignment, in: result, with: "$1$2$3$4\(Self.redacted)$2$3")
         return redactBlobs(in: result)
     }
 

@@ -113,6 +113,28 @@ final class CrashDiagnosticsScrubberTests: XCTestCase {
         XCTAssertEqual(scrubbed, "memory region for ~/x, /Users/<user>/y and the meter name")
     }
 
+    func testAQuotedCredentialWithSpacesIsRedactedWhole() {
+        let scrubbed = scrubber.scrub(#"login failed, password: "two words" and "token": "a b c d", passwd=plain1"#)
+
+        XCTAssertFalse(scrubbed.contains("two"))
+        XCTAssertFalse(scrubbed.contains("words"))
+        XCTAssertFalse(scrubbed.contains("a b c d"))
+        XCTAssertFalse(scrubbed.contains("plain1"))
+        XCTAssertTrue(scrubbed.contains(#"password: "<redacted>""#))
+        XCTAssertEqual(scrubber.scrub(scrubbed), scrubbed, "scrubbing again changes nothing")
+    }
+
+    func testHostNamesOnlyMatchWholeWords() {
+        let host = DiagnosticsIdentity(homeDirectory: "/Users/zed", userName: "zed", fullName: "", hostNames: ["Mac"])
+        let scrubber = DiagnosticsScrubber(identity: host)
+
+        let scrubbed = scrubber.scrub("refreshMacUsage on Mac, then Mac.local and MacBook")
+
+        XCTAssertTrue(scrubbed.contains("refreshMacUsage"), "a host name inside an identifier is not the host")
+        XCTAssertTrue(scrubbed.contains("MacBook"))
+        XCTAssertTrue(scrubbed.contains("on <host>,"))
+    }
+
     func testUUIDsAndHexAddressesAreNotTreatedAsCredentials() {
         let text = "uuid \(CrashDiagnosticsFixtures.uuid) at 0x00000001a2b3c4d5 offset 4294967296"
 

@@ -156,12 +156,33 @@ final class CrashDiagnosticsStoreTests: XCTestCase {
 
         XCTAssertEqual(result.stored, 0)
         XCTAssertEqual(result.failed, 1)
+        XCTAssertEqual(result.failureReasons.count, 1)
+        for reason in result.failureReasons {
+            for path in [blocker.path, blocker.deletingLastPathComponent().path, NSHomeDirectory(), "/Users/"] {
+                XCTAssertFalse(reason.contains(path), "a failure reason must not carry a path: \(reason)")
+            }
+        }
+    }
+
+    func testRetentionFollowsArrivalOrderEvenWhenTheClockMovesBackwards() {
+        let store = makeStore(maxPayloads: 2)
+        clock.value = Date(timeIntervalSince1970: 2_000_000_000)
+        store.ingest([CrashDiagnosticsFixtures.smallPayload(marker: 1)])
+
+        clock.value = Date(timeIntervalSince1970: 1_000_000_000)
+        store.ingest([CrashDiagnosticsFixtures.smallPayload(marker: 2)])
+        store.ingest([CrashDiagnosticsFixtures.smallPayload(marker: 3)])
+
+        let kept = store.load().compactMap { String(bytes: $0.data, encoding: .utf8) }
+        XCTAssertEqual(kept.count, 2)
+        XCTAssertTrue(kept[0].contains("\"signal\":3"), "the newest arrival leads")
+        XCTAssertTrue(kept[1].contains("\"signal\":2"), "the oldest arrival is pruned, not the far-future stamp")
     }
 
     func testUnreadableOrOversizedFilesOnDiskAreIgnoredWhenLoading() throws {
         let store = makeStore(maxPayloadBytes: 1024)
         store.ingest([CrashDiagnosticsFixtures.smallPayload(marker: 1)])
-        let planted = directory.appendingPathComponent("payload-9999999999999-deadbeefdeadbeef.json")
+        let planted = directory.appendingPathComponent("payload-9999999999999-9999999999999-deadbeefdeadbeef.json")
         try Data(repeating: 0x20, count: 4096).write(to: planted)
 
         XCTAssertEqual(store.load().count, 1, "a file past the size cap is not a payload this store wrote")

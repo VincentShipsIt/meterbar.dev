@@ -17,6 +17,20 @@ nonisolated enum CrashDiagnosticsReport {
     /// under it with room for the person's own description.
     static let maximumCharacters = 60000
 
+    /// Room kept for a section's heading and fences and the blank lines
+    /// between sections.
+    private static let sectionOverhead = 1000
+
+    private static let truncationMarker = "\n[truncated to fit a GitHub issue]"
+
+    private static func bounded(_ text: String, to limit: Int) -> String {
+        guard text.count > limit else {
+            return text
+        }
+        let keep = max(0, limit - truncationMarker.count)
+        return String(text.prefix(keep)) + truncationMarker
+    }
+
     /// `payloads` newest first. Returns nil when there is nothing to report.
     static func make(
         payloads: [StoredDiagnosticPayload],
@@ -30,13 +44,18 @@ nonisolated enum CrashDiagnosticsReport {
         let stamp = ISO8601DateFormatter()
         stamp.formatOptions = [.withInternetDateTime]
 
+        // One payload alone must fit too, or the newest section would be the
+        // one thing that skips the budget. Leave room for the header, a
+        // section's own heading and fences, and the separators.
+        let bodyLimit = max(0, maximumCharacters - header(omitted: payloads.count).count - sectionOverhead)
+
         var sections: [String] = []
         for (index, payload) in payloads.enumerated() {
             sections.append("""
             ### Payload \(index + 1) of \(payloads.count), received \(stamp.string(from: payload.receivedAt))
 
             ```json
-            \(scrubber.scrubPayload(payload.data))
+            \(bounded(scrubber.scrubPayload(payload.data), to: bodyLimit))
             ```
             """)
         }
@@ -59,8 +78,8 @@ nonisolated enum CrashDiagnosticsReport {
         }
 
         // Newest payloads first; stop before the body outgrows an issue. The
-        // newest one is always included, even alone past the limit, because a
-        // report without it would be empty.
+        // newest one is always included, but it was bounded above, so it
+        // cannot push the report past the limit on its own.
         var kept: [String] = []
         var length = header(omitted: payloads.count).count
         for section in sections {

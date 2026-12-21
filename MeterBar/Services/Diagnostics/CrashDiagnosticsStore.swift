@@ -17,8 +17,10 @@ nonisolated struct StoredDiagnosticPayload: Equatable, Sendable {
 /// The count and the size of each payload are bounded, so a crash loop cannot
 /// fill the disk: the oldest payloads are pruned after every delivery, and a
 /// payload past the size cap first loses its call stacks (the bulk of any
-/// payload) before being skipped. A payload is named by its SHA-256, so the OS
-/// delivering the same one twice (it does, across launches) stores it once.
+/// payload) before being skipped. A payload carries its SHA-256 in its name, so
+/// the OS delivering the same one twice (it does, across launches) stores it
+/// once. Order comes from a sequence number in the name, never the clock: if the
+/// system time moves backwards, a new payload still counts as the newest.
 nonisolated final class CrashDiagnosticsStore: @unchecked Sendable {
     // MARK: Lifecycle
 
@@ -51,6 +53,8 @@ nonisolated final class CrashDiagnosticsStore: @unchecked Sendable {
         var failed = 0
         /// Stored, but only after dropping its call stacks. Counted in `stored` too.
         var trimmed = 0
+        /// One path-free reason per failed write, for the log and for tests.
+        var failureReasons: [String] = []
     }
 
     /// `~/Library/Application Support/MeterBar/Diagnostics`, next to the cost caches.
@@ -108,15 +112,17 @@ nonisolated final class CrashDiagnosticsStore: @unchecked Sendable {
                     try SecureFileWriter.ensurePrivateDirectory(directory)
                     directoryReady = true
                 }
-                try SecureFileWriter.write(bounded, to: fileURL(digest: digest))
+                try SecureFileWriter.write(bounded, to: fileURL(digest: digest, after: nextSequence))
                 result.stored += 1
                 if wasTrimmed {
                     result.trimmed += 1
                 }
             } catch {
-                let reason = String(describing: error)
+                // `String(describing:)` on a writer error would carry the full path.
+                let reason = SecureFileWriterError.logDescription(for: error)
                 AppLog.storage.error("Could not store a diagnostic payload: \(reason, privacy: .public)")
                 result.failed += 1
+                result.failureReasons.append(reason)
             }
         }
         prune()
@@ -153,7 +159,7 @@ nonisolated final class CrashDiagnosticsStore: @unchecked Sendable {
         let url: URL
         let receivedAt: Date
         let digest: String
-        let sortKey: String
+        let sequence: Int64
     }
 
     private static let prefix = "payload-"
@@ -201,11 +207,19 @@ nonisolated final class CrashDiagnosticsStore: @unchecked Sendable {
         return try? JSONSerialization.data(withJSONObject: stripped, options: [.sortedKeys])
     }
 
-    private func fileURL(digest: String) -> URL {
-        // Milliseconds since 1970, zero-padded, so the names sort by arrival.
+    /// One past the highest sequence on disk. Pruning removes the lowest first,
+    /// so the highest survives and the sequence only ever grows.
+    private var nextSequence: Int64 {
+        (storedFiles().first?.sequence ?? 0) + 1
+    }
+
+    /// `payload-<sequence>-<received ms>-<digest>.json`, both numbers zero-padded.
+    /// The sequence decides order and pruning; the timestamp is only for display.
+    private func fileURL(digest: String, after sequence: Int64) -> URL {
         let millis = Int64((now().timeIntervalSince1970 * 1000).rounded())
-        let stamp = String(format: "%013lld", millis)
-        return directory.appendingPathComponent("\(Self.prefix)\(stamp)-\(digest)\(Self.suffix)")
+        let order = String(format: "%013lld-%013lld", sequence, millis)
+        let name = "\(Self.prefix)\(order)-\(digest)\(Self.suffix)"
+        return directory.appendingPathComponent(name)
     }
 
     /// Newest first.
@@ -218,18 +232,18 @@ nonisolated final class CrashDiagnosticsStore: @unchecked Sendable {
                 return nil
             }
             let body = name.dropFirst(Self.prefix.count).dropLast(Self.suffix.count)
-            let parts = body.split(separator: "-", maxSplits: 1)
-            guard parts.count == 2, let millis = Int64(parts[0]) else {
+            let parts = body.split(separator: "-", maxSplits: 2)
+            guard parts.count == 3, let sequence = Int64(parts[0]), let millis = Int64(parts[1]) else {
                 return nil
             }
             return StoredFile(
                 url: directory.appendingPathComponent(name),
                 receivedAt: Date(timeIntervalSince1970: TimeInterval(millis) / 1000),
-                digest: String(parts[1]),
-                sortKey: name
+                digest: String(parts[2]),
+                sequence: sequence
             )
         }
-        .sorted { $0.sortKey > $1.sortKey }
+        .sorted { $0.sequence > $1.sequence }
     }
 
     private func prune() {

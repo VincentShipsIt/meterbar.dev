@@ -17,15 +17,16 @@ protocol DiagnosticPayloadSource: AnyObject {
 // MARK: - DiagnosticsPasteboard
 
 protocol DiagnosticsPasteboard {
-    func replaceContents(with string: String)
+    /// Returns false when the system did not take the text.
+    func replaceContents(with string: String) -> Bool
 }
 
 // MARK: - SystemDiagnosticsPasteboard
 
 struct SystemDiagnosticsPasteboard: DiagnosticsPasteboard {
-    func replaceContents(with string: String) {
+    func replaceContents(with string: String) -> Bool {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(string, forType: .string)
+        return NSPasteboard.general.setString(string, forType: .string)
     }
 }
 
@@ -56,6 +57,7 @@ final class CrashDiagnosticsController: ObservableObject {
     enum CopyOutcome: Equatable {
         case copied(payloads: Int)
         case nothingToCopy
+        case pasteboardRefused
     }
 
     static let shared = CrashDiagnosticsController(
@@ -112,7 +114,10 @@ final class CrashDiagnosticsController: ObservableObject {
         else {
             return .nothingToCopy
         }
-        pasteboard.replaceContents(with: report)
+        guard pasteboard.replaceContents(with: report) else {
+            AppLog.app.error("Diagnostics copy failed: the pasteboard did not accept the report")
+            return .pasteboardRefused
+        }
         return .copied(payloads: store.count)
     }
 

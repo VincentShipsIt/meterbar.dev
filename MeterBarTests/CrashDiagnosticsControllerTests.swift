@@ -84,6 +84,22 @@ final class CrashDiagnosticsControllerTests: XCTestCase {
         }
     }
 
+    func testCopyReportsFailureWhenThePasteboardRefusesTheText() {
+        let pasteboard = FakePasteboard()
+        pasteboard.accepts = false
+        let controller = makeController(pasteboard: pasteboard)
+        controller.receive([CrashDiagnosticsFixtures.smallPayload(marker: 1)])
+
+        let outcome = controller.copyReport()
+
+        XCTAssertEqual(outcome, .pasteboardRefused)
+        XCTAssertNotEqual(
+            CrashDiagnosticsSettingsPresentation.feedback(for: outcome),
+            CrashDiagnosticsSettingsPresentation.feedback(for: .copied(payloads: 1)),
+            "a refused write must not say Copied"
+        )
+    }
+
     func testCopyWithNothingStoredLeavesThePasteboardAlone() {
         let pasteboard = FakePasteboard()
         let controller = makeController(pasteboard: pasteboard)
@@ -106,6 +122,25 @@ final class CrashDiagnosticsControllerTests: XCTestCase {
         let report = try XCTUnwrap(pasteboard.contents.last)
         XCTAssertLessThanOrEqual(report.count, CrashDiagnosticsReport.maximumCharacters)
         XCTAssertTrue(report.contains("older payload"), "a truncated report must say so")
+    }
+
+    func testASinglePayloadPastTheBudgetIsTruncatedNotIncludedWhole() throws {
+        let filler = String(repeating: "frame of a long call stack. ", count: 4000)
+        let huge = Data(#"{"hangDiagnostics":[{"diagnosticMetaData":{"note":"\#(filler)"}}]}"#.utf8)
+        XCTAssertGreaterThan(huge.count, CrashDiagnosticsReport.maximumCharacters)
+
+        let report = try XCTUnwrap(CrashDiagnosticsReport.make(
+            payloads: [StoredDiagnosticPayload(receivedAt: Date(timeIntervalSince1970: 1_780_000_000), data: huge)],
+            scrubber: DiagnosticsScrubber(identity: identity),
+            environment: .init(
+                appVersion: "1.9.0 (412)",
+                osVersion: "macOS 26.1",
+                now: { Date(timeIntervalSince1970: 0) }
+            )
+        ))
+
+        XCTAssertLessThanOrEqual(report.count, CrashDiagnosticsReport.maximumCharacters)
+        XCTAssertTrue(report.contains("[truncated to fit a GitHub issue]"))
     }
 
     // MARK: Clear
@@ -154,8 +189,15 @@ final class CrashDiagnosticsControllerTests: XCTestCase {
 
     private final class FakePasteboard: DiagnosticsPasteboard {
         private(set) var contents: [String] = []
+        var accepts = true
 
-        func replaceContents(with string: String) { contents.append(string) }
+        func replaceContents(with string: String) -> Bool {
+            guard accepts else {
+                return false
+            }
+            contents.append(string)
+            return true
+        }
     }
 
     private var directory: URL!
@@ -209,6 +251,13 @@ final class CrashDiagnosticsSettingsPresentationTests: XCTestCase {
         XCTAssertEqual(
             CrashDiagnosticsSettingsPresentation.feedback(for: .nothingToCopy),
             String(localized: "settings.diagnostics.nothing", defaultValue: "Nothing to copy yet.")
+        )
+        XCTAssertEqual(
+            CrashDiagnosticsSettingsPresentation.feedback(for: .pasteboardRefused),
+            String(
+                localized: "settings.diagnostics.copyFailed",
+                defaultValue: "Could not copy to the clipboard. Try again."
+            )
         )
     }
 }

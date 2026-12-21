@@ -30,6 +30,11 @@ struct CrashDiagnosticsSettingsPresentation: Equatable {
             String(localized: "settings.diagnostics.copied", defaultValue: "Copied. Review it before posting.")
         case .nothingToCopy:
             String(localized: "settings.diagnostics.nothing", defaultValue: "Nothing to copy yet.")
+        case .pasteboardRefused:
+            String(
+                localized: "settings.diagnostics.copyFailed",
+                defaultValue: "Could not copy to the clipboard. Try again."
+            )
         }
     }
 }

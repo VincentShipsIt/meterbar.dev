@@ -843,6 +843,17 @@
         }
       }
     },
+    "settings.diagnostics.copyFailed": {
+      "comment": "Shown when the system clipboard refused the diagnostics report after Copy diagnostics.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not copy to the clipboard. Try again."
+          }
+        }
+      }
+    },
     "settings.diagnostics.count": {
       "comment": "Number of stored diagnostic reports. The variable is the count.",
       "localizations": {

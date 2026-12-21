@@ -29,6 +29,7 @@ final class CrashDiagnosticsLocalizationTests: XCTestCase {
         "settings.diagnostics.copy",
         "settings.diagnostics.clear",
         "settings.diagnostics.copied",
+        "settings.diagnostics.copyFailed",
         "settings.diagnostics.nothing",
         "settings.diagnostics.empty",
     ]
