@@ -1,5 +1,5 @@
 ---
-last_verified: 2026-12-19
+last_verified: 2026-12-21
 status: active
 ---
 
@@ -182,16 +182,28 @@ Glass is gone from the popover, hover cards and floating tiles. `AppThemeStore` 
 
 ## Keychain-stored Claude accounts stay ineligible for automatic fallback
 
-**Recorded 2026-11-04 (issue #681), pending owner review.** `AccountCredentialSwitcher.eligibility` keeps returning ineligible for Claude accounts whose login is in the macOS Keychain and for mixed Keychain/file layouts. No approach investigated meets the bar "consistent after a crash at any step, proven by tests". The existing `RENAME_SWAP` model is not extended to the Keychain.
+**Recorded 2026-11-04, re-tested and corrected 2026-12-21 (issue #681). Not yet reviewed by the owner.** `AccountCredentialSwitcher.eligibility` keeps returning ineligible for Claude accounts whose login is in the macOS Keychain and for mixed Keychain/file layouts. Two approaches were evaluated: swapping the Keychain secrets, and pointing Claude Code at another item without touching a secret. The first is unsafe. The second works, but only through a variable Claude Code does not document.
 
-Why, in order of weight:
+Swapping the secrets is rejected:
 
-- **The live credential is one global item.** A Claude Code run with no `CLAUDE_CONFIG_DIR` reads the bare `Claude Code-credentials` item; every scoped profile has its own `-<sha256(path)[:8]>` item. Making a fallback account "live" therefore means overwriting the bare item's secret. Nothing points the CLI at a different item without a per-process environment variable, so "switch which account the CLI uses without touching credentials" has no mechanism. A symlinked `~/.claude` does not help: the bare service name does not depend on the directory contents.
-- **A journalled swap needs a second copy of both refresh tokens.** Rolling back after a crash means the journal must hold both previous secrets before step one. That is either a plaintext file (rejected for CLIProxyAPI for the same reason) or a new MeterBar-owned Keychain item that duplicates tokens MeterBar otherwise only reads. Either breaks the rule that MeterBar does not copy or store tokens it does not already store, for an optional feature.
-- **No compare-and-swap.** `SecItemUpdate` has no precondition. A running `claude` rotates its OAuth refresh token and writes the item itself; a write that lands between MeterBar's read and update is silently lost, and a rotated refresh token that is overwritten logs the account out. The file path avoids this with inode verification around an atomic exchange. A test that interrupts each MeterBar step cannot cover a write made by another process.
-- **Background writes to another app's item are not available.** MeterBar reads Claude's items with `kSecUseAuthenticationUIFail`; an item created by the `claude` binary trusts that binary. Updating it from MeterBar either prompts (unacceptable for an automatic switch) or fails, and a changed ACL could stop Claude Code reading its own login.
+- **It needs a second copy of both refresh tokens.** Rolling back after a crash means the journal must hold both previous secrets before step one, in a plaintext file (rejected for CLIProxyAPI for the same reason) or in a new MeterBar-owned Keychain item. Either breaks the rule that MeterBar does not copy or store tokens it does not already store. The `RENAME_SWAP` model never reads credential bytes.
+- **No compare-and-swap.** `SecItemUpdate` has no precondition, and a running `claude` rotates its refresh token and writes the item itself. A write that lands between MeterBar's read and update is lost, which can log the account out. A test that interrupts each MeterBar step cannot cover another process's write.
 
-Revisit only if Claude Code adds a supported way to select an account (a profile pointer file, or a documented credential-swap command), or Security.framework gains a transaction with a compare-and-swap. Until then the supported route is file-backed profiles, which the ineligibility message already tells the user. Rejected: journalled two-step Keychain swap, `launchctl setenv`/shell-profile edits (do not reach running terminals and edit the user's environment), a request proxy (see CLIProxyAPI evaluation).
+Pointing Claude Code at another item is not shipped. The `env` block of the user `settings.json` can redirect the lookup, and one file can be replaced atomically, so a crash leaves only the old or the new pointer. Tested on Claude Code 2.1.353 with a fake `security`, made-up tokens and a local fake API:
+
+| Variable in user settings | New `claude` process | Session already running | Rollback of a running session |
+|---|---|---|---|
+| `CLAUDE_CONFIG_DIR` (documented) | Uses the other account, and moves settings, history and plugins with it | Next request uses the other account | None found: neither removing the variable nor setting it to `""` in the original file brought it back |
+| `CLAUDE_SECURESTORAGE_CONFIG_DIR` (undocumented) | Uses the other account, keeps settings and history | Next request uses the other account | Works by setting it to `""`; removing it does not |
+
+- The documented variable fails the safety bar: after a rollback, running sessions stay on the fallback account while new ones use the primary.
+- The other variable is absent from Claude Code's environment-variable, settings and authentication docs, so any CLI update could drop or change it. An automatic feature should not decide which account gets billed on that basis.
+- Untested: a session refreshing its token while the pointer changes. If it writes the rotated token to the newly selected item, both logins are damaged. The token endpoint could not be faked, so this needs an answer before any pointer switch ships.
+- A pointer switch would also make MeterBar edit a settings file that the user and Claude Code both write, and sessions started with their own `CLAUDE_CONFIG_DIR` would ignore it.
+
+Two claims in the 2026-11-04 version were wrong. It said nothing but a per-process variable can point the CLI at a different item; user settings can. It also gave the item's access list trusting the `claude` binary as a blocker; the CLI goes through the `security` tool, so that is not the reason.
+
+Revisit if Claude Code documents `CLAUDE_SECURESTORAGE_CONFIG_DIR` or another way to select an account without moving the config directory, and the refresh case is settled. Until then the supported route is file-backed profiles, which the ineligibility message already tells the user. Also rejected: `CLAUDE_CODE_OAUTH_TOKEN` in settings (a plaintext token copy), `launchctl setenv`/shell-profile edits (do not reach running terminals and edit the user's environment), a request proxy (see CLIProxyAPI evaluation).
 
 ## Claude Platform spend is persisted as USD deltas
 
