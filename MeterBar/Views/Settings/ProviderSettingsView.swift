@@ -117,37 +117,37 @@ struct ProviderSettingsView: View {
 
     // MARK: Private
 
-    @StateObject private var dataManager = UsageDataManager.shared
-    @StateObject private var claudeCodeService = ClaudeCodeLocalService.shared
-    @StateObject private var codexCliService = CodexCliLocalService.shared
-    @StateObject private var codexAccountStore = CodexAccountStore.shared
-    @StateObject private var grokAccountStore = GrokAccountStore.shared
-    @StateObject private var openRouterAccountStore = OpenRouterAccountStore.shared
-    @StateObject private var claudeAccountStore = ClaudeCodeAccountStore.shared
-    @StateObject private var cursorService = CursorLocalService.shared
-    @StateObject private var openRouterService = OpenRouterService.shared
-    @StateObject private var grokService = GrokCLIUsageService.shared
+    @StateObject var dataManager = UsageDataManager.shared
+    @StateObject var claudeCodeService = ClaudeCodeLocalService.shared
+    @StateObject var codexCliService = CodexCliLocalService.shared
+    @StateObject var codexAccountStore = CodexAccountStore.shared
+    @StateObject var grokAccountStore = GrokAccountStore.shared
+    @StateObject var openRouterAccountStore = OpenRouterAccountStore.shared
+    @StateObject var claudeAccountStore = ClaudeCodeAccountStore.shared
+    @StateObject var cursorService = CursorLocalService.shared
+    @StateObject var openRouterService = OpenRouterService.shared
+    @StateObject var grokService = GrokCLIUsageService.shared
     @StateObject private var providerVisibility = ProviderVisibilityStore.shared
     @StateObject private var menuBarAccountSelection = MenuBarAccountSelectionStore.shared
     @StateObject private var widgetPreferences = WidgetPreferencesStore.shared
-    @StateObject private var sessionWakeSettings = SessionWakeSettingsStore.shared
+    @StateObject var sessionWakeSettings = SessionWakeSettingsStore.shared
     @StateObject private var parseHealthStore = ProviderParseHealthStore.shared
-    @StateObject private var failoverSettings = AccountFailoverSettingsStore.shared
+    @StateObject var failoverSettings = AccountFailoverSettingsStore.shared
 
-    @State private var isAddingClaudeAccount = false
-    @State private var isAddingCodexAccount = false
-    @State private var isAddingGrokAccount = false
-    @State private var isAddingOpenRouterKey = false
-    @State private var refreshingClaudeAccountIDs: Set<UUID> = []
+    @State var isAddingClaudeAccount = false
+    @State var isAddingCodexAccount = false
+    @State var isAddingGrokAccount = false
+    @State var isAddingOpenRouterKey = false
+    @State var refreshingClaudeAccountIDs: Set<UUID> = []
     @State private var claudeReconnectError: String?
     @State private var accountSetupError: String?
-    @State private var isConnectingCursor = false
+    @State var isConnectingCursor = false
 
     /// Same key ClaudeCodeLocalService reads. OAuth (`/api/oauth/usage`) is the
     /// primary Claude Code usage source and is on by default; turning this off
     /// forces the CLI-output fallback (which no longer renders headlessly).
     @AppStorage(StorageKeys.claudeCodeOAuthFallback)
-    private var oauthFallbackEnabled = true
+    var oauthFallbackEnabled = true
 
     private var providerSnapshots: [ProviderSnapshot] {
         // Reads the shared stores this view observes through its @StateObjects.
@@ -161,15 +161,15 @@ struct ProviderSettingsView: View {
         )
     }
 
-    private var codexAuthFileDisplayPath: String {
+    var codexAuthFileDisplayPath: String {
         CodexHomeDirectory.authFileDisplayPath(for: codexDefaultAccount)
     }
 
-    private var codexDefaultAccount: CodexAccount {
+    var codexDefaultAccount: CodexAccount {
         codexAccountStore.accounts.first(where: \.isDefault) ?? .defaultAccount
     }
 
-    private var codexDefaultAuthenticationState: CodexAccountAuthenticationState {
+    var codexDefaultAuthenticationState: CodexAccountAuthenticationState {
         guard codexDefaultAccount.isEnabled else { return .disabled }
         return codexCliService.hasAccess ? .authenticated : .loginRequired
     }
@@ -404,614 +404,6 @@ struct ProviderSettingsView: View {
         }
     }
 
-    // MARK: - Provider-specific connection sections
-
-    private var claudeCodeSection: some View {
-        SettingsPanelSection(title: "Claude Code (Pro/Max)", logoKind: .claude, color: MeterBarTheme.claudeAccent) {
-            SettingsRowView(title: "CLI status") {
-                HStack(spacing: 8) {
-                    StatusPill(
-                        presentation: .claude(
-                            defaultClaudeAuthState,
-                            isEnabled: claudeAccountStore.defaultAccountIsEnabled
-                        )
-                    )
-
-                    Button {
-                        // This is an explicit user action, so it is the one
-                        // Settings path allowed to request Keychain access.
-                        Task {
-                            await dataManager.refreshForExplicitAction(.manualRefresh)
-                        }
-                    } label: {
-                        Label(claudeCodeService.hasAccess ? "Refresh" : "Check again", systemImage: "arrow.clockwise")
-                            .labelStyle(.iconOnly)
-                    }
-                    .buttonStyle(.bordered)
-                    .help(claudeCodeService.hasAccess ? "Refresh" : "Check again")
-                }
-            }
-
-            if claudeCodeService.hasAccess {
-                if let plan = PlanLabel.make(
-                    service: .claudeCode,
-                    token: claudeCodeService.subscriptionType,
-                    rateLimitTier: claudeCodeService.rateLimitTier
-                ) {
-                    SettingsRowView(title: "Plan") {
-                        Text(plan)
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
-                    }
-                }
-            } else {
-                EmptyStateCard(
-                    systemImage: "person.crop.circle.badge.exclamationmark",
-                    title: "Not connected",
-                    message: claudeCodeService.authState.guidanceText,
-                    tone: .warning
-                )
-            }
-
-            SettingsRowView(
-                title: "Claude Code OAuth usage",
-                detail: "Read usage from Claude Code's Keychain login (the primary source). "
-                    + "Off = use only the CLI's `claude /usage` output, which no longer renders headlessly."
-            ) {
-                Toggle("", isOn: Binding(
-                    get: { oauthFallbackEnabled },
-                    set: { enabled in
-                        oauthFallbackEnabled = enabled
-                        // Keychain/file I/O — keep it off the main actor.
-                        let service = claudeCodeService
-                        Task.detached(priority: .userInitiated) { service.checkAccess() }
-                    }
-                ))
-                .labelsHidden()
-                .meterBarSwitch()
-            }
-
-            accountFailoverRows(
-                provider: .claudeCode,
-                accounts: claudeAccountStore.enabledAccounts.map { ($0.id, $0.name) }
-            )
-
-            SettingsDivider()
-
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .center) {
-                    Text("Claude Accounts")
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-
-                    Spacer()
-
-                    Button {
-                        isAddingClaudeAccount = true
-                    } label: {
-                        Label("Add Account", systemImage: "plus")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                }
-
-                VStack(spacing: 0) {
-                    ForEach(Array(claudeAccountStore.accounts.enumerated()), id: \.element.id) { index, account in
-                        if index > 0 {
-                            SettingsDivider()
-                        }
-                        ProviderAccountProfileRow(
-                            accountName: account.name,
-                            isDefault: account.isDefault,
-                            isEnabled: account.isEnabled,
-                            accent: MeterBarTheme.claudeAccent,
-                            pathLabel: "Config directory",
-                            pathPlaceholder: "Config directory",
-                            resolvedPath: account.configDirectory
-                                ?? ClaudeCodeAccount.defaultConfigDirectory(),
-                            defaultPathHelp:
-                                "Defaults to ~/.claude or $CLAUDE_CONFIG_DIR; clear the field to restore that default.",
-                            statusPresentation: .claude(
-                                claudeAuthState(for: account),
-                                isEnabled: account.isEnabled
-                            ),
-                            canMoveUp: index > 0,
-                            canMoveDown: index < claudeAccountStore.accounts.count - 1,
-                            isRefreshing: refreshingClaudeAccountIDs.contains(account.id),
-                            showsRefresh: true,
-                            showsReconnect: true,
-                            reconnectProviderName: ServiceType.claudeCode.shortName,
-                            deleteMessage:
-                                "MeterBar will stop tracking this CLAUDE_CONFIG_DIR. "
-                                + "Files and Claude login data are not deleted.",
-                            onEnabledChange: { isEnabled in
-                                claudeAccountStore.setEnabled(isEnabled, for: account.id)
-                                // Session Wake keeps Claude on its own reconcile
-                                // path; the shared pass only owns the Codex one.
-                                sessionWakeSettings.reconcileAccounts(
-                                    available: claudeAccountStore.enabledAccounts.map(\.id)
-                                )
-                                reconcileProviderAccountSelections()
-                                Task { await dataManager.refreshAll() }
-                            },
-                            onSave: { name, configDirectory in
-                                updateClaudeAccount(
-                                    id: account.id,
-                                    name: name,
-                                    configDirectory: configDirectory
-                                )
-                            },
-                            onRemove: {
-                                claudeAccountStore.removeAccount(id: account.id)
-                                reconcileProviderAccountSelections()
-                                Task { await dataManager.refreshAll() }
-                            },
-                            onRefresh: { refreshClaudeAccount(account) },
-                            onReconnect: { reconnectClaudeAccount(account) },
-                            onMoveUp: { moveClaudeAccount(at: index, down: false) },
-                            onMoveDown: { moveClaudeAccount(at: index, down: true) }
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    private var codexCliSection: some View {
-        SettingsPanelSection(
-            title: ServiceType.codexCli.displayName,
-            logoKind: .codex,
-            color: MeterBarTheme.codexAccent
-        ) {
-            SettingsRowView(
-                title: "Default connection",
-                detail: "Reads the OAuth session from \(codexAuthFileDisplayPath)."
-            ) {
-                HStack(spacing: 8) {
-                    MeterBarChip(
-                        codexDefaultAuthenticationState.title,
-                        tint: codexDefaultAuthenticationState == .authenticated
-                            ? MeterBarTheme.success
-                            : .secondary,
-                        style: .glass
-                    )
-                    .accessibilityLabel("Default Codex authentication status")
-                    .accessibilityValue(codexDefaultAuthenticationState.accessibilityValue)
-
-                    Button {
-                        // checkAccess does disk I/O — run it off the main actor
-                        // (a plain Task would inherit MainActor and block the UI).
-                        Task {
-                            let service = codexCliService
-                            let account = codexDefaultAccount
-                            await Task.detached(priority: .userInitiated) {
-                                service.checkAccess(account: account)
-                            }.value
-                            await dataManager.refresh(service: .codexCli)
-                        }
-                    } label: {
-                        Label(codexCliService.hasAccess ? "Refresh" : "Check again", systemImage: "arrow.clockwise")
-                            .labelStyle(.iconOnly)
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(!codexDefaultAccount.isEnabled)
-                    .accessibilityLabel("Check default Codex authentication")
-                    .help(codexCliService.hasAccess ? "Refresh" : "Check again")
-                }
-            }
-
-            if let subscriptionType = codexCliService.subscriptionType, codexCliService.hasAccess {
-                SettingsRowView(title: "Plan") {
-                    Text(subscriptionType.capitalized)
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                }
-            } else if codexDefaultAccount.isEnabled, !codexCliService.hasAccess {
-                EmptyStateCard(
-                    systemImage: "person.crop.circle.badge.exclamationmark",
-                    title: "Not connected",
-                    message: "Run codex login, then Check Again.",
-                    tone: .warning
-                )
-            }
-
-            accountFailoverRows(
-                provider: .codexCli,
-                accounts: codexAccountStore.enabledAccounts.map { ($0.id, $0.name) }
-            )
-
-            SettingsDivider()
-
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Codex Accounts")
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                    Spacer()
-                    Button {
-                        isAddingCodexAccount = true
-                    } label: {
-                        Label("Add Account", systemImage: "plus")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                }
-
-                VStack(spacing: 0) {
-                    ForEach(Array(codexAccountStore.accounts.enumerated()), id: \.element.id) { index, account in
-                        if index > 0 { SettingsDivider() }
-                        CodexAccountSettingsRow(
-                            account: account,
-                            canDisable: codexAccountStore.canDisableAccount(id: account.id),
-                            canRemove: codexAccountStore.canRemoveAccount(id: account.id),
-                            canMoveUp: index > 0,
-                            canMoveDown: index < codexAccountStore.accounts.count - 1,
-                            onEnabledChange: { isEnabled in
-                                guard codexAccountStore.setEnabled(isEnabled, for: account.id) == .updated else {
-                                    return
-                                }
-                                reconcileProviderAccountSelections()
-                                Task { await dataManager.refreshAll() }
-                            },
-                            onSave: { name, homeDirectory in
-                                codexAccountStore.updateAccount(
-                                    id: account.id,
-                                    name: name,
-                                    homeDirectory: homeDirectory
-                                )
-                                Task { await dataManager.refreshAll() }
-                            },
-                            onRemove: {
-                                guard codexAccountStore.removeAccount(id: account.id) == .updated else { return }
-                                reconcileProviderAccountSelections()
-                                Task { await dataManager.refreshAll() }
-                            },
-                            onMoveUp: { moveCodexAccount(at: index, down: false) },
-                            onMoveDown: { moveCodexAccount(at: index, down: true) }
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func accountFailoverRows(
-        provider: AccountFailoverProvider,
-        accounts: [(id: UUID, name: String)]
-    ) -> some View {
-        let eligibility = LiveAccountCredentialSwitcher.shared.eligibility(for: provider)
-        SettingsRowView(
-            title: "Automatic fallback",
-            detail: "Use the account order below as the preferred → fallback chain. Off by default."
-        ) {
-            Toggle("Automatic fallback", isOn: Binding(
-                get: {
-                    accounts.count >= 2
-                        && eligibility.isEligible
-                        && failoverSettings.isEnabled(for: provider)
-                },
-                set: { enabled in
-                    if enabled, let liveID = try? LiveAccountCredentialSwitcher.shared.liveAccountID(for: provider) {
-                        failoverSettings.setActiveAccountID(liveID, for: provider)
-                    }
-                    failoverSettings.setEnabled(enabled, for: provider)
-                }
-            ))
-            .labelsHidden()
-            .meterBarSwitch()
-            .disabled(accounts.count < 2 || !eligibility.isEligible)
-        }
-
-        if let reason = eligibility.reason {
-            SettingsNotice(text: reason, color: MeterBarTheme.warning)
-        } else if accounts.count < 2 {
-            SettingsNotice(
-                text: "Add and enable at least two accounts to configure automatic fallback.",
-                color: .secondary
-            )
-        } else if failoverSettings.isEnabled(for: provider) {
-            let liveID = try? LiveAccountCredentialSwitcher.shared.liveAccountID(for: provider)
-            let liveName = accounts.first(where: { $0.id == liveID })?.name ?? "Unavailable"
-            SettingsInfoRow(label: "Live CLI account", value: liveName)
-            SettingsNotice(
-                text: "MeterBar switches after an existing usage refresh finds the live account's primary "
-                    + "window exhausted, and restores the preferred account after reset. A request already "
-                    + "in flight may fail; the next CLI request uses the new credential.",
-                color: .secondary
-            )
-        } else if let liveID = try? LiveAccountCredentialSwitcher.shared.liveAccountID(for: provider),
-                  let liveName = accounts.first(where: { $0.id == liveID })?.name {
-            SettingsInfoRow(label: "Live CLI account", value: liveName)
-            SettingsNotice(
-                text: "Automatic switching is off. The current CLI credential remains active.",
-                color: .secondary
-            )
-        }
-    }
-
-    private var openRouterSection: some View {
-        let hasAccess = openRouterAccountStore.enabledAccounts.contains {
-            openRouterService.canAccess(account: $0)
-        }
-        return SettingsPanelSection(
-            title: ServiceType.openRouter.displayName,
-            logoKind: .openRouter,
-            color: MeterBarTheme.openRouterAccent
-        ) {
-            SettingsNotice(
-                text: "Each key is stored in macOS Keychain and sent only to OpenRouter's credits and key APIs. "
-                    + "Create keys at openrouter.ai/settings/keys.",
-                color: .secondary
-            )
-
-            SettingsRowView(title: "Connection") {
-                HStack(spacing: 8) {
-                    StatusPill(
-                        title: hasAccess ? "Connected" : "Not Connected",
-                        isConnected: hasAccess
-                    )
-
-                    Button("Get Key") {
-                        if let url = URL(string: "https://openrouter.ai/settings/keys") {
-                            NSWorkspace.shared.open(url)
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                }
-            }
-
-            if let error = openRouterService.lastError {
-                let detail = switch error {
-                case .notAuthenticated:
-                    "OpenRouter rejected a key. Remove it and add a valid API key."
-                default:
-                    error.localizedDescription
-                }
-                EmptyStateCard(
-                    systemImage: "exclamationmark.triangle.fill",
-                    title: "Not connected",
-                    message: detail,
-                    tone: .warning
-                )
-            }
-
-            SettingsDivider()
-
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("API Keys")
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                    Spacer()
-                    Button {
-                        isAddingOpenRouterKey = true
-                    } label: {
-                        Label("Add Key", systemImage: "plus")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                }
-
-                VStack(spacing: 0) {
-                    ForEach(Array(openRouterAccountStore.accounts.enumerated()), id: \.element.id) { index, account in
-                        if index > 0 { SettingsDivider() }
-                        ProviderAccountProfileRow(
-                            accountName: account.name,
-                            isDefault: account.isDefault,
-                            isEnabled: account.isEnabled,
-                            accent: MeterBarTheme.openRouterAccent,
-                            pathLabel: "API key",
-                            pathPlaceholder: "sk-or-v1-...",
-                            resolvedPath: "",
-                            defaultPathHelp: nil,
-                            statusPresentation: ProviderAccountConnectionState
-                                .from(
-                                    isEnabled: account.isEnabled,
-                                    isConnected: openRouterService.canAccess(account: account)
-                                )
-                                .statusPresentation,
-                            canMoveUp: index > 0,
-                            canMoveDown: index < openRouterAccountStore.accounts.count - 1,
-                            showsPathField: false,
-                            deleteMessage:
-                                "MeterBar will stop tracking this key and delete it from the Keychain. "
-                                + "The key keeps working on OpenRouter until you revoke it there.",
-                            onEnabledChange: { isEnabled in
-                                openRouterAccountStore.setEnabled(isEnabled, for: account.id)
-                                reconcileProviderAccountSelections()
-                                Task { await dataManager.refreshAll() }
-                            },
-                            onSave: { name, _ in
-                                openRouterAccountStore.updateAccount(id: account.id, name: name)
-                                Task { await dataManager.refreshAll() }
-                            },
-                            onRemove: {
-                                // Eligibility first: a rejected last-enabled
-                                // removal must not have already deleted the
-                                // credential.
-                                guard openRouterAccountStore.canRemoveAccount(id: account.id) else { return }
-                                openRouterService.removeAPIKey(for: account.id)
-                                openRouterAccountStore.removeAccount(id: account.id)
-                                reconcileProviderAccountSelections()
-                                Task { await dataManager.refreshAll() }
-                            },
-                            onMoveUp: { moveOpenRouterKey(at: index, down: false) },
-                            onMoveDown: { moveOpenRouterKey(at: index, down: true) }
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    /// xAI is one subscription read through two sources, so Settings shows one
-    /// connection status; the plan lives in the Overview row above.
-    private var xaiSummary: XAISettingsSummary {
-        XAISettingsSummary(
-            grokConnected: grokAccountStore.enabledAccounts.contains(where: grokService.canAccess(account:)),
-            cursorConnected: cursorService.hasAccess,
-            grokPlan: grokService.subscriptionType,
-            cursorPlan: cursorService.subscriptionType
-        )
-    }
-
-    private var xaiSourcesSection: some View {
-        let summary = xaiSummary
-        return SettingsPanelSection(title: "Connection", logoKind: .xai, color: MeterBarTheme.xaiAccent) {
-            SettingsNotice(
-                text: "MeterBar asks the official Grok CLI for billing data over ACP and reads the Cursor "
-                    + "IDE login for the same subscription. Each app owns sign-in and refresh. Cursor's "
-                    + "encrypted login is decrypted locally in memory; credentials are never cached in plaintext.",
-                color: .secondary
-            )
-
-            SettingsRowView(title: "Connection", detail: summary.sourcesText) {
-                HStack(spacing: 8) {
-                    StatusPill(title: summary.statusTitle, isConnected: summary.isConnected)
-
-                    Button {
-                        refreshProvider(.xai)
-                    } label: {
-                        Label(summary.isConnected ? "Refresh" : "Check again", systemImage: "arrow.clockwise")
-                            .labelStyle(.iconOnly)
-                    }
-                    .buttonStyle(.bordered)
-                    .help(summary.isConnected ? "Refresh" : "Check again")
-                    .disabled(dataManager.isLoading)
-
-                    Button("Install / Sign In") {
-                        if let url = URL(string: "https://x.ai/cli") {
-                            NSWorkspace.shared.open(url)
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                }
-            }
-
-            SettingsRowView(title: "Cursor", detail: "Allow local access to Cursor's saved sign-in") {
-                Button("Connect Cursor") {
-                    isConnectingCursor = true
-                    Task {
-                        defer { isConnectingCursor = false }
-                        let cursor = cursorService
-                        let connected = await Task.detached(priority: .userInitiated) {
-                            cursor.checkAccess(forceRescan: true, mode: .interactive)
-                        }.value
-                        if connected { await dataManager.refresh(service: .xai) }
-                    }
-                }
-                .buttonStyle(.bordered)
-                .disabled(isConnectingCursor || dataManager.isLoading)
-            }
-
-            SettingsNotice(
-                text: "Connect Cursor may ask for access to Cursor Safe Storage in Keychain. Choose Always Allow "
-                    + "to keep future refreshes silent. Background refresh never prompts.",
-                color: .secondary
-            )
-            if let probe = cursorService.credentialProbe, probe != .tokenPresent,
-               probe != .notFound || !summary.isConnected {
-                let report = ProviderReadinessEvaluator.cursor(CursorReadinessInput(
-                    isInstalled: true, database: probe, now: Date()
-                ))
-                if let check = report.checks.first(where: { $0.id == ReadinessCheckID.auth }) {
-                    SettingsNotice(
-                        text: [check.detail, check.recovery].compactMap { $0 }.joined(separator: " "),
-                        color: MeterBarTheme.warning
-                    )
-                }
-            }
-
-            if cursorService.credentialProbe == .tokenPresent, case .notAuthenticated = cursorService.lastError {
-                SettingsNotice(
-                    text: "Cursor rejected its saved sign-in. Open Cursor and sign in again, then refresh.",
-                    color: MeterBarTheme.warning
-                )
-            }
-
-            if !summary.isConnected {
-                SettingsNotice(
-                    text: "Install the Grok CLI and run `grok login`, or sign in to Cursor IDE, then Check Again. "
-                        + "No password or API key is entered in MeterBar.",
-                    color: MeterBarTheme.warning
-                )
-            }
-
-            let grokError = grokService.firstError(for: grokAccountStore.enabledAccounts)
-            if !summary.isConnected, let grokError {
-                SettingsNotice(text: grokError.localizedDescription, color: MeterBarTheme.warning)
-            }
-
-            SettingsDivider()
-
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Grok Accounts")
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                    Spacer()
-                    Button {
-                        isAddingGrokAccount = true
-                    } label: {
-                        Label("Add Account", systemImage: "plus")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                }
-
-                VStack(spacing: 0) {
-                    ForEach(Array(grokAccountStore.accounts.enumerated()), id: \.element.id) { index, account in
-                        if index > 0 { SettingsDivider() }
-                        ProviderAccountProfileRow(
-                            accountName: account.name,
-                            isDefault: account.isDefault,
-                            isEnabled: account.isEnabled,
-                            accent: MeterBarTheme.xaiAccent,
-                            pathLabel: "GROK_HOME",
-                            pathPlaceholder: "Grok home directory",
-                            resolvedPath: GrokHomeDirectory.path(for: account),
-                            defaultPathHelp:
-                                "Defaults to ~/.grok or $GROK_HOME; clear the field to restore that default.",
-                            statusPresentation: ProviderAccountConnectionState
-                                .from(
-                                    isEnabled: account.isEnabled,
-                                    isCLIInstalled: grokService.isCLIInstalled,
-                                    isConnected: grokService.canAccess(account: account)
-                                )
-                                .statusPresentation,
-                            canMoveUp: index > 0,
-                            canMoveDown: index < grokAccountStore.accounts.count - 1,
-                            deleteMessage:
-                                "MeterBar will stop tracking this GROK_HOME. "
-                                + "Files and Grok login data are not deleted.",
-                            onEnabledChange: { isEnabled in
-                                grokAccountStore.setEnabled(isEnabled, for: account.id)
-                                reconcileProviderAccountSelections()
-                                Task { await dataManager.refreshAll() }
-                            },
-                            onSave: { name, homeDirectory in
-                                grokAccountStore.updateAccount(
-                                    id: account.id,
-                                    name: name,
-                                    homeDirectory: homeDirectory
-                                )
-                                Task { await dataManager.refreshAll() }
-                            },
-                            onRemove: {
-                                grokAccountStore.removeAccount(id: account.id)
-                                reconcileProviderAccountSelections()
-                                Task { await dataManager.refreshAll() }
-                            },
-                            onMoveUp: { moveGrokAccount(at: index, down: false) },
-                            onMoveDown: { moveGrokAccount(at: index, down: true) }
-                        )
-                    }
-                }
-            }
-        }
-    }
-
     // MARK: - Derivation
 
     /// Shared with the settings sidebar's health dot, so a provider's row and its
@@ -1040,7 +432,7 @@ struct ProviderSettingsView: View {
         )
     }
 
-    private func refreshProvider(_ service: ServiceType) {
+    func refreshProvider(_ service: ServiceType) {
         Task {
             // Access checks do disk/keychain I/O; a plain Task inherits the
             // main actor here, so hop to a detached task for the check itself.
@@ -1133,30 +525,30 @@ struct ProviderSettingsView: View {
         }
     }
 
-    private func updateClaudeAccount(id: UUID, name: String, configDirectory: String?) {
+    func updateClaudeAccount(id: UUID, name: String, configDirectory: String?) {
         claudeAccountStore.updateAccount(id: id, name: name, configDirectory: configDirectory)
         Task { await dataManager.refreshAll() }
     }
 
-    private func moveClaudeAccount(at index: Int, down: Bool) {
+    func moveClaudeAccount(at index: Int, down: Bool) {
         moveAccount(at: index, down: down, count: claudeAccountStore.accounts.count) {
             claudeAccountStore.moveAccounts(fromOffsets: $0, toOffset: $1)
         }
     }
 
-    private func moveCodexAccount(at index: Int, down: Bool) {
+    func moveCodexAccount(at index: Int, down: Bool) {
         moveAccount(at: index, down: down, count: codexAccountStore.accounts.count) {
             codexAccountStore.moveAccounts(fromOffsets: $0, toOffset: $1)
         }
     }
 
-    private func moveGrokAccount(at index: Int, down: Bool) {
+    func moveGrokAccount(at index: Int, down: Bool) {
         moveAccount(at: index, down: down, count: grokAccountStore.accounts.count) {
             grokAccountStore.moveAccounts(fromOffsets: $0, toOffset: $1)
         }
     }
 
-    private func moveOpenRouterKey(at index: Int, down: Bool) {
+    func moveOpenRouterKey(at index: Int, down: Bool) {
         moveAccount(at: index, down: down, count: openRouterAccountStore.accounts.count) {
             openRouterAccountStore.moveAccounts(fromOffsets: $0, toOffset: $1)
         }
@@ -1187,7 +579,7 @@ struct ProviderSettingsView: View {
         perform(IndexSet(integer: index), destination)
     }
 
-    private func reconnectClaudeAccount(_ account: ClaudeCodeAccount) {
+    func reconnectClaudeAccount(_ account: ClaudeCodeAccount) {
         do {
             try ClaudeCodeReconnectService.openReconnectTerminal(for: account)
         } catch {
@@ -1204,7 +596,7 @@ struct ProviderSettingsView: View {
     /// every call site gets the same result regardless of which provider was
     /// mutated — Claude and Grok call sites used to skip it, which left a
     /// disabled account holding one of the four status-item slots.
-    private func reconcileProviderAccountSelections() {
+    func reconcileProviderAccountSelections() {
         ProviderAccountSelectionReconciler.apply(
             ProviderAccountSelectionAvailability(
                 claudeAccounts: claudeAccountStore.accounts,
@@ -1219,16 +611,16 @@ struct ProviderSettingsView: View {
         )
     }
 
-    private var defaultClaudeAuthState: ClaudeCodeAuthState? {
+    var defaultClaudeAuthState: ClaudeCodeAuthState? {
         dataManager.claudeCodeAccountStates[ClaudeCodeAccount.defaultID] ?? claudeCodeService.authState
     }
 
-    private func claudeAuthState(for account: ClaudeCodeAccount) -> ClaudeCodeAuthState? {
+    func claudeAuthState(for account: ClaudeCodeAccount) -> ClaudeCodeAuthState? {
         dataManager.claudeCodeAccountStates[account.id]
             ?? (account.isDefault ? claudeCodeService.authState : nil)
     }
 
-    private func refreshClaudeAccount(_ account: ClaudeCodeAccount) {
+    func refreshClaudeAccount(_ account: ClaudeCodeAccount) {
         guard refreshingClaudeAccountIDs.insert(account.id).inserted else { return }
         Task { @MainActor in
             defer { refreshingClaudeAccountIDs.remove(account.id) }
