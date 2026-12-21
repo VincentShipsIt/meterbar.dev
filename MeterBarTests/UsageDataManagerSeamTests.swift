@@ -100,7 +100,6 @@ final class UsageDataManagerSeamTests: XCTestCase {
         openRouter: StubOpenRouterProvider? = nil,
         enabled: Set<ServiceType> = [],
         schedulesAutoRefresh: Bool = false,
-        adaptiveNow: @escaping @Sendable () -> Date = { Date() },
         adaptivePowerState: @escaping @Sendable () -> AdaptiveRefreshPowerState = { .unconstrained }
     ) throws -> UsageDataManager {
         let defaults = try cacheDefaults ?? makeDefaults()
@@ -130,7 +129,6 @@ final class UsageDataManagerSeamTests: XCTestCase {
             refreshLockFactory: {
                 WakeLock(lockURL: lockURL, legacyLockURLs: [], holderKind: .app)
             },
-            adaptiveNow: adaptiveNow,
             adaptivePowerState: adaptivePowerState
         )
     }
