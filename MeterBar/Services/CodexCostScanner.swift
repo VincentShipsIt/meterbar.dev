@@ -186,7 +186,8 @@ enum CodexCostScanner {
     ///
     /// A directory that is missing or non-local is a complete answer, not a
     /// failed walk: `archived_sessions/` routinely does not exist, and treating
-    /// that as incomplete would disable pruning forever.
+    /// that as incomplete would disable pruning forever. A directory whose
+    /// existence could not be checked is no answer, so the listing is incomplete.
     nonisolated static func distinctRollouts(
         in directories: [URL],
         modifiedSince: Date? = nil
@@ -197,9 +198,11 @@ enum CodexCostScanner {
         var isComplete = true
 
         for directory in directories {
-            guard CostScanFileSystem.isLocalDirectory(directory) else { continue }
+            guard let listing = CostScanCorpus.listingIfPresent(
+                in: directory,
+                modifiedSince: modifiedSince
+            ) else { continue }
 
-            let listing = CostScanCorpus.listing(in: directory, modifiedSince: modifiedSince)
             unreadableKeys.formUnion(listing.unreadableKeys)
             isComplete = isComplete && listing.isComplete
 

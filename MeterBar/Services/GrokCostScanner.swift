@@ -90,7 +90,7 @@ enum GrokCostScanner {
         var seen: Set<String> = []
         for home in homes {
             let directory = URL(fileURLWithPath: home, isDirectory: true)
-            guard CostScanFileSystem.isLocalDirectory(directory) else { continue }
+            guard CostScanFileSystem.mayHoldLogs(directory) else { continue }
             let sessions = directory.appendingPathComponent("sessions", isDirectory: true)
             guard seen.insert(sessions.standardizedFileURL.path).inserted else { continue }
             roots.append(sessions)
@@ -120,12 +120,11 @@ enum GrokCostScanner {
         var coverage = CostScanCorpusCoverage()
 
         for root in roots {
-            guard CostScanFileSystem.isLocalDirectory(root) else { continue }
-            let listing = CostScanCorpus.listing(
+            guard let listing = CostScanCorpus.listingIfPresent(
                 in: root,
                 modifiedSince: session.listingCutoff,
                 fileNames: ["updates.jsonl"]
-            )
+            ) else { continue }
             coverage.add(listing)
             session.noteListing(listing)
 

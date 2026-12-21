@@ -26,4 +26,12 @@ enum CostScanFileSystem {
         guard stat(url.standardizedFileURL.path, &info) != 0 else { return false }
         return errno != ENOENT && errno != ENOTDIR
     }
+
+    /// Whether a scan has to account for `url`: a local folder to walk, or one
+    /// the system would not say anything about. Dropping the second kind when
+    /// roots are collected would make a locked folder look like one that was
+    /// never there.
+    nonisolated static func mayHoldLogs(_ url: URL) -> Bool {
+        isLocalDirectory(url) || isUncheckable(url)
+    }
 }

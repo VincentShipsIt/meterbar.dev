@@ -43,6 +43,7 @@ nonisolated final class CostScanSession: @unchecked Sendable {
     fileprivate var museCache: CostScanFileCache<MuseFileTotals>
     private var dirtyProviders: Set<CostScanProvider> = []
     private var deferred: Set<CostScanProvider> = []
+    private var incompletelyListed: Set<CostScanProvider> = []
     private var listedFiles = 0
     private var listedBytes: Int64 = 0
     private var processedFiles = 0
@@ -130,6 +131,19 @@ nonisolated final class CostScanSession: @unchecked Sendable {
         lock.lock()
         deferred.insert(provider)
         lock.unlock()
+    }
+
+    /// Providers with logs this scan could not get to: a folder it could not
+    /// list or check, or a transcript it could not stat.
+    ///
+    /// Kept apart from `deferredProviders`, which means "more bytes to read, run
+    /// another slice". Another slice cannot open a locked folder, so this never
+    /// affects `isComplete`. It says the totals are short, not that the scan is
+    /// unfinished.
+    var incompletelyListedProviders: Set<CostScanProvider> {
+        lock.lock()
+        defer { lock.unlock() }
+        return incompletelyListed
     }
 
     /// Publishes listing and read milestones while the slice is still running,
@@ -278,6 +292,11 @@ nonisolated final class CostScanSession: @unchecked Sendable {
     /// files end to end. Skipping the prune leaves the cache a little stale
     /// instead, which the next complete walk cleans up.
     func retain<Payload>(coverage: CostScanCorpusCoverage, provider: CostScanCacheKey<Payload>) {
+        if !coverage.reachedEveryTranscript {
+            lock.lock()
+            incompletelyListed.insert(provider.provider)
+            lock.unlock()
+        }
         guard coverage.isComplete else {
             AppLog.cost.notice(
                 "\(provider.provider.logName, privacy: .public) corpus listing incomplete; skipping cache prune"

@@ -896,6 +896,26 @@ nonisolated struct UsageReport: Sendable {
         let tableNotes: [UsageDataNote]
     }
 
+    private static func incompleteListingNotes(summary: CostSummary) -> [UsageDataNote] {
+        func note(_ totals: CostSummary.IncompleteListing.Totals, id: String, outcome: String) -> UsageDataNote? {
+            let names = summary.incompleteListings.filter { $0.totals == totals }.map(\.provider.displayName)
+            guard !names.isEmpty else { return nil }
+            return UsageDataNote(
+                id: id,
+                severity: .warning,
+                text: "MeterBar couldn't read some \(names.formatted(.list(type: .and))) logs. \(outcome)"
+            )
+        }
+        return [
+            note(
+                .lastComplete,
+                id: "logs-unreadable-last-complete",
+                outcome: "Totals are from the last complete scan and won't update until the logs are readable."
+            ),
+            note(.partial, id: "logs-unreadable-partial", outcome: "Totals may be short.")
+        ].compactMap(\.self)
+    }
+
     private static func dataNotes(
         summary: CostSummary,
         rows: [DailyTokenUsage],
@@ -923,6 +943,8 @@ nonisolated struct UsageReport: Sendable {
                 text: "The last scan didn't finish, so recent totals may be short."
             ))
         }
+
+        notes.append(contentsOf: incompleteListingNotes(summary: summary))
 
         if coveredDays < windowDays {
             notes.append(UsageDataNote(

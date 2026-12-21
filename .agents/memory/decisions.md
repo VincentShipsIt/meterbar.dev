@@ -134,6 +134,14 @@ Against that it buys a new invalidation surface — archive schema drift, a corr
 
 **Accepted 2026-08-13.** Quota APIs do not replace 30-day per-model spend. The local scan lists files by mtime (`cutoff - 36h`) and publishes period totals only. Lifetime is kept on `CostSummary` for cache decode and is no longer filled or shown. Codex `logs_2.sqlite` is not opened for the default scan. The Costs page shows listed file count and bytes while a refresh runs.
 
+## Unreadable logs never lower a total
+
+**Accepted 2026-12-21 (#724).** A log folder or transcript the cost scan cannot list, check, or stat puts its provider in `CostScanSession.incompletelyListedProviders`. That is separate from `deferredProviders` ("more bytes to read"): the scan still completes and no extra slice runs, because another slice cannot open a locked folder.
+
+- The provider keeps its rows from the last completed scan of the same window (`CostSummary.IncompleteListing.totals == .lastComplete`). They stay frozen, new readable usage included, until every folder can be read again.
+- With no complete total to keep, the readable part is shown as `.partial`. It is never published to iCloud and never becomes a later scan's fallback.
+- The Usage page names the affected providers. A background refresh retries at most every 15 minutes unless new transcripts appear.
+
 ## One Usage page, one `UsageReport`
 
 **Accepted 2026-09-29 (#593).** Costs and Optimize were one cached dataset drawn four ways. The dashboard has a single **Usage** page (`DashboardSection.usage`); every figure on it (headline strip, chart, breakdown table, insights, data-quality notes) is cut from one `UsageReport` for the selected window, so no KPI can read the full scan while the picker says 7 days. Accumulation is `Double` (`TokenComposition`), not saturating `Int`.

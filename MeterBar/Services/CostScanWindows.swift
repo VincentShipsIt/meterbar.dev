@@ -325,6 +325,13 @@ nonisolated struct CostScanResult {
     mutating func record(_ provenance: PricingProvenance) {
         pricing.merge(provenance)
     }
+
+    mutating func merge(_ other: CostScanResult) {
+        costs.append(contentsOf: other.costs)
+        dailyUsage.append(contentsOf: other.dailyUsage)
+        hourlyUsage.append(contentsOf: other.hourlyUsage)
+        pricing.merge(other.pricing)
+    }
 }
 
 /// Mutable accumulators threaded through a corpus scan. Bundling these into one

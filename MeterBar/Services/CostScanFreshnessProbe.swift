@@ -76,7 +76,8 @@ nonisolated enum CostScanFreshnessProbe {
     ///
     /// - Returns: `true` when a root holds a file modified after `date`,
     ///   `false` when every root was walked in full and none did, `nil` when
-    ///   a root could not be walked (an unreadable directory) — the caller
+    ///   a root could not be walked (an unreadable directory, or one whose
+    ///   existence could not be checked) — the caller
     ///   cannot tell whether that root is hiding new evidence.
     static func hasNewTranscripts(
         in roots: [URL],
@@ -86,7 +87,10 @@ nonisolated enum CostScanFreshnessProbe {
     ) -> Bool? {
         var sawIncompleteWalk = false
         for root in roots {
-            guard CostScanFileSystem.isLocalDirectory(root) else { continue }
+            guard CostScanFileSystem.isLocalDirectory(root) else {
+                if CostScanFileSystem.isUncheckable(root) { sawIncompleteWalk = true }
+                continue
+            }
             switch walk(
                 root,
                 since: date,
