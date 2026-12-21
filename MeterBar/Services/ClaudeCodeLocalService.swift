@@ -914,12 +914,14 @@ nonisolated struct ClaudeCodeUsageResponse: Codable {
     }
 
     /// Number of banked or weekly rate-limit resets available on this Claude
-    /// account, or `nil` when neither `cedar_ember` nor `juniper_tide` decoded.
+    /// account, or `nil` when neither `cedar_ember` nor `juniper_tide` decoded
+    /// or their combined count does not fit in an `Int`.
     func resetCreditsAvailable(now: Date = Date()) -> Int? {
-        let banked = cedarEmber?.availableCount(now: now)
-        let weeklyFiveHour = juniperTide?.availableCount(now: now)
-        guard banked != nil || weeklyFiveHour != nil else { return nil }
-        return (banked ?? 0) + (weeklyFiveHour ?? 0)
+        let banked = cedarEmber?.availableCount(now: now) ?? .absent
+        let weeklyFiveHour = ClaudeResetCount(juniperTide?.availableCount(now: now))
+        // An overflowed total is discarded rather than clamped: the reset
+        // count is optional metadata and must never cost the usage windows.
+        return banked.adding(weeklyFiveHour).value
     }
 
     /// Maps the Claude `extra_usage`/`spend` payload onto the shared extra-usage status.
@@ -1092,6 +1094,42 @@ nonisolated struct UsageWindow: Codable {
     }
 }
 
+/// A reset count read from one Claude reset block, kept three-state so an
+/// overflowed sum is never mistaken for a block that was simply not sent.
+nonisolated enum ClaudeResetCount: Equatable {
+    /// The block was missing or carried nothing countable.
+    case absent
+    case count(Int)
+    /// Two valid counts summed past `Int.max`. Poisons every later sum.
+    case invalid
+
+    init(_ count: Int?) {
+        self = count.map(ClaudeResetCount.count) ?? .absent
+    }
+
+    /// Checked addition. `.absent` is the identity and `.invalid` is absorbing,
+    /// so the order blocks are folded in never changes the outcome.
+    func adding(_ other: ClaudeResetCount) -> ClaudeResetCount {
+        switch (self, other) {
+        case (.invalid, _), (_, .invalid):
+            return .invalid
+        case (.absent, let rhs):
+            return rhs
+        case (let lhs, .absent):
+            return lhs
+        case let (.count(lhs), .count(rhs)):
+            let (sum, overflowed) = lhs.addingReportingOverflow(rhs)
+            return overflowed ? .invalid : .count(sum)
+        }
+    }
+
+    /// The exact count, or `nil` when absent or invalid.
+    var value: Int? {
+        if case let .count(count) = self { return count }
+        return nil
+    }
+}
+
 /// Claude `cedar_ember` banked rate-limit reset block from
 /// `/api/oauth/usage?cedar_ember=1`. Decodes leniently so unknown or retyped
 /// fields never cost the usage windows alongside it.
@@ -1116,19 +1154,19 @@ nonisolated struct ClaudeCedarEmberStatus: Codable {
         grants = Self.decodeLossyGrants(container, .grants)
     }
 
-    func availableCount(now: Date) -> Int? {
+    func availableCount(now: Date) -> ClaudeResetCount {
         if let total = resetsLeftTotal {
-            return max(0, total)
+            return .count(max(0, total))
         }
         if let left = resetsLeft {
-            return max(0, left)
+            return .count(max(0, left))
         }
         if let activeGrants = persistentGrants ?? grants {
-            return activeGrants.reduce(0) { sum, grant in
-                sum + grant.availableCount(now: now)
+            return activeGrants.reduce(ClaudeResetCount.count(0)) { sum, grant in
+                sum.adding(.count(grant.availableCount(now: now)))
             }
         }
-        return nil
+        return .absent
     }
 
     private static func decodeLossyGrants(
