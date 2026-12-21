@@ -3,11 +3,6 @@ import MeterBarShared
 
 /// Pure Cursor payload decoding and quota mapping; no credentials or I/O.
 nonisolated enum CursorUsageParser {
-    // Last-resort monthly request quota, used only when the API returns no
-    // usable plan quota at all; the resulting limit is marked `isEstimated`.
-    // Static so the pure `mapSummary` mapping can share the same constant.
-    private static let defaultPlanTotal: Double = 500
-
     // Display headroom estimate when no explicit on-demand limit is returned by the API
     private static let onDemandHeadroomMultiplier: Double = 1.5
 
@@ -94,8 +89,8 @@ nonisolated enum CursorUsageParser {
     ///
     /// The plan denominator for the request-count shape comes from the server
     /// (`plan.limit`, else `plan.breakdown`, else the legacy flat
-    /// `plan.total`); only when none is present is the assumed quota
-    /// substituted and flagged `isEstimated`.
+    /// `plan.total`). When none is present the quota is unknown, and the
+    /// account gets no request-count gauge.
     static func metrics(
         _ summaryData: CursorUsageSummaryResponse,
         sandStatus: CursorSandUsageStatusResponse? = nil,
@@ -172,30 +167,22 @@ nonisolated enum CursorUsageParser {
             )
         }
 
-        guard let usedCount = plan?.used else {
-            // Missing counter: zero is not unknown. `observation()` above refuses
-            // this exact shape for the same reason — a renamed or dropped `used`
-            // field (even one that still carries `limit`/`serverQuota`) must not
-            // render as a confident "0 used" gauge. Report no included window at
-            // all rather than invent one.
+        guard let usedCount = plan?.used, let serverQuota = plan?.serverQuota else {
+            // Zero is not unknown, and neither is a guess: without both the
+            // counter and the server's own quota there is no percentage to show.
+            // Report no included window rather than invent either half (#735).
             return UsageMetrics(service: .xai, weeklyLimit: sandLimit, codeReviewLimit: onDemand, lastUpdated: now)
         }
-
-        let planUsed = Double(usedCount)
-        let serverQuota = plan?.serverQuota
-        let planTotalIsEstimated = serverQuota == nil
-        let planTotal = Double(serverQuota ?? Int(defaultPlanTotal))
 
         // Billing-cycle request quota of a legacy plan. Its cadence is the
         // invoice cycle, so it carries the monthly period kind. It is the
         // headline gauge unless the weekly pool exists, in which case it rides
         // as an extra row.
         let requestQuota = UsageLimit(
-            used: planUsed,
-            total: planTotal,
+            used: Double(usedCount),
+            total: Double(serverQuota),
             resetTime: cycle.resetTime,
             windowSeconds: cycle.windowSeconds,
-            isEstimated: planTotalIsEstimated,
             periodKind: .monthly
         )
         return UsageMetrics(

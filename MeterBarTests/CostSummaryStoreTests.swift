@@ -203,15 +203,23 @@ final class CostSummaryStoreTests: XCTestCase {
             try XCTUnwrap(CostSummaryStore.load(currentURL: currentURL, legacyURL: legacyURL)).pricingIsCurrent
         )
 
-        for staleVersion in [nil, CostScanValues.costCacheParserVersion - 1] {
+        let staleStamps: [(key: String, value: Any?)] = [
+            ("parserVersion", nil),
+            ("parserVersion", CostScanValues.costCacheParserVersion - 1),
+            ("priceRevision", nil),
+            ("priceRevision", "0000000000000000")
+        ]
+        for stamp in staleStamps {
+            try CostSummaryStore.save(cache, to: currentURL)
             var object = try XCTUnwrap(
                 JSONSerialization.jsonObject(with: Data(contentsOf: currentURL)) as? [String: Any]
             )
-            object["parserVersion"] = staleVersion
+            XCTAssertNotNil(object[stamp.key], stamp.key)
+            object[stamp.key] = stamp.value
             try JSONSerialization.data(withJSONObject: object).write(to: currentURL)
 
             let loaded = try XCTUnwrap(CostSummaryStore.load(currentURL: currentURL, legacyURL: legacyURL))
-            XCTAssertFalse(loaded.pricingIsCurrent)
+            XCTAssertFalse(loaded.pricingIsCurrent, "\(stamp)")
             XCTAssertEqual(loaded.summary.dailyUsage.first?.inputTokens, 1_000_000)
             XCTAssertEqual(loaded.lastScanDate, day)
         }

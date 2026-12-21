@@ -59,12 +59,35 @@ public struct ResolvedPricing: Equatable, Sendable {
     /// The event predates every entry we have, so it was priced at the oldest
     /// known rate. Surfaced in scan diagnostics rather than failing the scan.
     public let precedesFirstEntry: Bool
+    /// The model's name when the table has no price for it, so another model's
+    /// rate was used. `nil` when the rate is the model's own.
+    public let estimatedModel: String?
 
-    public init(pricing: TokenPricing, effectiveFrom: Date, verifiedOn: String, precedesFirstEntry: Bool) {
+    public init(
+        pricing: TokenPricing,
+        effectiveFrom: Date,
+        verifiedOn: String,
+        precedesFirstEntry: Bool,
+        estimatedModel: String? = nil
+    ) {
         self.pricing = pricing
         self.effectiveFrom = effectiveFrom
         self.verifiedOn = verifiedOn
         self.precedesFirstEntry = precedesFirstEntry
+        self.estimatedModel = estimatedModel
+    }
+
+    /// The same rate, marked as a stand-in for `model`.
+    func estimating(_ model: String?) -> ResolvedPricing {
+        // The name comes from a log file, so it can be anything.
+        let name = String((model ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
+        return ResolvedPricing(
+            pricing: pricing,
+            effectiveFrom: effectiveFrom,
+            verifiedOn: verifiedOn,
+            precedesFirstEntry: precedesFirstEntry,
+            estimatedModel: name.isEmpty ? "Unknown model" : name
+        )
     }
 }
 
@@ -118,22 +141,31 @@ public struct PricingProvenance: Codable, Equatable, Sendable {
     public private(set) var verificationDates: [String]
     /// Events priced at the oldest known rate because they predate the table.
     public private(set) var eventsBeforeFirstEntry: Int
+    /// Models without a price of their own, whose cost uses another model's
+    /// rate. Unique and sorted.
+    public private(set) var estimatedModels: [String]
 
-    public init(verificationDates: [String] = [], eventsBeforeFirstEntry: Int = 0) {
+    public init(
+        verificationDates: [String] = [],
+        eventsBeforeFirstEntry: Int = 0,
+        estimatedModels: [String] = []
+    ) {
         self.verificationDates = Array(Set(verificationDates)).sorted()
         self.eventsBeforeFirstEntry = max(0, eventsBeforeFirstEntry)
+        self.estimatedModels = Array(Set(estimatedModels)).sorted()
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
             verificationDates: try container.decodeIfPresent([String].self, forKey: .verificationDates) ?? [],
-            eventsBeforeFirstEntry: try container.decodeIfPresent(Int.self, forKey: .eventsBeforeFirstEntry) ?? 0
+            eventsBeforeFirstEntry: try container.decodeIfPresent(Int.self, forKey: .eventsBeforeFirstEntry) ?? 0,
+            estimatedModels: try container.decodeIfPresent([String].self, forKey: .estimatedModels) ?? []
         )
     }
 
     public var isEmpty: Bool {
-        verificationDates.isEmpty && eventsBeforeFirstEntry == 0
+        verificationDates.isEmpty && eventsBeforeFirstEntry == 0 && estimatedModels.isEmpty
     }
 
     /// "Rates verified 2026-07-02", or a range when the scan crossed entries
@@ -145,31 +177,49 @@ public struct PricingProvenance: Codable, Equatable, Sendable {
         return first == last ? "Rates verified \(first)" : "Rates verified \(first)–\(last)"
     }
 
-    /// Non-nil only when something was priced at the oldest known rate.
+    /// Non-nil only when some cost is an estimate: it was priced at the oldest
+    /// known rate, or at another model's rate.
     public var diagnosticNote: String? {
-        guard eventsBeforeFirstEntry > 0 else { return nil }
-        let events = eventsBeforeFirstEntry == 1 ? "1 event" : "\(eventsBeforeFirstEntry) events"
-        return "\(events) predate the pricing table and were priced at the oldest known rate."
+        var notes: [String] = []
+        if eventsBeforeFirstEntry > 0 {
+            let events = eventsBeforeFirstEntry == 1 ? "1 event" : "\(eventsBeforeFirstEntry) events"
+            notes.append("\(events) predate the pricing table and were priced at the oldest known rate.")
+        }
+        if !estimatedModels.isEmpty {
+            let named = estimatedModels.prefix(Self.namedModelLimit).joined(separator: ", ")
+            let hidden = estimatedModels.count - Self.namedModelLimit
+            let models = hidden > 0 ? "\(named) and \(hidden) more" : named
+            notes.append("No verified price for \(models), so that cost is an estimate at a similar model's rate.")
+        }
+        return notes.isEmpty ? nil : notes.joined(separator: " ")
     }
 
+    private static let namedModelLimit = 3
+
     public mutating func record(_ resolved: ResolvedPricing) {
-        insert(resolved.verifiedOn)
+        Self.insert(resolved.verifiedOn, into: &verificationDates)
         if resolved.precedesFirstEntry {
             eventsBeforeFirstEntry += 1
+        }
+        if let model = resolved.estimatedModel {
+            Self.insert(model, into: &estimatedModels)
         }
     }
 
     public mutating func merge(_ other: PricingProvenance) {
         for date in other.verificationDates {
-            insert(date)
+            Self.insert(date, into: &verificationDates)
         }
         eventsBeforeFirstEntry += other.eventsBeforeFirstEntry
+        for model in other.estimatedModels {
+            Self.insert(model, into: &estimatedModels)
+        }
     }
 
-    private mutating func insert(_ date: String) {
-        guard !verificationDates.contains(date) else { return }
-        verificationDates.append(date)
-        verificationDates.sort()
+    private static func insert(_ value: String, into values: inout [String]) {
+        guard !values.contains(value) else { return }
+        values.append(value)
+        values.sort()
     }
 }
 
@@ -177,240 +227,39 @@ public struct PricingProvenance: Codable, Equatable, Sendable {
 /// estimates. Every model key maps to date-ranged rates; look-ups take the
 /// event's timestamp so historical sessions keep the price they were billed at.
 ///
-/// Sources:
-///   - Anthropic, checked 2026-07-02 — https://www.anthropic.com/pricing#api
-///   - Anthropic (Opus 4.5 and the Claude 5 models after Fable 5), checked
-///     2026-12-18 — https://platform.claude.com/docs/en/about-claude/pricing
-///     (issue #723)
-///   - OpenAI (Codex CLI slugs), checked 2026-07-02 — https://openai.com/api/pricing/
-///   - OpenAI (admin-usage-API models: `openai-*` keys below), checked
-///     2026-09-08 against each model's own page under
-///     https://developers.openai.com/api/docs/models/ (redirected from
-///     platform.openai.com/docs/pricing) — issue #554. `gpt-4-turbo`,
-///     `gpt-4`, and `gpt-3.5-turbo` predate prompt caching and list no cached
-///     rate on their pages, so their `cacheRead` is set equal to `input`
-///     (no discount) rather than guessed.
-///   - Google (Gemini models run by Antigravity), checked 2026-12-18 —
-///     https://aistudio.google.com/docs/pricing and
-///     https://cloud.google.com/vertex-ai/generative-ai/pricing
-///   - Meta (Muse Code), checked 2026-12-18 —
-///     https://dev.meta.ai/products/meta-model-api. `muse-spark-1.3` and
-///     `muse-wonder-1.0-contributor` have no verified price, so they are absent
-///     and stay unpriced.
+/// The rates, their sources and their verification dates live in
+/// `Resources/model-pricing.json`; this type decides which row a model name
+/// uses. In that file:
 ///
-/// The seeded entries are deliberately open-ended backwards: we never verified
-/// what these models cost before that check, and inventing effective dates
-/// would mis-price old sessions while looking authoritative. When a rate
-/// changes, append a dated entry — costs before its `effectiveFrom` stay put.
+///   - An entry without `from` is open-ended backwards. We never verified what
+///     the model cost before that check, and an invented date would mis-price
+///     old sessions while looking authoritative.
+///   - When a rate changes, append an entry with the day it changed. Costs
+///     before that day stay put.
+///   - `openai-*` rows price the model names the OpenAI admin usage API
+///     reports. `codex` and `gpt-*` rows price Codex CLI's own slugs.
+///   - A model without a verified price is left out, never set to zero.
 public enum ModelPricing {
-    /// Day the seeded Anthropic/Codex entries were checked against the
-    /// pricing pages above.
-    private static let seedVerification = "2026-07-02"
-    /// Day the seeded OpenAI admin-usage-API entries (`openai-*` keys) were
-    /// checked against their model pages (issue #554).
-    private static let openAIVerification = "2026-09-08"
-    /// Day the Opus 4.5 and Claude 5 entries were checked (issue #723).
-    private static let claude5Verification = "2026-12-18"
-    /// Day the Gemini and Muse entries were checked against the pages above.
-    private static let geminiVerification = "2026-12-18"
-    private static let museVerification = "2026-12-18"
-    /// Google starts billing Gemini 4 cache writes, at 1.25x input, on this day.
-    /// Before it no write rate is listed, so earlier entries carry 0.
-    private static let geminiCacheWriteStart = DatedTokenPricing.utcDay(2027, 1, 12)
+    /// The prices in use: the bundled file, or a newer accepted download.
+    public static var activeTable: ModelPriceTable { ActiveModelPrices.current }
 
-    private static let table: [String: PricingSchedule] = [
-        // `claude-sonnet`, `claude-opus` and `claude-haiku` hold the rates of
-        // retired generations. `retiredClaudeKeys` names the versions they cover.
-        "claude-sonnet": .constant(
-            TokenPricing(input: 3.0, output: 15.0, cacheCreation: 3.75, cacheRead: 0.30),
-            verifiedOn: seedVerification),
-        "claude-opus": .constant(
-            TokenPricing(input: 15.0, output: 75.0, cacheCreation: 18.75, cacheRead: 1.50),
-            verifiedOn: seedVerification),
-        "claude-haiku": .constant(
-            TokenPricing(input: 0.25, output: 1.25, cacheCreation: 0.30, cacheRead: 0.03),
-            verifiedOn: seedVerification),
-        "claude-fable-5": .constant(
-            TokenPricing(input: 10.0, output: 50.0, cacheCreation: 12.5, cacheRead: 1.0, cacheCreationOneHour: 20.0),
-            verifiedOn: seedVerification),
-        "claude-fable-5-1": .constant(
-            TokenPricing(input: 10.0, output: 50.0, cacheCreation: 12.5, cacheRead: 0.25, cacheCreationOneHour: 20.0),
-            verifiedOn: claude5Verification),
-        "claude-fable-5-2": .constant(
-            TokenPricing(input: 8.0, output: 40.0, cacheCreation: 10.0, cacheRead: 0.20, cacheCreationOneHour: 16.0),
-            verifiedOn: claude5Verification),
-        "claude-opus-5-5": .constant(
-            TokenPricing(input: 4.0, output: 20.0, cacheCreation: 5.0, cacheRead: 0.20, cacheCreationOneHour: 8.0),
-            verifiedOn: claude5Verification),
-        "claude-opus-5": .constant(
-            TokenPricing(input: 5.0, output: 25.0, cacheCreation: 6.25, cacheRead: 0.50, cacheCreationOneHour: 10.0),
-            verifiedOn: claude5Verification),
-        "claude-opus-4-8": .constant(
-            TokenPricing(input: 5.0, output: 25.0, cacheCreation: 6.25, cacheRead: 0.50, cacheCreationOneHour: 10.0),
-            verifiedOn: seedVerification),
-        "claude-opus-4-7": .constant(
-            TokenPricing(input: 5.0, output: 25.0, cacheCreation: 6.25, cacheRead: 0.50, cacheCreationOneHour: 10.0),
-            verifiedOn: seedVerification),
-        "claude-opus-4-6": .constant(
-            TokenPricing(input: 5.0, output: 25.0, cacheCreation: 6.25, cacheRead: 0.50, cacheCreationOneHour: 10.0),
-            verifiedOn: seedVerification),
-        "claude-opus-4-5": .constant(
-            TokenPricing(input: 5.0, output: 25.0, cacheCreation: 6.25, cacheRead: 0.50, cacheCreationOneHour: 10.0),
-            verifiedOn: claude5Verification),
-        "claude-sonnet-5-5": .constant(
-            TokenPricing(input: 2.0, output: 10.0, cacheCreation: 2.5, cacheRead: 0.10, cacheCreationOneHour: 4.0),
-            verifiedOn: claude5Verification),
-        "claude-sonnet-5": .constant(
-            TokenPricing(input: 2.0, output: 10.0, cacheCreation: 2.5, cacheRead: 0.20, cacheCreationOneHour: 4.0),
-            verifiedOn: claude5Verification),
-        "claude-sonnet-4-6": .constant(
-            TokenPricing(input: 3.0, output: 15.0, cacheCreation: 3.75, cacheRead: 0.30, cacheCreationOneHour: 6.0),
-            verifiedOn: seedVerification),
-        "claude-sonnet-4-5": .constant(
-            TokenPricing(input: 3.0, output: 15.0, cacheCreation: 3.75, cacheRead: 0.30, cacheCreationOneHour: 6.0),
-            verifiedOn: seedVerification),
-        "claude-sonnet-4": .constant(
-            TokenPricing(input: 3.0, output: 15.0, cacheCreation: 3.75, cacheRead: 0.30, cacheCreationOneHour: 6.0),
-            verifiedOn: seedVerification),
-        // Prompts up to 100K tokens. `longPromptTiers` has the rate above that.
-        "claude-haiku-5-5": .constant(
-            TokenPricing(input: 0.10, output: 0.50, cacheCreation: 0.125, cacheRead: 0.01, cacheCreationOneHour: 0.20),
-            verifiedOn: claude5Verification),
-        "claude-haiku-4-5": .constant(
-            TokenPricing(input: 1.0, output: 5.0, cacheCreation: 1.25, cacheRead: 0.10, cacheCreationOneHour: 2.0),
-            verifiedOn: seedVerification),
-        "codex": .constant(
-            TokenPricing(input: 1.25, output: 10.0, cacheCreation: 0, cacheRead: 0.125),
-            verifiedOn: seedVerification),
-        // Every published Codex slug currently bills at the base `codex` rate.
-        // They are listed anyway so a future per-slug divergence is a one-line
-        // table edit instead of re-plumbing the lookup.
-        "gpt-5.6-sol": .constant(
-            TokenPricing(input: 1.25, output: 10.0, cacheCreation: 0, cacheRead: 0.125),
-            verifiedOn: seedVerification),
-        "gpt-5.6-terra": .constant(
-            TokenPricing(input: 1.25, output: 10.0, cacheCreation: 0, cacheRead: 0.125),
-            verifiedOn: seedVerification),
-        "gpt-5.6-luna": .constant(
-            TokenPricing(input: 1.25, output: 10.0, cacheCreation: 0, cacheRead: 0.125),
-            verifiedOn: seedVerification),
-        "default": .constant(
-            TokenPricing(input: 3.0, output: 15.0, cacheCreation: 3.75, cacheRead: 0.30),
-            verifiedOn: seedVerification),
-        // OpenAI admin-usage-API models (issue #554) — distinct keys from the
-        // `codex`/`gpt-5.6-*` rows above, which price Codex CLI's own slugs,
-        // not the raw model names the org usage API reports. OpenAI's usage
-        // API has no cache-write charge, so `cacheCreation` is always 0.
-        "openai-gpt-4o-mini": .constant(
-            TokenPricing(input: 0.15, output: 0.60, cacheCreation: 0, cacheRead: 0.075),
-            verifiedOn: openAIVerification),
-        "openai-gpt-4o": .constant(
-            TokenPricing(input: 2.50, output: 10.0, cacheCreation: 0, cacheRead: 1.25),
-            verifiedOn: openAIVerification),
-        "openai-gpt-4.1-mini": .constant(
-            // Cached input is 75% off for the gpt-4.1 family, not the 50%
-            // uniform discount the pre-#554 local table guessed.
-            TokenPricing(input: 0.40, output: 1.60, cacheCreation: 0, cacheRead: 0.10),
-            verifiedOn: openAIVerification),
-        "openai-gpt-4.1": .constant(
-            TokenPricing(input: 2.0, output: 8.0, cacheCreation: 0, cacheRead: 0.50),
-            verifiedOn: openAIVerification),
-        "openai-o1-mini": .constant(
-            TokenPricing(input: 1.10, output: 4.40, cacheCreation: 0, cacheRead: 0.55),
-            verifiedOn: openAIVerification),
-        "openai-o1": .constant(
-            TokenPricing(input: 15.0, output: 60.0, cacheCreation: 0, cacheRead: 7.5),
-            verifiedOn: openAIVerification),
-        "openai-o3-mini": .constant(
-            TokenPricing(input: 1.10, output: 4.40, cacheCreation: 0, cacheRead: 0.55),
-            verifiedOn: openAIVerification),
-        "openai-gpt-4-turbo": .constant(
-            // No cached-input tier on this model's pricing page — billed at
-            // the full input rate rather than an invented discount.
-            TokenPricing(input: 10.0, output: 30.0, cacheCreation: 0, cacheRead: 10.0),
-            verifiedOn: openAIVerification),
-        "openai-gpt-4": .constant(
-            TokenPricing(input: 30.0, output: 60.0, cacheCreation: 0, cacheRead: 30.0),
-            verifiedOn: openAIVerification),
-        "openai-gpt-3.5": .constant(
-            TokenPricing(input: 0.50, output: 1.50, cacheCreation: 0, cacheRead: 0.50),
-            verifiedOn: openAIVerification),
-        // Fallback for an OpenAI admin-usage model matching none of the keys
-        // above — same rate the pre-#554 local table used as its default
-        // (gpt-4o's rate, the family's long-standing flagship). `isKnownOpenAIModel`
-        // is what actually drives the "unverified" marker shown to the user;
-        // this row only keeps the estimate roughly in the right neighborhood.
-        "openai-default": .constant(
-            TokenPricing(input: 2.50, output: 10.0, cacheCreation: 0, cacheRead: 1.25),
-            verifiedOn: openAIVerification),
-        // Gemini output rates include thinking tokens.
-        "gemini-4-neon": gemini([
-            (.distantPast, TokenPricing(input: 3.0, output: 15.0, cacheCreation: 0, cacheRead: 0.15)),
-            (geminiCacheWriteStart, TokenPricing(input: 3.0, output: 15.0, cacheCreation: 3.75, cacheRead: 0.15))
-        ]),
-        "gemini-4-hydrogen": gemini([
-            (.distantPast, TokenPricing(input: 1.5, output: 7.5, cacheCreation: 0, cacheRead: 0.075)),
-            (geminiCacheWriteStart, TokenPricing(input: 1.5, output: 7.5, cacheCreation: 1.875, cacheRead: 0.075))
-        ]),
-        "gemini-4-carbon": gemini([
-            (.distantPast, TokenPricing(input: 2.0, output: 10.0, cacheCreation: 0, cacheRead: 0.10)),
-            (DatedTokenPricing.utcDay(2026, 12, 1),
-             TokenPricing(input: 4.0, output: 20.0, cacheCreation: 0, cacheRead: 0.20)),
-            (geminiCacheWriteStart, TokenPricing(input: 4.0, output: 20.0, cacheCreation: 5.0, cacheRead: 0.20))
-        ]),
-        "gemini-helium": gemini([
-            (.distantPast, TokenPricing(input: 1.5, output: 7.5, cacheCreation: 0, cacheRead: 0.075))
-        ]),
-        "gemini-3.8-flash": geminiFlash,
-        "gemini-3.7-flash": geminiFlash,
-        "gemini-3.6-flash": geminiFlash,
-        "gemini-3.5-flash": gemini([
-            (.distantPast, TokenPricing(input: 1.5, output: 9.0, cacheCreation: 0, cacheRead: 0.15))
-        ]),
-        "muse-wonder-1.0": .constant(
-            TokenPricing(input: 4.0, output: 20.0, cacheCreation: 0, cacheRead: 0.20),
-            verifiedOn: museVerification)
-    ]
-
-    /// A second rate for requests whose prompt is longer than `threshold`.
-    private struct LongPromptTier {
-        let threshold: Int
-        let schedule: PricingSchedule
+    /// Prices everything in this process from `table` on. The caller has
+    /// already run `ModelPriceTable.validateUpdate(over:now:)`.
+    public static func activate(_ table: ModelPriceTable) {
+        ActiveModelPrices.replace(with: table)
     }
 
-    private static let longPromptTiers: [String: LongPromptTier] = [
-        "claude-haiku-5-5": LongPromptTier(
-            threshold: 100_000,
-            schedule: .constant(
-                TokenPricing(
-                    input: 0.50, output: 2.50, cacheCreation: 0.625, cacheRead: 0.05, cacheCreationOneHour: 1.0),
-                verifiedOn: claude5Verification))
-    ]
-
-    /// Gemini 3.6, 3.7 and 3.8 Flash share one price and one dated change.
-    private static let geminiFlash = gemini([
-        (.distantPast, TokenPricing(input: 0.75, output: 3.75, cacheCreation: 0, cacheRead: 0.075)),
-        (DatedTokenPricing.utcDay(2027, 1, 1),
-         TokenPricing(input: 1.5, output: 7.5, cacheCreation: 0, cacheRead: 0.15))
-    ])
-
-    private static func gemini(_ entries: [(effectiveFrom: Date, pricing: TokenPricing)]) -> PricingSchedule {
-        PricingSchedule(entries.map {
-            DatedTokenPricing(effectiveFrom: $0.effectiveFrom, verifiedOn: geminiVerification, pricing: $0.pricing)
-        })
-    }
-
-    /// Verification dates of the shipped table itself — what the UI and CLI show
+    /// Verification dates of the table itself — what the UI and CLI show
     /// before a scan has recorded which entries it actually used.
-    public static let tableProvenance = PricingProvenance(
-        verificationDates: table.values.flatMap { $0.entries.map(\.verifiedOn) }
-    )
+    public static var tableProvenance: PricingProvenance {
+        PricingProvenance(verificationDates: activeTable.schedules.values.flatMap { $0.entries.map(\.verifiedOn) })
+    }
 
     /// Diagnostic seam for the cross-target contract test.
-    public static var tableKeys: [String] { table.keys.sorted() }
+    public static var tableKeys: [String] { activeTable.schedules.keys.sorted() }
 
     /// Diagnostic seam for the cross-target contract test.
-    public static func schedule(forKey key: String) -> PricingSchedule? { table[key] }
+    public static func schedule(forKey key: String) -> PricingSchedule? { activeTable.schedules[key] }
 
     public static var codex: TokenPricing {
         codex(for: nil)
@@ -423,9 +272,9 @@ public enum ModelPricing {
     }
 
     public static func resolveCodex(for model: String?, at timestamp: Date = Date()) -> ResolvedPricing {
-        guard let model else { return resolve(key: "codex", at: timestamp) }
-        let normalized = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return resolve(key: table[normalized] != nil ? normalized : "codex", at: timestamp)
+        let normalized = model?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        guard hasRow(normalized) else { return resolve(key: "codex", at: timestamp).estimating(model) }
+        return resolve(key: normalized, at: timestamp)
     }
 
     public static func claude(for model: String?, at timestamp: Date = Date()) -> TokenPricing {
@@ -444,20 +293,24 @@ public enum ModelPricing {
     /// model. A version of a known family without its own row (`claude-opus-6`)
     /// uses that family's newest verified rate, the closest guess for a new
     /// release; it never falls back to a retired generation. A name outside
-    /// every family uses the `default` rate. `isKnownClaudeModel` tells an
-    /// estimate from a verified rate.
+    /// every family uses the `default` rate. Both are marked with
+    /// `estimatedModel`; `isKnownClaudeModel` answers the same question alone.
     public static func resolveClaude(
         for model: String?,
         at timestamp: Date = Date(),
         promptTokens: Int? = nil
     ) -> ResolvedPricing {
-        resolveClaude(key: claudeKey(for: model), at: timestamp, promptTokens: promptTokens)
+        if let key = model.flatMap(knownClaudeKey(for:)) {
+            return resolveClaude(key: key, at: timestamp, promptTokens: promptTokens)
+        }
+        return resolveClaude(key: estimatedClaudeKey(for: model), at: timestamp, promptTokens: promptTokens)
+            .estimating(model.map(normalizeClaudeModel))
     }
 
     private static func resolveClaude(key: String, at timestamp: Date, promptTokens: Int?) -> ResolvedPricing {
         if let promptTokens,
-           let tier = longPromptTiers[key],
-           promptTokens > tier.threshold,
+           let tier = activeTable.longPromptTiers[key],
+           promptTokens > tier.aboveTokens,
            let resolved = tier.schedule.resolve(at: timestamp) {
             return resolved
         }
@@ -522,21 +375,18 @@ public enum ModelPricing {
         "claude-haiku-3-5": "claude-haiku"
     ]
 
-    /// Model name → table key. Split out from the rate lookup so routing stays
-    /// one decision and every key resolves through the same dated path.
-    private static func claudeKey(for model: String?) -> String {
+    /// The row that prices a model without a row of its own.
+    private static func estimatedClaudeKey(for model: String?) -> String {
         guard let model else { return "claude-sonnet" }
-        if let key = knownClaudeKey(for: model) { return key }
         if let family = claudeVersion(in: model)?.family, let newest = newestClaudeKeys[family] { return newest }
-        let normalized = normalizeClaudeModel(model)
-        return table[normalized] != nil ? normalized : "default"
+        return "default"
     }
 
     /// The table key of a Claude version with a verified rate, or `nil`.
     private static func knownClaudeKey(for model: String) -> String? {
         guard let parsed = claudeVersion(in: model), !parsed.version.isEmpty else { return nil }
         let key = (["claude", parsed.family] + parsed.version).joined(separator: "-")
-        return retiredClaudeKeys[key] ?? (table[key] != nil ? key : nil)
+        return retiredClaudeKeys[key] ?? (hasRow(key) ? key : nil)
     }
 
     /// Reads the family and version from a model name. Whole numbers are
@@ -573,7 +423,10 @@ public enum ModelPricing {
     }
 
     public static func resolveOpenAI(for model: String?, at timestamp: Date = Date()) -> ResolvedPricing {
-        resolve(key: openAIKey(for: model) ?? "openai-default", at: timestamp)
+        guard let key = openAIKey(for: model) else {
+            return resolve(key: "openai-default", at: timestamp).estimating(model)
+        }
+        return resolve(key: key, at: timestamp)
     }
 
     /// `true` when `model` matched a specific `openai-*` entry rather than
@@ -600,23 +453,15 @@ public enum ModelPricing {
     /// admin-usage-API model names are ambiguous under substring matching in
     /// list order — `"gpt-4"` is a prefix of `"gpt-4o"`, `"gpt-4.1"`, and
     /// `"gpt-4-turbo"` — the exact defect class that mispriced Anthropic's
-    /// Opus 4 before #537. Every recognized slug is normalized, then looked
-    /// up with `switch` equality; nothing here is matched with `.contains`.
+    /// Opus 4 before #537. The normalized slug has to equal a row's name;
+    /// nothing here is matched with `.contains`.
     private static func openAIKey(for model: String?) -> String? {
         guard let model else { return nil }
-        switch normalizeOpenAIModel(model) {
-        case "gpt-4o-mini": return "openai-gpt-4o-mini"
-        case "gpt-4o": return "openai-gpt-4o"
-        case "gpt-4.1-mini": return "openai-gpt-4.1-mini"
-        case "gpt-4.1": return "openai-gpt-4.1"
-        case "o1-mini": return "openai-o1-mini"
-        case "o1": return "openai-o1"
-        case "o3-mini": return "openai-o3-mini"
-        case "gpt-4-turbo": return "openai-gpt-4-turbo"
-        case "gpt-4": return "openai-gpt-4"
-        case "gpt-3.5-turbo", "gpt-3.5": return "openai-gpt-3.5"
-        default: return nil
-        }
+        let normalized = normalizeOpenAIModel(model)
+        // `openai-default` prices the names that have no row. It is not a model.
+        guard normalized != "default" else { return nil }
+        let key = "openai-" + (normalized == "gpt-3.5-turbo" ? "gpt-3.5" : normalized)
+        return hasRow(key) ? key : nil
     }
 
     // MARK: - Antigravity and Muse Code models (issue #716)
@@ -643,7 +488,7 @@ public enum ModelPricing {
             }
         }
         guard normalized.hasPrefix("gemini-") else { return nil }
-        return table[normalized]?.resolve(at: timestamp)
+        return schedule(forKey: normalized)?.resolve(at: timestamp)
     }
 
     /// The rate for a Muse Code model, or `nil` when no verified price exists.
@@ -651,7 +496,7 @@ public enum ModelPricing {
         guard let model else { return nil }
         let normalized = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard normalized.hasPrefix("muse-") else { return nil }
-        return table[normalized]?.resolve(at: timestamp)
+        return schedule(forKey: normalized)?.resolve(at: timestamp)
     }
 
     /// Strips the reasoning effort and then the `tiered` marker, neither of
@@ -668,13 +513,17 @@ public enum ModelPricing {
     }
 
     private static func resolve(key: String, at timestamp: Date) -> ResolvedPricing {
-        table[key]?.resolve(at: timestamp) ?? fallbackResolution
+        schedule(forKey: key)?.resolve(at: timestamp) ?? fallbackResolution
     }
 
+    private static func hasRow(_ key: String) -> Bool { schedule(forKey: key) != nil }
+
+    /// Only for a table without its `default`, `codex` or `openai-default` row,
+    /// which `validateUpdate` refuses. Still an estimate, never zero.
     private static let fallbackResolution = ResolvedPricing(
         pricing: TokenPricing(input: 3.0, output: 15.0, cacheCreation: 3.75, cacheRead: 0.30),
         effectiveFrom: .distantPast,
-        verifiedOn: seedVerification,
+        verifiedOn: "2026-07-02",
         precedesFirstEntry: false
     )
 }

@@ -1,4 +1,5 @@
 import Foundation
+import MeterBarShared
 
 /// What one transcript contributed, and where to pick its reading back up.
 ///
@@ -136,6 +137,11 @@ nonisolated struct CostScanFileCache<Payload: Codable & Sendable>: Codable, Send
 
     var schemaVersion = CostScanFileCache.currentSchemaVersion
     var parserVersion = CostScanValues.costCacheParserVersion
+    /// Records hold dollar amounts, so they are only good for the prices they
+    /// were computed with. Read when the cache is created, before anything is
+    /// priced: if the prices change during a scan, the saved cache keeps the old
+    /// revision and the next load drops it.
+    var priceRevision = ModelPricing.activeTable.revision
     var timeZoneIdentifier = TimeZone.current.identifier
     var records: [String: CostScanFileRecord<Payload>] = [:]
 }
@@ -328,6 +334,7 @@ nonisolated struct CostScanCacheStore: Sendable {
               let cache = try? decoder.decode(CostScanFileCache<Payload>.self, from: data),
               cache.schemaVersion == CostScanFileCache<Payload>.currentSchemaVersion,
               cache.parserVersion == CostScanValues.costCacheParserVersion,
+              cache.priceRevision == ModelPricing.activeTable.revision,
               cache.timeZoneIdentifier == TimeZone.current.identifier else {
             // A cache from a future or unreadable build is dropped, not
             // migrated: a full re-scan is slow, but a mis-decoded offset would

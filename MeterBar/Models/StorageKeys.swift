@@ -244,4 +244,12 @@ nonisolated enum StorageKeys {
     static let publicProfilePendingDeletions = "PublicProfilePendingDeletions"
     /// A requested reset awaiting confirmed deletion and a stored replacement key.
     static let publicProfileResetPending = "PublicProfileResetPending"
+
+    // MARK: - Model price data (#735)
+
+    /// Whether the app may download newer model prices. Missing means on.
+    static let modelPriceUpdatesEnabled = "ModelPriceUpdatesEnabled"
+    /// When the last download was attempted, used to cap it at once per day.
+    /// Missing means never.
+    static let modelPriceLastCheckAt = "ModelPriceLastCheckAt"
 }

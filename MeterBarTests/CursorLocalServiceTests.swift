@@ -106,7 +106,7 @@ final class CursorLocalServiceTests: XCTestCase {
     }
 
     func testMapSummaryTreatsAllNonPositiveBreakdownPartsAsAbsent() throws {
-        // Nothing positive left to sum, so the estimate stands in rather than a
+        // Nothing positive left to sum, so the quota is unknown rather than a
         // zero or negative denominator.
         let json = """
         {
@@ -115,9 +115,7 @@ final class CursorLocalServiceTests: XCTestCase {
           }
         }
         """
-        let metrics = CursorUsageParser.metrics(try decodeSummary(json))
-        XCTAssertEqual(metrics.weeklyLimit?.total, 500)
-        XCTAssertEqual(metrics.weeklyLimit?.isEstimated, true)
+        XCTAssertNil(CursorUsageParser.metrics(try decodeSummary(json)).weeklyLimit)
     }
 
     func testMapSummaryHonorsLegacyFlatPlanTotal() throws {
@@ -131,21 +129,18 @@ final class CursorLocalServiceTests: XCTestCase {
         XCTAssertEqual(metrics.weeklyLimit?.isEstimated, false)
     }
 
-    func testMapSummarySubstitutesDefaultPlanTotalWhenMissing() throws {
-        // When the API omits every quota field, the assumed monthly quota (500)
-        // is used and flagged as estimated.
+    func testMapSummaryReportsNoQuotaWhenTheServerOmitsIt() throws {
+        // Issue #735: this used to show a guessed 500-request quota.
         let json = """
         { "individualUsage": { "plan": { "used": 50 } } }
         """
         let metrics = CursorUsageParser.metrics(try decodeSummary(json))
-        XCTAssertEqual(metrics.weeklyLimit?.used, 50)
-        XCTAssertEqual(metrics.weeklyLimit?.total, 500)
-        XCTAssertEqual(metrics.weeklyLimit?.isEstimated, true)
+        XCTAssertNil(metrics.weeklyLimit)
+        XCTAssertTrue(metrics.additionalLimits.isEmpty)
     }
 
     func testMapSummaryTreatsZeroQuotaFieldsAsAbsent() throws {
-        // A zeroed plan block carries no usable denominator; substituting the
-        // estimate beats dividing by zero.
+        // A zeroed plan block carries no usable denominator.
         let json = """
         {
           "individualUsage": {
@@ -153,9 +148,7 @@ final class CursorLocalServiceTests: XCTestCase {
           }
         }
         """
-        let metrics = CursorUsageParser.metrics(try decodeSummary(json))
-        XCTAssertEqual(metrics.weeklyLimit?.total, 500)
-        XCTAssertEqual(metrics.weeklyLimit?.isEstimated, true)
+        XCTAssertNil(CursorUsageParser.metrics(try decodeSummary(json)).weeklyLimit)
     }
 
     func testMapSummaryOmitsOnDemandLimitWhenOnDemandDisabled() throws {
@@ -233,19 +226,19 @@ final class CursorLocalServiceTests: XCTestCase {
         XCTAssertEqual(metrics.weeklyLimit?.isEstimated, false)
     }
 
-    func testMapSummaryEstimatesTeamQuotaWhenDenominatorMissing() throws {
+    func testMapSummaryReportsNoTeamQuotaWhenDenominatorMissing() throws {
         let json = """
         {
           "teamUsage": {
-            "plan": { "used": 85 }
+            "plan": { "used": 85 },
+            "onDemand": { "used": 18, "limit": 60, "enabled": true }
           }
         }
         """
         let metrics = CursorUsageParser.metrics(try decodeSummary(json))
 
-        XCTAssertEqual(metrics.weeklyLimit?.used, 85)
-        XCTAssertEqual(metrics.weeklyLimit?.total, 500)
-        XCTAssertEqual(metrics.weeklyLimit?.isEstimated, true)
+        XCTAssertNil(metrics.weeklyLimit)
+        XCTAssertEqual(metrics.codeReviewLimit?.total, 60, "What the server did report stays")
     }
 
     func testMapSummaryPrefersIndividualUsageWhenBothShapesHavePlanCounters() throws {

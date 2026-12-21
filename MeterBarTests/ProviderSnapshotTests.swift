@@ -146,6 +146,24 @@ final class ProviderSnapshotTests: XCTestCase {
         XCTAssertNotEqual(ProviderCardPresentation.statusText(for: snapshot), "Idle")
     }
 
+    /// Cursor answered without a quota (#735). "Waiting for refresh" would
+    /// promise a number that is not coming.
+    func testXAIReadingWithoutAnyLimitSaysSoInsteadOfWaiting() {
+        for accounts in [[GrokAccount.defaultAccount], []] {
+            var input = makeInput(
+                metrics: [.xai: UsageMetrics(service: .xai, lastUpdated: Date())],
+                grokAccounts: accounts,
+                enabledServices: [.xai]
+            )
+            input.cursorHasAccess = true
+            XCTAssertEqual(ProviderSnapshotBuilder.snapshots(input).map(\.emptyDetail), ["No quota limit reported"])
+        }
+
+        var unread = makeInput(enabledServices: [.xai])
+        unread.cursorHasAccess = true
+        XCTAssertEqual(ProviderSnapshotBuilder.snapshots(unread).map(\.emptyDetail), ["Waiting for refresh"])
+    }
+
     // MARK: - Codex empty-state honesty (issue #304)
 
     /// A signed-in custom `CODEX_HOME` profile with no metrics yet is waiting on

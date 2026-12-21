@@ -382,6 +382,19 @@ needs no conversion. When EUR is selected, MeterBar refreshes the official ECB
 reference rate daily and keeps the last successful quote offline. The refresh
 sends no usage or cost data; it only requests the ECB's public daily rate feed.
 
+### Model prices
+
+Estimated costs use a price list that ships with the app, so they work offline.
+At most once a day, right before a cost scan, MeterBar also downloads the current
+copy of [that list](Packages/MeterBarShared/Sources/MeterBarShared/Resources/model-pricing.json)
+from this repository on `raw.githubusercontent.com`. The request carries no
+identifier, sign-in, usage or cost data. A download that fails, or that contains
+a price that looks wrong, is ignored and the last good list stays in use. Turn it
+off under **Settings → Costs → Model Prices**.
+
+A model with no price of its own is estimated at its provider's default rate, and
+the Usage tab and `meterbar cost --json` name those models.
+
 ## CLI Tool
 
 MeterBar includes a command-line tool for scripts and automation.
@@ -489,7 +502,10 @@ Claude Code usage reads the authenticated `/api/oauth/usage` endpoint — the sa
   for the last 7 days to a random `meterbar.dev/u/<id>` link, and refreshes it while it is on.
   Turning it off, or resetting the link, deletes the published copy. It never includes your name, email,
   account names, folders, project names, or credentials ([contract](docs/public-profile-contract.md)).
-- No data is sent beyond providers' own usage endpoints by default. An explicitly
+- By default MeterBar downloads its model price list from this public GitHub repository at most
+  once a day. Like any download it shows GitHub your IP address; it sends no identifier, sign-in,
+  usage or cost data. Turn it off in Settings → Costs.
+- No usage data is sent beyond providers' own usage endpoints by default. An explicitly
   enabled webhook sends only the documented quota event fields to the URL the
   user configured; credentials and config paths are never included.
 - `meterbar serve` is opt-in, read-only, loopback-bound by default, and token-gated.

@@ -1,0 +1,264 @@
+{
+  "schemaVersion": 1,
+  "asOf": "2026-12-18",
+  "unit": "USD per million tokens",
+  "sources": [
+    {"covers": "Claude models verified 2026-07-02", "url": "https://www.anthropic.com/pricing#api"},
+    {"covers": "Claude models verified 2026-12-18", "url": "https://platform.claude.com/docs/en/about-claude/pricing"},
+    {"covers": "Codex CLI models", "url": "https://openai.com/api/pricing/"},
+    {"covers": "OpenAI API models (openai-*), each on its own page", "url": "https://developers.openai.com/api/docs/models/"},
+    {"covers": "Gemini models. Output includes thinking tokens", "url": "https://aistudio.google.com/docs/pricing"},
+    {"covers": "Gemini models", "url": "https://cloud.google.com/vertex-ai/generative-ai/pricing"},
+    {"covers": "Muse models. muse-spark-1.3 and muse-wonder-1.0-contributor have no verified price, so they are absent", "url": "https://dev.meta.ai/products/meta-model-api"}
+  ],
+  "models": {
+    "claude-fable-5": {
+      "entries": [
+        {"verifiedOn": "2026-07-02", "input": 10, "output": 50, "cacheCreation": 12.5, "cacheRead": 1, "cacheCreationOneHour": 20}
+      ]
+    },
+    "claude-fable-5-1": {
+      "entries": [
+        {"verifiedOn": "2026-12-18", "input": 10, "output": 50, "cacheCreation": 12.5, "cacheRead": 0.25, "cacheCreationOneHour": 20}
+      ]
+    },
+    "claude-fable-5-2": {
+      "entries": [
+        {"verifiedOn": "2026-12-18", "input": 8, "output": 40, "cacheCreation": 10, "cacheRead": 0.2, "cacheCreationOneHour": 16}
+      ]
+    },
+    "claude-haiku": {
+      "note": "Retired Haiku versions. ModelPricing.retiredClaudeKeys lists them.",
+      "entries": [
+        {"verifiedOn": "2026-07-02", "input": 0.25, "output": 1.25, "cacheCreation": 0.3, "cacheRead": 0.03}
+      ]
+    },
+    "claude-haiku-4-5": {
+      "entries": [
+        {"verifiedOn": "2026-07-02", "input": 1, "output": 5, "cacheCreation": 1.25, "cacheRead": 0.1, "cacheCreationOneHour": 2}
+      ]
+    },
+    "claude-haiku-5-5": {
+      "note": "A request with a longer prompt than longPrompt.aboveTokens bills entirely at the longPrompt rate.",
+      "entries": [
+        {"verifiedOn": "2026-12-18", "input": 0.1, "output": 0.5, "cacheCreation": 0.125, "cacheRead": 0.01, "cacheCreationOneHour": 0.2}
+      ],
+      "longPrompt": {
+        "aboveTokens": 100000,
+        "entries": [
+          {"verifiedOn": "2026-12-18", "input": 0.5, "output": 2.5, "cacheCreation": 0.625, "cacheRead": 0.05, "cacheCreationOneHour": 1}
+        ]
+      }
+    },
+    "claude-opus": {
+      "note": "Retired Opus versions. ModelPricing.retiredClaudeKeys lists them.",
+      "entries": [
+        {"verifiedOn": "2026-07-02", "input": 15, "output": 75, "cacheCreation": 18.75, "cacheRead": 1.5}
+      ]
+    },
+    "claude-opus-4-5": {
+      "entries": [
+        {"verifiedOn": "2026-12-18", "input": 5, "output": 25, "cacheCreation": 6.25, "cacheRead": 0.5, "cacheCreationOneHour": 10}
+      ]
+    },
+    "claude-opus-4-6": {
+      "entries": [
+        {"verifiedOn": "2026-07-02", "input": 5, "output": 25, "cacheCreation": 6.25, "cacheRead": 0.5, "cacheCreationOneHour": 10}
+      ]
+    },
+    "claude-opus-4-7": {
+      "entries": [
+        {"verifiedOn": "2026-07-02", "input": 5, "output": 25, "cacheCreation": 6.25, "cacheRead": 0.5, "cacheCreationOneHour": 10}
+      ]
+    },
+    "claude-opus-4-8": {
+      "entries": [
+        {"verifiedOn": "2026-07-02", "input": 5, "output": 25, "cacheCreation": 6.25, "cacheRead": 0.5, "cacheCreationOneHour": 10}
+      ]
+    },
+    "claude-opus-5": {
+      "entries": [
+        {"verifiedOn": "2026-12-18", "input": 5, "output": 25, "cacheCreation": 6.25, "cacheRead": 0.5, "cacheCreationOneHour": 10}
+      ]
+    },
+    "claude-opus-5-5": {
+      "entries": [
+        {"verifiedOn": "2026-12-18", "input": 4, "output": 20, "cacheCreation": 5, "cacheRead": 0.2, "cacheCreationOneHour": 8}
+      ]
+    },
+    "claude-sonnet": {
+      "note": "Retired Sonnet versions. ModelPricing.retiredClaudeKeys lists them.",
+      "entries": [
+        {"verifiedOn": "2026-07-02", "input": 3, "output": 15, "cacheCreation": 3.75, "cacheRead": 0.3}
+      ]
+    },
+    "claude-sonnet-4": {
+      "entries": [
+        {"verifiedOn": "2026-07-02", "input": 3, "output": 15, "cacheCreation": 3.75, "cacheRead": 0.3, "cacheCreationOneHour": 6}
+      ]
+    },
+    "claude-sonnet-4-5": {
+      "entries": [
+        {"verifiedOn": "2026-07-02", "input": 3, "output": 15, "cacheCreation": 3.75, "cacheRead": 0.3, "cacheCreationOneHour": 6}
+      ]
+    },
+    "claude-sonnet-4-6": {
+      "entries": [
+        {"verifiedOn": "2026-07-02", "input": 3, "output": 15, "cacheCreation": 3.75, "cacheRead": 0.3, "cacheCreationOneHour": 6}
+      ]
+    },
+    "claude-sonnet-5": {
+      "entries": [
+        {"verifiedOn": "2026-12-18", "input": 2, "output": 10, "cacheCreation": 2.5, "cacheRead": 0.2, "cacheCreationOneHour": 4}
+      ]
+    },
+    "claude-sonnet-5-5": {
+      "entries": [
+        {"verifiedOn": "2026-12-18", "input": 2, "output": 10, "cacheCreation": 2.5, "cacheRead": 0.1, "cacheCreationOneHour": 4}
+      ]
+    },
+    "codex": {
+      "note": "Estimate for a Codex slug without its own row.",
+      "entries": [
+        {"verifiedOn": "2026-07-02", "input": 1.25, "output": 10, "cacheCreation": 0, "cacheRead": 0.125}
+      ]
+    },
+    "default": {
+      "note": "Estimate for a Claude Code model outside every known family.",
+      "entries": [
+        {"verifiedOn": "2026-07-02", "input": 3, "output": 15, "cacheCreation": 3.75, "cacheRead": 0.3}
+      ]
+    },
+    "gemini-3.5-flash": {
+      "entries": [
+        {"verifiedOn": "2026-12-18", "input": 1.5, "output": 9, "cacheCreation": 0, "cacheRead": 0.15}
+      ]
+    },
+    "gemini-3.6-flash": {
+      "entries": [
+        {"verifiedOn": "2026-12-18", "input": 0.75, "output": 3.75, "cacheCreation": 0, "cacheRead": 0.075},
+        {"from": "2027-01-01", "verifiedOn": "2026-12-18", "input": 1.5, "output": 7.5, "cacheCreation": 0, "cacheRead": 0.15}
+      ]
+    },
+    "gemini-3.7-flash": {
+      "entries": [
+        {"verifiedOn": "2026-12-18", "input": 0.75, "output": 3.75, "cacheCreation": 0, "cacheRead": 0.075},
+        {"from": "2027-01-01", "verifiedOn": "2026-12-18", "input": 1.5, "output": 7.5, "cacheCreation": 0, "cacheRead": 0.15}
+      ]
+    },
+    "gemini-3.8-flash": {
+      "entries": [
+        {"verifiedOn": "2026-12-18", "input": 0.75, "output": 3.75, "cacheCreation": 0, "cacheRead": 0.075},
+        {"from": "2027-01-01", "verifiedOn": "2026-12-18", "input": 1.5, "output": 7.5, "cacheCreation": 0, "cacheRead": 0.15}
+      ]
+    },
+    "gemini-4-carbon": {
+      "note": "Google bills cache writes at 1.25x input from 2027-01-12. No write price is listed before that.",
+      "entries": [
+        {"verifiedOn": "2026-12-18", "input": 2, "output": 10, "cacheCreation": 0, "cacheRead": 0.1},
+        {"from": "2026-12-01", "verifiedOn": "2026-12-18", "input": 4, "output": 20, "cacheCreation": 0, "cacheRead": 0.2},
+        {"from": "2027-01-12", "verifiedOn": "2026-12-18", "input": 4, "output": 20, "cacheCreation": 5, "cacheRead": 0.2}
+      ]
+    },
+    "gemini-4-hydrogen": {
+      "note": "Google bills cache writes at 1.25x input from 2027-01-12. No write price is listed before that.",
+      "entries": [
+        {"verifiedOn": "2026-12-18", "input": 1.5, "output": 7.5, "cacheCreation": 0, "cacheRead": 0.075},
+        {"from": "2027-01-12", "verifiedOn": "2026-12-18", "input": 1.5, "output": 7.5, "cacheCreation": 1.875, "cacheRead": 0.075}
+      ]
+    },
+    "gemini-4-neon": {
+      "note": "Google bills cache writes at 1.25x input from 2027-01-12. No write price is listed before that.",
+      "entries": [
+        {"verifiedOn": "2026-12-18", "input": 3, "output": 15, "cacheCreation": 0, "cacheRead": 0.15},
+        {"from": "2027-01-12", "verifiedOn": "2026-12-18", "input": 3, "output": 15, "cacheCreation": 3.75, "cacheRead": 0.15}
+      ]
+    },
+    "gemini-helium": {
+      "entries": [
+        {"verifiedOn": "2026-12-18", "input": 1.5, "output": 7.5, "cacheCreation": 0, "cacheRead": 0.075}
+      ]
+    },
+    "gpt-5.6-luna": {
+      "entries": [
+        {"verifiedOn": "2026-07-02", "input": 1.25, "output": 10, "cacheCreation": 0, "cacheRead": 0.125}
+      ]
+    },
+    "gpt-5.6-sol": {
+      "entries": [
+        {"verifiedOn": "2026-07-02", "input": 1.25, "output": 10, "cacheCreation": 0, "cacheRead": 0.125}
+      ]
+    },
+    "gpt-5.6-terra": {
+      "entries": [
+        {"verifiedOn": "2026-07-02", "input": 1.25, "output": 10, "cacheCreation": 0, "cacheRead": 0.125}
+      ]
+    },
+    "muse-wonder-1.0": {
+      "entries": [
+        {"verifiedOn": "2026-12-18", "input": 4, "output": 20, "cacheCreation": 0, "cacheRead": 0.2}
+      ]
+    },
+    "openai-default": {
+      "note": "Estimate for an OpenAI API model without its own row: the gpt-4o rate.",
+      "entries": [
+        {"verifiedOn": "2026-09-08", "input": 2.5, "output": 10, "cacheCreation": 0, "cacheRead": 1.25}
+      ]
+    },
+    "openai-gpt-3.5": {
+      "note": "No cached-input price is listed, so cached input bills at the input rate.",
+      "entries": [
+        {"verifiedOn": "2026-09-08", "input": 0.5, "output": 1.5, "cacheCreation": 0, "cacheRead": 0.5}
+      ]
+    },
+    "openai-gpt-4": {
+      "note": "No cached-input price is listed, so cached input bills at the input rate.",
+      "entries": [
+        {"verifiedOn": "2026-09-08", "input": 30, "output": 60, "cacheCreation": 0, "cacheRead": 30}
+      ]
+    },
+    "openai-gpt-4-turbo": {
+      "note": "No cached-input price is listed, so cached input bills at the input rate.",
+      "entries": [
+        {"verifiedOn": "2026-09-08", "input": 10, "output": 30, "cacheCreation": 0, "cacheRead": 10}
+      ]
+    },
+    "openai-gpt-4.1": {
+      "note": "Cached input is 75% off for the gpt-4.1 family.",
+      "entries": [
+        {"verifiedOn": "2026-09-08", "input": 2, "output": 8, "cacheCreation": 0, "cacheRead": 0.5}
+      ]
+    },
+    "openai-gpt-4.1-mini": {
+      "note": "Cached input is 75% off for the gpt-4.1 family.",
+      "entries": [
+        {"verifiedOn": "2026-09-08", "input": 0.4, "output": 1.6, "cacheCreation": 0, "cacheRead": 0.1}
+      ]
+    },
+    "openai-gpt-4o": {
+      "entries": [
+        {"verifiedOn": "2026-09-08", "input": 2.5, "output": 10, "cacheCreation": 0, "cacheRead": 1.25}
+      ]
+    },
+    "openai-gpt-4o-mini": {
+      "entries": [
+        {"verifiedOn": "2026-09-08", "input": 0.15, "output": 0.6, "cacheCreation": 0, "cacheRead": 0.075}
+      ]
+    },
+    "openai-o1": {
+      "entries": [
+        {"verifiedOn": "2026-09-08", "input": 15, "output": 60, "cacheCreation": 0, "cacheRead": 7.5}
+      ]
+    },
+    "openai-o1-mini": {
+      "entries": [
+        {"verifiedOn": "2026-09-08", "input": 1.1, "output": 4.4, "cacheCreation": 0, "cacheRead": 0.55}
+      ]
+    },
+    "openai-o3-mini": {
+      "entries": [
+        {"verifiedOn": "2026-09-08", "input": 1.1, "output": 4.4, "cacheCreation": 0, "cacheRead": 0.55}
+      ]
+    }
+  }
+}

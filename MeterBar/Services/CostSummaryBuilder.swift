@@ -139,9 +139,10 @@ enum CostSummaryBuilder {
 
         // Events older than every entry in the table were priced at the oldest
         // known rate — a documented guess, so say so rather than let it pass as
-        // a verified figure (issue #339).
+        // a verified figure (issue #339). Private because the note names models
+        // read from the user's logs.
         if let note = scan.period.pricing.diagnosticNote {
-            AppLog.cost.warning("Pricing table gap: \(note, privacy: .public)")
+            AppLog.cost.warning("Pricing table gap: \(note, privacy: .private)")
         }
 
         let costs = scan.period.costs
@@ -186,8 +187,12 @@ nonisolated extension CostSummary {
             dailyUsage: dailyUsage,
             hourlyUsage: (hourlyUsage ?? []).filter { $0.provider == provider },
             // The pre-table event count covers the whole summary and cannot be
-            // split by provider, so only the verification dates are carried.
-            pricing: PricingProvenance(verificationDates: pricing?.verificationDates ?? [])
+            // split by provider. The verification dates and the names of
+            // estimated models cannot either, but carrying them only adds a caveat.
+            pricing: PricingProvenance(
+                verificationDates: pricing?.verificationDates ?? [],
+                estimatedModels: pricing?.estimatedModels ?? []
+            )
         )
     }
 }

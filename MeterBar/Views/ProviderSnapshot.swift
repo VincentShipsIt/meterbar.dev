@@ -775,7 +775,7 @@ enum ProviderSnapshotBuilder {
                     title: title,
                     service: .xai,
                     metrics: metrics,
-                    emptyDetail: xaiEmptyDetail(isDefault: account.isDefault, input: input),
+                    emptyDetail: xaiEmptyDetail(isDefault: account.isDefault, metrics: metrics, input: input),
                     accountID: account.id,
                     authNotice: notice(for: .xai, accountID: account.id, metrics: metrics, input: input)
                 ))
@@ -786,7 +786,7 @@ enum ProviderSnapshotBuilder {
                     title: ServiceType.xai.shortName,
                     service: .xai,
                     metrics: metrics,
-                    emptyDetail: xaiEmptyDetail(isDefault: true, input: input),
+                    emptyDetail: xaiEmptyDetail(isDefault: true, metrics: metrics, input: input),
                     accountID: nil,
                     authNotice: notice(for: .xai, accountID: nil, metrics: metrics, input: input)
                 ))
@@ -989,7 +989,9 @@ enum ProviderSnapshotBuilder {
 
     /// Empty-card copy for xAI: ready once either source is connected,
     /// otherwise point at the Grok CLI login (Cursor is the secondary path).
-    private static func xaiEmptyDetail(isDefault: Bool, input: Input) -> String {
+    /// A reading without any limit is an answer, so that card says so.
+    private static func xaiEmptyDetail(isDefault: Bool, metrics: UsageMetrics?, input: Input) -> String {
+        if metrics != nil { return "No quota limit reported" }
         if isDefault, input.grokHasAccess || input.cursorHasAccess == true {
             return "Waiting for refresh"
         }

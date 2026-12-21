@@ -1,4 +1,5 @@
 import Foundation
+import MeterBarShared
 import XCTest
 @testable import MeterBar
 
@@ -72,7 +73,7 @@ final class CostScanFileCacheSafetyTests: XCTestCase {
         XCTAssertTrue(identified.isSameFile(as: identified))
     }
 
-    func testCacheRejectsParserAndTimeZoneMismatches() throws {
+    func testCacheRejectsParserPriceAndTimeZoneMismatches() throws {
         let url = directory.appendingPathComponent(CostScanCacheStore.claudeFileName)
         try CostScanCacheStore.saveClaude(makeCache(), to: url)
 
@@ -80,6 +81,15 @@ final class CostScanFileCacheSafetyTests: XCTestCase {
             JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
         )
         object["parserVersion"] = CostScanValues.costCacheParserVersion + 1
+        try JSONSerialization.data(withJSONObject: object).write(to: url)
+        XCTAssertTrue(CostScanCacheStore.loadClaude(from: url).records.isEmpty)
+
+        try CostScanCacheStore.saveClaude(makeCache(), to: url)
+        object = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
+        )
+        XCTAssertEqual(object["priceRevision"] as? String, ModelPricing.activeTable.revision)
+        object["priceRevision"] = "0000000000000000"
         try JSONSerialization.data(withJSONObject: object).write(to: url)
         XCTAssertTrue(CostScanCacheStore.loadClaude(from: url).records.isEmpty)
 

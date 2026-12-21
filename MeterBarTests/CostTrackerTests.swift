@@ -2320,6 +2320,23 @@ final class CostTrackerTests: XCTestCase {
         return tracker
     }
 
+    /// Prices that arrive while a scan runs did not price that scan, so it has
+    /// to count as out of date (#735).
+    @MainActor
+    func testAScanOvertakenByNewPricesIsNotCurrent() {
+        let tracker = makeApplyTracker(lastScan: Date())
+        let scan = CostSummaryBuilder.CostSummaryScan(summary: DemoData.costSummary())
+
+        tracker.apply(scan, pricedBy: CostPricingStamp(
+            parserVersion: CostPricingStamp.current.parserVersion,
+            priceRevision: "0000000000000000"
+        ))
+        XCTAssertNotEqual(tracker.pricedBy, .current)
+
+        tracker.apply(scan)
+        XCTAssertEqual(tracker.pricedBy, .current)
+    }
+
     /// Listing milestones hop off the scan queue onto the main actor so a
     /// one-slice refresh can show file count and bytes while work is still
     /// running — the CostTracker wiring for issue #438.

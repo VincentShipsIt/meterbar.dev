@@ -411,7 +411,8 @@ which entries the cached scan actually used:
   "pricing": {
     "verifiedFrom": "2026-01-05",
     "verifiedThrough": "2026-07-02",
-    "eventsBeforeFirstEntry": 0
+    "eventsBeforeFirstEntry": 0,
+    "estimatedModels": ["example-model"]
   }
 }
 ```
@@ -420,6 +421,8 @@ which entries the cached scan actually used:
   priced this scan. Equal when a single entry priced everything.
 - `eventsBeforeFirstEntry` — events older than every entry in the pricing table. Those are priced
   at the oldest known rate, so a non-zero value means the total is an estimate for that portion.
+- `estimatedModels` — models without a price of their own, sorted by name. Those are priced at the
+  nearest known rate (never at zero), so the total is an estimate for them. Omitted when there are none.
 
 The object is omitted entirely when the cache predates dated pricing or the scan priced nothing.
 Consumers on version 1 that do not know the field keep working unchanged.
