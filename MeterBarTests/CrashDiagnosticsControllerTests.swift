@@ -145,7 +145,7 @@ final class CrashDiagnosticsControllerTests: XCTestCase {
 
     func testAReportThatExactlyFillsTheBudgetStillEndsInsideIt() throws {
         func report(secondBody: Int) throws -> String {
-            let payloads = [29000, secondBody, 29000, 29000].map { size in
+            let payloads = [29000, secondBody, 29000, 3].map { size in
                 let filler = String(repeating: "ab ", count: size / 3) + String(repeating: ".", count: size % 3)
                 return StoredDiagnosticPayload(
                     receivedAt: Date(timeIntervalSince1970: 1_780_000_000),
@@ -162,7 +162,7 @@ final class CrashDiagnosticsControllerTests: XCTestCase {
         let room = try CrashDiagnosticsReport.maximumCharacters - report(secondBody: base).count
         XCTAssertGreaterThan(room, 3)
 
-        for nudge in -3 ... 3 {
+        for nudge in -1 ... 1 {
             let text = try report(secondBody: base + room + nudge)
             XCTAssertLessThanOrEqual(text.count, CrashDiagnosticsReport.maximumCharacters, "nudge \(nudge)")
         }

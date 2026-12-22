@@ -146,6 +146,37 @@ final class CrashDiagnosticsScrubberTests: XCTestCase {
         XCTAssertTrue(scrubbed.hasSuffix("\nnext line"), scrubbed)
     }
 
+    func testAValueUnderACredentialKeyIsRedactedWhateverItLooksLike() throws {
+        let payload = #"""
+        {"password":"plain words","meta":{"api_key":["short",1234],"Authorization":{"raw":"zig zag"}},
+        "signal":11,"note":"kept","session_token":null}
+        """#
+        let scrubbed = scrubber.scrubPayload(Data(payload.utf8))
+
+        for leak in ["plain", "words", "short", "1234", "zig"] {
+            XCTAssertFalse(scrubbed.contains(leak), "leaked \(leak): \(scrubbed)")
+        }
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(scrubbed.utf8)) as? [String: Any])
+        XCTAssertEqual(object["password"] as? String, "<redacted>")
+        XCTAssertEqual(object["signal"] as? Int, 11)
+        XCTAssertEqual(object["note"] as? String, "kept")
+        XCTAssertTrue(object["session_token"] is NSNull)
+        XCTAssertEqual(scrubber.scrubPayload(Data(scrubbed.utf8)), scrubbed)
+    }
+
+    func testTheHomeDirectoryOnlyMatchesAtAPathBoundary() {
+        let jane = DiagnosticsScrubber(identity: DiagnosticsIdentity(
+            homeDirectory: "/Users/jane", userName: "jane", fullName: "", hostNames: []
+        ))
+
+        XCTAssertEqual(jane.scrub("/Users/janedoe/x"), "/Users/<user>/x")
+        XCTAssertEqual(jane.scrub("/Users/jane-doe/x"), "/Users/<user>/x")
+        XCTAssertEqual(jane.scrub("/Users/jane.doe/x"), "/Users/<user>/x")
+        XCTAssertEqual(jane.scrub("/Users/jane/x"), "~/x")
+        XCTAssertEqual(jane.scrub("in \"/Users/jane\""), "in \"~\"")
+        XCTAssertEqual(jane.scrub("open /Users/jane."), "open ~.")
+    }
+
     func testHostNamesOnlyMatchWholeWords() {
         let host = DiagnosticsIdentity(homeDirectory: "/Users/zed", userName: "zed", fullName: "", hostNames: ["Mac"])
         let scrubber = DiagnosticsScrubber(identity: host)

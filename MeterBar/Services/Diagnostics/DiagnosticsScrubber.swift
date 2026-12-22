@@ -79,7 +79,6 @@ nonisolated struct DiagnosticsScrubber: Sendable {
     func scrub(_ text: String) -> String {
         var result = text
         result = replaceIdentity(in: result)
-        result = Self.replace(Self.userPath, in: result, with: "/Users/\(Self.userPlaceholder)")
         result = Self.replace(Self.bonjourHost, in: result, with: Self.hostPlaceholder)
         result = Self.email.stringByReplacingMatches(
             in: result, options: [], range: result.fullRange, withTemplate: Self.emailPlaceholder
@@ -105,12 +104,18 @@ nonisolated struct DiagnosticsScrubber: Sendable {
         regex(#"\b(?:xox[abprs]|AKIA|ASIA|AIza)[A-Za-z0-9\-_]{12,}"#),
     ]
 
+    private static let credentialNames =
+        #"(?:api[_\-]?key|apikey|secret|token|passw(?:or)?d|passwd|authorization|cookie|credential|"#
+            + #"session[_\-]?key|private[_\-]?key)"#
+
+    /// A JSON key that names a credential, so its value goes whatever it looks like.
+    private static let credentialKey = regex(credentialNames, [.caseInsensitive])
+
     /// `api_key = value`, `"password": "value"`, `Cookie: value`. The key stays
     /// so a maintainer can see a secret was present; the value goes.
     private static let secretAssignment = regex(
         #"(?i)(\b[\w.\-]*"#
-            + #"(?:api[_\-]?key|apikey|secret|token|passw(?:or)?d|passwd|authorization|cookie|credential|"#
-            + #"session[_\-]?key|private[_\-]?key)"#
+            + credentialNames
             + #"[\w.\-]*"?\s*[=:]\s*)"#
             // A quoted value is redacted whole, spaces and escaped quotes
             // included, or to the end of the line if the quote never closes;
@@ -173,7 +178,8 @@ nonisolated struct DiagnosticsScrubber: Sendable {
                 // rather than silently dropping one.
                 var name = scrub(key)
                 while cleaned[name] != nil { name += "'" }
-                cleaned[name] = scrubValue(inner)
+                let namesCredential = Self.credentialKey.firstMatch(in: key, range: key.fullRange) != nil
+                cleaned[name] = namesCredential && !(inner is NSNull) ? Self.redacted : scrubValue(inner)
             }
             return cleaned
         default:
@@ -185,8 +191,13 @@ nonisolated struct DiagnosticsScrubber: Sendable {
         var result = text
         let home = identity.homeDirectory
         if home.count > 1, home != "/" {
-            result = result.replacingOccurrences(of: home, with: "~")
+            // Only at a path boundary: `/Users/jane` must not match in `/Users/janedoe`.
+            let escaped = NSRegularExpression.escapedPattern(for: home)
+            let pattern = Self.regex(escaped + #"(?![\p{L}\p{N}_\-]|\.[\p{L}\p{N}])"#)
+            result = Self.replace(pattern, in: result, with: "~")
         }
+        // Before the account name, which would leave `-doe` behind in `/Users/jane-doe`.
+        result = Self.replace(Self.userPath, in: result, with: "/Users/\(Self.userPlaceholder)")
         // Whole words only: a host named `Mac` must not rewrite `refreshMacUsage`.
         for host in identity.hostNames where host.count >= 3 {
             result = replacingWord(host, in: result, with: Self.hostPlaceholder)
