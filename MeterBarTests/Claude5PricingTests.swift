@@ -37,6 +37,7 @@ final class Claude5PricingTests: XCTestCase {
             "claude-mythos-5-1": rate(10, 12.50, 20, 0.25, 50),
             "claude-fable-5": rate(10, 12.50, 20, 1, 50),
             "claude-mythos-5": rate(10, 12.50, 20, 1, 50),
+            "claude-opus-5-6": rate(4, 5, 8, 0.20, 20),
             "claude-opus-5-5": rate(4, 5, 8, 0.20, 20),
             "claude-opus-5": opus5,
             "claude-opus-4-8": opus5,
@@ -45,6 +46,7 @@ final class Claude5PricingTests: XCTestCase {
             "claude-opus-4-5": opus5,
             "claude-opus-4-1": retiredOpus,
             "claude-opus-4": retiredOpus,
+            "claude-sonnet-5-6": rate(2, 2.50, 4, 0.10, 10),
             "claude-sonnet-5-5": rate(2, 2.50, 4, 0.10, 10),
             "claude-sonnet-5": rate(2, 2.50, 4, 0.20, 10),
             "claude-sonnet-4-6": sonnet4,
@@ -109,12 +111,12 @@ final class Claude5PricingTests: XCTestCase {
     /// newest verified rate, never at a retired generation's.
     func testUnknownVersionsUseTheNewestVerifiedRateOfTheirFamily() {
         let expectations = [
-            "claude-opus-6": "claude-opus-5-5",
-            "claude-opus-5-6-20270101": "claude-opus-5-5",
-            "claude-opus-4-9": "claude-opus-5-5",
-            "claude-opus": "claude-opus-5-5",
-            "us.anthropic.claude-opus-6-v1:0": "claude-opus-5-5",
-            "claude-sonnet-6": "claude-sonnet-5-5",
+            "claude-opus-6": "claude-opus-5-6",
+            "claude-opus-5-7-20270101": "claude-opus-5-6",
+            "claude-opus-4-9": "claude-opus-5-6",
+            "claude-opus": "claude-opus-5-6",
+            "us.anthropic.claude-opus-6-v1:0": "claude-opus-5-6",
+            "claude-sonnet-6": "claude-sonnet-5-6",
             "claude-haiku-6": "claude-haiku-5-5",
             "claude-fable-9": "claude-fable-5-2",
             "claude-mythos-6": "claude-fable-5-2"

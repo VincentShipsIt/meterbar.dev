@@ -6,7 +6,7 @@ the working copy, and .github/workflows/model-pricing-check.yml turns the edit
 into a pull request that a person checks against the provider's own page.
 
 The price list is untrusted input. Only numbers are taken from it, plus model
-names that match NEW_CLAUDE_MODEL.
+names that match NEW_CLAUDE_MODEL or NEW_CODEX_MODEL.
 """
 
 from __future__ import annotations
@@ -44,6 +44,11 @@ OPENAI_FIELDS = ("input", "output", "cacheRead")
 NOT_COMPARABLE = {"default", "codex", "openai-default", "claude-opus", "claude-sonnet", "claude-haiku"}
 LITELLM_NAMES = {"openai-gpt-3.5": "gpt-3.5-turbo"}
 NEW_CLAUDE_MODEL = re.compile(r"claude-(?:fable|opus|sonnet|haiku)-\d{1,2}(?:-\d{1,2})?")
+# Codex CLI slugs from GPT-5.1 on. Dated snapshots and API-only variants
+# (cyber, pro, realtime, image) are left out.
+NEW_CODEX_MODEL = re.compile(
+    r"gpt-(?:5\.[1-9]|[6-9](?:\.\d)?|\d{2}(?:\.\d)?)(?:-(?:astra|sol|terra|luna|codex|mini))?"
+)
 
 
 class PricingError(Exception):
@@ -183,7 +188,16 @@ def compare(document: dict, price_list: dict, today: str) -> dict:
 
     for name in sorted(price_list):
         row = price_list[name]
-        if name in models or not NEW_CLAUDE_MODEL.fullmatch(name) or not isinstance(row, dict):
+        if name in models or not isinstance(row, dict):
+            continue
+        if NEW_CODEX_MODEL.fullmatch(name):
+            rates = listed_rates(row, OPENAI_FIELDS)
+            if all(rates.get(field, 0) > 0 for field in OPENAI_FIELDS):
+                rates = {field: rates.get(field, 0) for field in ("input", "output", "cacheCreation", "cacheRead")}
+                models[name] = {"entries": [{"verifiedOn": today, **rates}]}
+                report["added"].append(name)
+            continue
+        if not NEW_CLAUDE_MODEL.fullmatch(name):
             continue
         rates = listed_rates(row, RATE_FIELDS)
         if all(rates.get(field, 0) > 0 for field in ("input", "output", "cacheCreation", "cacheRead")):

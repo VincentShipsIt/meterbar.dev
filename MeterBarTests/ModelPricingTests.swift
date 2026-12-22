@@ -9,7 +9,7 @@ final class ModelPricingTests: XCTestCase {
         // OpenAI admin-usage-API entries (issue #554) were verified later
         // than the Anthropic/Codex seed, and the Gemini and Muse entries (issue
         // #716) later again, so the span covers all three dates.
-        XCTAssertEqual(ModelPricing.tableProvenance.verificationDates, ["2026-07-02", "2026-09-08", "2026-12-18"])
+        XCTAssertEqual(ModelPricing.tableProvenance.verificationDates, ["2026-07-02", "2026-09-08", "2026-12-18", "2026-12-22"])
         XCTAssertEqual(ModelPricing.claude(for: "claude-fable-5").input, 10.0)
         XCTAssertEqual(ModelPricing.claude(for: "claude-opus-4-8-20260101").input, 5.0)
         XCTAssertEqual(ModelPricing.claude(for: "mystery-model").input, 3.0)
@@ -74,13 +74,25 @@ final class ModelPricingTests: XCTestCase {
     }
 
     func testCodexLookupResolvesNamedModelsAndFallsBack() {
-        // Every Codex slug bills at the same published rate today, so the named
-        // rows exist to make a future divergence a one-line table edit rather
-        // than a re-plumb — and so unknown slugs never price at zero.
-        XCTAssertEqual(ModelPricing.codex(for: "gpt-5.6-sol"), ModelPricing.codex)
-        XCTAssertEqual(ModelPricing.codex(for: "gpt-5.6-terra"), ModelPricing.codex)
-        XCTAssertEqual(ModelPricing.codex(for: "gpt-5.6-luna"), ModelPricing.codex)
-        XCTAssertEqual(ModelPricing.codex(for: "  GPT-5.6-Sol  "), ModelPricing.codex)
+        // Input, output and cached input from OpenAI's pricing page, 2026-12-22.
+        let published: [String: (Double, Double, Double)] = [
+            "gpt-6.3-astra": (8, 40, 0.4),
+            "gpt-6.2-sol": (2, 10, 0.1),
+            "gpt-6.1-terra": (1, 5, 0.05),
+            "gpt-6-luna": (0.1, 0.5, 0.01),
+            "gpt-5.6-sol": (5, 30, 0.5),
+            "gpt-5.6-terra": (2, 12, 0.2),
+            "gpt-5.6-luna": (0.2, 1.2, 0.02),
+            "gpt-5.3-codex": (1.75, 14, 0.175),
+        ]
+        for (model, rate) in published {
+            let resolved = ModelPricing.resolveCodex(for: model)
+            XCTAssertEqual(resolved.pricing.input, rate.0, model)
+            XCTAssertEqual(resolved.pricing.output, rate.1, model)
+            XCTAssertEqual(resolved.pricing.cacheRead, rate.2, model)
+            XCTAssertNil(resolved.estimatedModel, model)
+        }
+        XCTAssertEqual(ModelPricing.codex(for: "  GPT-5.6-Sol  "), ModelPricing.codex(for: "gpt-5.6-sol"))
         XCTAssertEqual(ModelPricing.codex(for: "gpt-9-unreleased"), ModelPricing.codex)
         XCTAssertEqual(ModelPricing.codex(for: nil), ModelPricing.codex)
     }

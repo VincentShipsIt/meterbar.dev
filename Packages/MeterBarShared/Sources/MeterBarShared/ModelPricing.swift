@@ -357,8 +357,8 @@ public enum ModelPricing {
     /// one. Move it when adding a newer row; `Claude5PricingTests` checks it.
     private static let newestClaudeKeys = [
         "fable": "claude-fable-5-2",
-        "opus": "claude-opus-5-5",
-        "sonnet": "claude-sonnet-5-5",
+        "opus": "claude-opus-5-6",
+        "sonnet": "claude-sonnet-5-6",
         "haiku": "claude-haiku-5-5"
     ]
 
