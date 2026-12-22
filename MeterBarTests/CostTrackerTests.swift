@@ -58,14 +58,19 @@ final class CostTrackerTests: XCTestCase {
 
     /// New prices must not arrive while a scan is pricing usage.
     @MainActor
-    func testTheBackgroundRefreshLeavesPricesAloneDuringAScan() async {
-        var priceChecks = 0
-        let tracker = CostTracker(refreshPrices: { priceChecks += 1 })
-        tracker.isScanning = true
+    func testTheBackgroundRefreshSeesAScanThatStartsBeforeTheDownload() async {
+        var answers: [Bool] = []
+        var tracker: CostTracker?
+        let subject = CostTracker(refreshPrices: { isScanning in
+            answers.append(isScanning())
+            tracker?.isScanning = true
+            answers.append(isScanning())
+        })
+        tracker = subject
 
-        await tracker.refreshMissingDaysInBackground(days: 30)
+        await subject.refreshMissingDaysInBackground(days: 30)
 
-        XCTAssertEqual(priceChecks, 0)
+        XCTAssertEqual(answers, [false, true])
     }
 
     // MARK: - Model-id normalization
