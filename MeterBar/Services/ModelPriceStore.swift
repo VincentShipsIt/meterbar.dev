@@ -54,10 +54,13 @@ final class ModelPriceStore: ObservableObject {
 
     /// Every caller waits for a download already in progress, so no scan starts
     /// on prices that are about to change.
-    func refreshIfDue() async {
+    ///
+    /// `isScanning` is asked in the same main-actor step that starts the
+    /// download, so no scan can begin in between.
+    func refreshIfDue(unless isScanning: @MainActor () -> Bool = { false }) async {
         if let refreshInProgress { return await refreshInProgress.value }
         let startedAt = now()
-        guard isAutomaticUpdateEnabled, isDue(at: startedAt) else { return }
+        guard !isScanning(), isAutomaticUpdateEnabled, isDue(at: startedAt) else { return }
 
         let refresh = Task { await self.refresh(startedAt: startedAt) }
         refreshInProgress = refresh

@@ -177,6 +177,19 @@ final class ModelPriceStoreTests: XCTestCase {
         XCTAssertEqual(rate, 7)
     }
 
+    /// The skipped check is not recorded, so the next scan still makes it.
+    func testNoDownloadStartsDuringAScan() async throws {
+        let server = Server([.success(.document(try prices(opusInput: 7), etag: nil))])
+        let store = try makeStore(server)
+
+        await store.refreshIfDue(unless: { true })
+        let during = await server.etags.count
+        XCTAssertEqual(during, 0)
+
+        await store.refreshIfDue()
+        XCTAssertEqual(opusInputRate, 7)
+    }
+
     func testTurningUpdatesOffDiscardsTheDownloadInProgress() async throws {
         let gate = Gate()
         let body = try prices(opusInput: 7)

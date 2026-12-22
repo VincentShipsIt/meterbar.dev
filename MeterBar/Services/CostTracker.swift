@@ -12,7 +12,7 @@ import os
 class CostTracker: ObservableObject {
     static let shared = CostTracker(
         demoMode: DemoMode.isActive,
-        refreshPrices: { await ModelPriceStore.shared.refreshIfDue() }
+        refreshPrices: { await ModelPriceStore.shared.refreshIfDue(unless: $0) }
     )
 
     @Published var costSummary: CostSummary?
@@ -50,8 +50,10 @@ class CostTracker: ObservableObject {
     /// on `DemoMode.isActive`.
     private let demoMode: Bool
 
-    /// Looks for newer model prices before a scan, at most once a day.
-    private let refreshPrices: () async -> Void
+    /// Looks for newer model prices before a scan, at most once a day. Starts
+    /// no download while the closure it is given answers `true`.
+    typealias PriceRefresh = (_ isScanning: @escaping @MainActor () -> Bool) async -> Void
+    private let refreshPrices: PriceRefresh
 
     /// True while either a manual scan or a background missing-day backfill runs.
     var isRefreshInProgress: Bool {
@@ -59,7 +61,7 @@ class CostTracker: ObservableObject {
     }
 
     /// Without `refreshPrices`, scans use the prices already loaded.
-    init(demoMode: Bool = false, refreshPrices: @escaping () async -> Void = {}) {
+    init(demoMode: Bool = false, refreshPrices: @escaping PriceRefresh = { _ in }) {
         self.demoMode = demoMode
         self.refreshPrices = refreshPrices
         guard !demoMode else {
@@ -112,7 +114,8 @@ class CostTracker: ObservableObject {
         }
         guard shouldStart else { return .skipped }
 
-        await refreshPrices()
+        // This scan has not read a price yet, so it does not count as running.
+        await refreshPrices { false }
         let pricedBy = CostPricingStamp.current
         let scan = await makeCostSummary(days: days)
 
@@ -155,10 +158,9 @@ class CostTracker: ObservableObject {
     /// longer published; treating `lifetime == nil` as incomplete was what
     /// walked multi-gigabyte archives on every Costs open.
     func refreshMissingDaysInBackground(days: Int = CostWindow.scanWindowDays) async {
-        // Checked before the prices too, so they never change under a running scan.
-        guard !demoMode, await MainActor.run(body: { !isRefreshInProgress }) else { return }
+        guard !demoMode else { return }
 
-        await refreshPrices()
+        await refreshPrices { self.isRefreshInProgress }
         guard let snapshot = await MainActor.run(body: { () -> BackgroundRefreshSnapshot? in
             guard !isRefreshInProgress else { return nil }
             return BackgroundRefreshSnapshot(
