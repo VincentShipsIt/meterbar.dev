@@ -366,7 +366,10 @@ struct UsageDashboardView: View {
         case .automation:
             SessionWakeSettingsView()
         case .about:
-            AboutSettingsView()
+            VStack(alignment: .leading, spacing: 14) {
+                AboutSettingsView()
+                DiagnosticsSettingsSection()
+            }
         }
     }
 

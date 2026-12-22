@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 # A new push to a PR supersedes its in-flight run: cancel it rather than let
-# three macos-26 jobs finish for a head nobody will merge. A master push gets a
+# three macOS jobs finish for a head nobody will merge. A master push gets a
 # group of its own, keyed by commit: GitHub keeps only one pending run per
 # group and replaces it on the next push even without cancel-in-progress, so a
 # shared master group could drop the run for a landed commit.
@@ -22,13 +22,16 @@ concurrency:
 # widget build. This keeps entry-point, project wiring, entitlements, and widget
 # regressions from merging behind a SwiftPM-only green check.
 
+# Intel runners: GitHub repeatedly could not assign arm64 `macos-26` ones, which
+# left required checks unable to finish. The image carries the same Xcode, and
+# e2e.yml and the signed builds still test on arm64.
 jobs:
   # Required PR gate. Keep this job name stable for branch protection.
   build:
     name: build
     needs: [test, lint]
     if: ${{ always() }}
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 40
 
     steps:
@@ -132,7 +135,7 @@ jobs:
 
   test:
     name: Tests + coverage gate
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 20
     env:
       # Coverage floor enforced by scripts/check-coverage.sh. Baseline was 9.0% on
@@ -171,7 +174,7 @@ jobs:
 
   lint:
     name: SwiftLint
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 10
     env:
       SWIFTLINT_VERSION: 0.65.1

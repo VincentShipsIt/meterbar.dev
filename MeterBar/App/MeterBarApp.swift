@@ -127,6 +127,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppLog.app.info("MeterBar finished launching")
+        CrashDiagnosticsController.shared.start()
         SoftwareUpdateController.shared.refreshState()
         // Light, dark or system, as chosen in Settings > General > Appearance.
         AppThemeStore.shared.applyAppearance()
