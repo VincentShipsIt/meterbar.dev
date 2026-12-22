@@ -112,9 +112,12 @@ nonisolated struct DiagnosticsScrubber: Sendable {
             + #"(?:api[_\-]?key|apikey|secret|token|passw(?:or)?d|passwd|authorization|cookie|credential|"#
             + #"session[_\-]?key|private[_\-]?key)"#
             + #"[\w.\-]*"?\s*[=:]\s*)"#
-            // A quoted value is redacted whole, spaces included; an unquoted
-            // one runs to the next separator.
-            + #"(?:(")[^"\n]+"|(')[^'\n]+'|(["']?)[^\s"',;&]{3,})"#
+            // A quoted value is redacted whole, spaces and escaped quotes
+            // included, or to the end of the line if the quote never closes;
+            // an unquoted one runs to the next separator.
+            + #"(?:(")(?:\\.|[^"\\\n])++\\?(?:"|(?=\n|\z))"#
+            + #"|(')(?:\\.|[^'\\\n])++\\?(?:'|(?=\n|\z))"#
+            + #"|(["']?)[^\s"',;&]{3,})"#
     )
 
     /// 40+ characters of base64/hex-looking text. Whether it is a secret is

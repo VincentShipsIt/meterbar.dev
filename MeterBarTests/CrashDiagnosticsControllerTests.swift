@@ -143,7 +143,48 @@ final class CrashDiagnosticsControllerTests: XCTestCase {
         XCTAssertTrue(report.contains("[truncated to fit a GitHub issue]"))
     }
 
+    func testAReportThatExactlyFillsTheBudgetStillEndsInsideIt() throws {
+        func report(secondBody: Int) throws -> String {
+            let payloads = [29000, secondBody, 29000, 29000].map { size in
+                let filler = String(repeating: "ab ", count: size / 3) + String(repeating: ".", count: size % 3)
+                return StoredDiagnosticPayload(
+                    receivedAt: Date(timeIntervalSince1970: 1_780_000_000),
+                    data: Data(#"{"note":"\#(filler)"}"#.utf8)
+                )
+            }
+            return try XCTUnwrap(CrashDiagnosticsReport.make(
+                payloads: payloads,
+                scrubber: DiagnosticsScrubber(identity: identity),
+                environment: .init(appVersion: "1", osVersion: "26", now: { Date(timeIntervalSince1970: 0) })
+            ))
+        }
+        let base = 29000
+        let room = try CrashDiagnosticsReport.maximumCharacters - report(secondBody: base).count
+        XCTAssertGreaterThan(room, 3)
+
+        for nudge in -3 ... 3 {
+            let text = try report(secondBody: base + room + nudge)
+            XCTAssertLessThanOrEqual(text.count, CrashDiagnosticsReport.maximumCharacters, "nudge \(nudge)")
+        }
+    }
+
     // MARK: Clear
+
+    func testUnreadablePayloadsCanStillBeCleared() throws {
+        let controller = makeController()
+        controller.receive([CrashDiagnosticsFixtures.smallPayload(marker: 1)])
+        let name = try XCTUnwrap(FileManager.default.contentsOfDirectory(atPath: directory.path).first)
+        try Data(repeating: 0x20, count: 65 * 1024).write(to: directory.appendingPathComponent(name))
+
+        let relaunched = makeController()
+        XCTAssertEqual(relaunched.payloadCount, 0)
+        XCTAssertEqual(relaunched.storedFileCount, 1)
+
+        relaunched.clear()
+
+        XCTAssertEqual(relaunched.storedFileCount, 0)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
+    }
 
     func testClearEmptiesTheStoreAndTheCount() {
         let controller = makeController()
@@ -237,9 +278,18 @@ final class CrashDiagnosticsControllerTests: XCTestCase {
 // MARK: - CrashDiagnosticsSettingsPresentationTests
 
 final class CrashDiagnosticsSettingsPresentationTests: XCTestCase {
-    func testButtonsAreOnlyEnabledWhenThereIsSomethingToCopyOrClear() {
-        XCTAssertFalse(CrashDiagnosticsSettingsPresentation(payloadCount: 0).canCopyOrClear)
-        XCTAssertTrue(CrashDiagnosticsSettingsPresentation(payloadCount: 1).canCopyOrClear)
+    func testCopyNeedsAUsablePayloadAndClearNeedsAnyStoredFile() {
+        let empty = CrashDiagnosticsSettingsPresentation(payloadCount: 0, storedFileCount: 0)
+        XCTAssertFalse(empty.canCopy)
+        XCTAssertFalse(empty.canClear)
+
+        let unreadable = CrashDiagnosticsSettingsPresentation(payloadCount: 0, storedFileCount: 1)
+        XCTAssertFalse(unreadable.canCopy)
+        XCTAssertTrue(unreadable.canClear)
+
+        let usable = CrashDiagnosticsSettingsPresentation(payloadCount: 1, storedFileCount: 1)
+        XCTAssertTrue(usable.canCopy)
+        XCTAssertTrue(usable.canClear)
     }
 
     func testFeedbackFollowsTheLastCopyOutcome() {

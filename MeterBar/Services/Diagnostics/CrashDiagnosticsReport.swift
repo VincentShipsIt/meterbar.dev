@@ -81,7 +81,8 @@ nonisolated enum CrashDiagnosticsReport {
         // newest one is always included, but it was bounded above, so it
         // cannot push the report past the limit on its own.
         var kept: [String] = []
-        var length = header(omitted: payloads.count).count
+        // The report ends in a newline, so that character is spent up front.
+        var length = header(omitted: payloads.count).count + 1
         for section in sections {
             let cost = section.count + 2
             if !kept.isEmpty, length + cost > maximumCharacters {

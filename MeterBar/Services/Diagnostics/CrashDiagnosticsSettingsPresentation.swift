@@ -3,9 +3,13 @@ import Foundation
 /// What the Diagnostics settings pane shows for a given state, kept out of the
 /// view so it can be tested without a window.
 struct CrashDiagnosticsSettingsPresentation: Equatable {
+    /// Payloads that can go into a report.
     var payloadCount: Int
+    /// Files on disk, including any that are unreadable or too large to report.
+    var storedFileCount: Int
 
-    var canCopyOrClear: Bool { payloadCount > 0 }
+    var canCopy: Bool { payloadCount > 0 }
+    var canClear: Bool { storedFileCount > 0 }
 
     var countLine: String {
         guard payloadCount > 0 else {

@@ -66,6 +66,8 @@ final class CrashDiagnosticsController: ObservableObject {
     )
 
     @Published private(set) var payloadCount = 0
+    /// Can exceed `payloadCount`: a file too large or unreadable to report can still be cleared.
+    @Published private(set) var storedFileCount = 0
     @Published private(set) var lastReceivedAt: Date?
 
     /// Subscribes to the OS. Idempotent: the launch path and a settings pane
@@ -138,6 +140,7 @@ final class CrashDiagnosticsController: ObservableObject {
     private func refresh() {
         let stored = store?.load() ?? []
         payloadCount = stored.count
+        storedFileCount = store?.count ?? 0
         lastReceivedAt = stored.first?.receivedAt
     }
 }

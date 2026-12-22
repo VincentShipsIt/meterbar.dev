@@ -124,6 +124,28 @@ final class CrashDiagnosticsScrubberTests: XCTestCase {
         XCTAssertEqual(scrubber.scrub(scrubbed), scrubbed, "scrubbing again changes nothing")
     }
 
+    func testEscapedQuotesDoNotEndAQuotedCredential() {
+        let cases = [
+            #"password: "one \"two words\" remain here" after"#,
+            #"password: 'one \'two words\' remain here' after"#,
+        ]
+        for text in cases {
+            let scrubbed = scrubber.scrub(text)
+            XCTAssertFalse(scrubbed.contains("words"), scrubbed)
+            XCTAssertFalse(scrubbed.contains("remain"), scrubbed)
+            XCTAssertTrue(scrubbed.hasSuffix(" after"), scrubbed)
+            XCTAssertEqual(scrubber.scrub(scrubbed), scrubbed)
+        }
+    }
+
+    func testACredentialWhoseQuoteNeverClosesIsRedactedToTheEndOfTheLine() {
+        let scrubbed = scrubber.scrub("password: \"two words\\\"\nnext line")
+
+        XCTAssertFalse(scrubbed.contains("two"), scrubbed)
+        XCTAssertFalse(scrubbed.contains("words"), scrubbed)
+        XCTAssertTrue(scrubbed.hasSuffix("\nnext line"), scrubbed)
+    }
+
     func testHostNamesOnlyMatchWholeWords() {
         let host = DiagnosticsIdentity(homeDirectory: "/Users/zed", userName: "zed", fullName: "", hostNames: ["Mac"])
         let scrubber = DiagnosticsScrubber(identity: host)

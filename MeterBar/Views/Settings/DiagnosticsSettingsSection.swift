@@ -28,6 +28,7 @@ struct DiagnosticsSettingsSection: View {
                         Button(String(localized: "settings.diagnostics.copy", defaultValue: "Copy diagnostics")) {
                             outcome = diagnostics.copyReport()
                         }
+                        .disabled(!presentation.canCopy)
                         Button(
                             String(localized: "settings.diagnostics.clear", defaultValue: "Clear"),
                             role: .destructive
@@ -35,9 +36,9 @@ struct DiagnosticsSettingsSection: View {
                             diagnostics.clear()
                             outcome = nil
                         }
+                        .disabled(!presentation.canClear)
                     }
                     .buttonStyle(.bordered)
-                    .disabled(!presentation.canCopyOrClear)
 
                     Text(CrashDiagnosticsSettingsPresentation.feedback(for: outcome) ?? presentation.countLine)
                         .font(.caption)
@@ -54,6 +55,9 @@ struct DiagnosticsSettingsSection: View {
     @State private var outcome: CrashDiagnosticsController.CopyOutcome?
 
     private var presentation: CrashDiagnosticsSettingsPresentation {
-        CrashDiagnosticsSettingsPresentation(payloadCount: diagnostics.payloadCount)
+        CrashDiagnosticsSettingsPresentation(
+            payloadCount: diagnostics.payloadCount,
+            storedFileCount: diagnostics.storedFileCount
+        )
     }
 }
