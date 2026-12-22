@@ -234,3 +234,13 @@ Why: features shipped for one provider and were forgotten for the others, and th
 - **Unknown is shown as unknown.** A model without its own price is estimated at the provider default and named in `estimatedModels`. A Cursor request count without a limit has no gauge; the guessed 500-request total is gone.
 
 Why: a hardcoded table is wrong from the day a provider changes a price until the user installs a release. Rejected: a backend of our own (cost, uptime and a server that sees every install, for one static file) and fetching LiteLLM's list at runtime (a third party could change users' cost figures with no review, the file is far larger, and its model names and dated prices do not match ours).
+
+## Crash and hang diagnostics are local-only MetricKit
+
+**Accepted 2026-12-21 (#736).** The old stance "no crash reporting, intentional until someone asks" is replaced. `CrashDiagnosticsController` subscribes to `MXMetricManager` at launch (behind the `DiagnosticPayloadSource` seam, so tests inject payloads) and `CrashDiagnosticsStore` keeps the latest ten `MXDiagnosticPayload` JSON documents (crashes, hangs, CPU and disk-write exceptions) in `Application Support/MeterBar/Diagnostics`, owner-only, at most 256 KB each (an oversized payload loses its call stacks first, then is skipped), deduplicated by content hash. Settings > About > Diagnostics offers **Copy diagnostics** and **Clear**.
+
+- Nothing is sent anywhere. No SDK, no third party, no network. The only exit is the user's own paste.
+- Payloads are stored raw and scrubbed at copy time (`DiagnosticsScrubber`): home paths, user and host names, emails and credential-like strings are replaced, and the report says to read it before posting. Scrubbing at copy time means a better scrubber also protects payloads stored by an older build.
+- The OS decides when payloads arrive, usually the next launch after the event, so a crash cannot be summoned for a manual test; the pipeline is tested with recorded payload shapes through the fake source.
+- Rejected: Sentry/Crashlytics-style upload (contradicts the no-telemetry promise and needs a backend and a consent flow), and writing our own signal handler (unsafe, and MetricKit already symbolicates what matters).
+- Revisit if payloads prove too thin to debug from, or if an opt-in upload is ever requested; that would need its own ADR and README change.
