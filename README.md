@@ -497,7 +497,8 @@ Claude Code usage reads the authenticated `/api/oauth/usage` endpoint — the sa
 - The main app is **not** sandboxed — it must read other tools' credential/log files
   (`~/.claude`, `~/.codex`, Cursor's local database) and run the `claude` and `grok` binaries. The
   widget extension is sandboxed. Hardened runtime is enabled for both.
-- No analytics, telemetry, or crash reporting (the opt-in public profile above is the only feature that talks to a MeterBar host)
+- No analytics, telemetry, or crash reporting service (the opt-in public profile above is the only feature that talks to a MeterBar host)
+- Crash and hang diagnostics stay on your Mac, and this feature uploads nothing (iCloud sync and webhooks are separate opt-in features described above): macOS hands MeterBar its own crash, hang and CPU/disk-exception reports through Apple's MetricKit, and the latest ten are kept in `~/Library/Application Support/MeterBar/Diagnostics` (owner-only, size-capped). They leave the machine only if you choose **Settings → About → Diagnostics → Copy diagnostics**, which puts a copy on the clipboard with home paths, user and host names, email addresses and credential-like values removed. Read it before you paste it into an issue. **Clear** deletes the stored reports
 - Open source for full transparency
 
 ## Architecture
