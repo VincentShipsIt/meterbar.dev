@@ -156,12 +156,15 @@ final class ProviderSnapshotTests: XCTestCase {
                 enabledServices: [.xai]
             )
             input.cursorHasAccess = true
-            XCTAssertEqual(ProviderSnapshotBuilder.snapshots(input).map(\.emptyDetail), ["No quota limit reported"])
+            let snapshots = ProviderSnapshotBuilder.snapshots(input)
+            XCTAssertEqual(snapshots.map(\.emptyDetail), ["No quota limit reported"])
+            XCTAssertEqual(snapshots.map(ProviderCardPresentation.noLimitText), ["No quota limit reported"])
         }
 
         var unread = makeInput(enabledServices: [.xai])
         unread.cursorHasAccess = true
         XCTAssertEqual(ProviderSnapshotBuilder.snapshots(unread).map(\.emptyDetail), ["Waiting for refresh"])
+        XCTAssertEqual(ProviderSnapshotBuilder.snapshots(unread).map(ProviderCardPresentation.noLimitText), [nil])
     }
 
     // MARK: - Codex empty-state honesty (issue #304)

@@ -21,6 +21,31 @@ final class ModelPriceStoreTests: XCTestCase {
         }
     }
 
+    /// Holds a download open until the test lets it finish.
+    private actor Gate {
+        private var isOpen = false
+        private var isReached = false
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+        private var watching: [CheckedContinuation<Void, Never>] = []
+
+        func wait() async {
+            isReached = true
+            watching.forEach { $0.resume() }
+            watching = []
+            if !isOpen { await withCheckedContinuation { waiting.append($0) } }
+        }
+
+        func waitUntilReached() async {
+            if !isReached { await withCheckedContinuation { watching.append($0) } }
+        }
+
+        func open() {
+            isOpen = true
+            waiting.forEach { $0.resume() }
+            waiting = []
+        }
+    }
+
     private let day: TimeInterval = 24 * 60 * 60
     /// Late on the bundled day, so a file dated the same day is not in the future.
     private let start = ModelPriceTable.bundled.asOfDate.addingTimeInterval(12 * 60 * 60)
@@ -125,6 +150,64 @@ final class ModelPriceStoreTests: XCTestCase {
         XCTAssertEqual(etags, [nil])
     }
 
+    /// A scan that starts during a download waits for it. Otherwise the new
+    /// prices would arrive halfway through that scan.
+    func testASecondCallerWaitsForTheDownloadInProgress() async throws {
+        let gate = Gate()
+        let body = try prices(opusInput: 7)
+        let store = makeStore { _ in
+            await gate.wait()
+            return .document(body, etag: nil)
+        }
+
+        let first = Task { await store.refreshIfDue() }
+        await gate.waitUntilReached()
+        var secondFinished = false
+        let second = Task {
+            await store.refreshIfDue()
+            secondFinished = true
+            return self.opusInputRate
+        }
+        for _ in 0 ..< 50 { await Task.yield() }
+        XCTAssertFalse(secondFinished)
+
+        await gate.open()
+        await first.value
+        let rate = await second.value
+        XCTAssertEqual(rate, 7)
+    }
+
+    func testTurningUpdatesOffDiscardsTheDownloadInProgress() async throws {
+        let gate = Gate()
+        let body = try prices(opusInput: 7)
+        let store = makeStore { _ in
+            await gate.wait()
+            return .document(body, etag: nil)
+        }
+        let before = opusInputRate
+
+        let refresh = Task { await store.refreshIfDue() }
+        await gate.waitUntilReached()
+        store.setAutomaticUpdateEnabled(false)
+        await gate.open()
+        await refresh.value
+
+        XCTAssertEqual(opusInputRate, before)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+    }
+
+    /// Prices in use that were not saved would be lost at the next launch,
+    /// while the totals they produced stayed.
+    func testPricesThatCannotBeSavedAreNotUsed() async throws {
+        try Data().write(to: directory)
+        let before = opusInputRate
+        let store = try makeStore(Server([.success(.document(try prices(opusInput: 7), etag: nil))]))
+
+        await store.refreshIfDue()
+
+        XCTAssertEqual(opusInputRate, before)
+    }
+
     func testAnUnreadableCacheFallsBackToTheBundledPrices() throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try Data("not json".utf8).write(to: cacheURL)
@@ -147,6 +230,16 @@ final class ModelPriceStoreTests: XCTestCase {
             userDefaults: try XCTUnwrap(UserDefaults(suiteName: suiteName)),
             cache: ModelPriceCache(fileURL: cacheURL),
             fetch: { try await server.answer(etag: $0) },
+            now: { date }
+        )
+    }
+
+    private func makeStore(fetch: @escaping ModelPriceStore.Fetch) -> ModelPriceStore {
+        let date = start
+        return ModelPriceStore(
+            userDefaults: UserDefaults(suiteName: suiteName) ?? .standard,
+            cache: ModelPriceCache(fileURL: cacheURL),
+            fetch: fetch,
             now: { date }
         )
     }

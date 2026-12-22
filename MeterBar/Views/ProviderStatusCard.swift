@@ -212,7 +212,13 @@ struct ProviderStatusCard: View {
                 // its own countdown. The popover card draws quota windows
                 // as donuts; the bars, runway charts and seven-day sparkline
                 // live in the hover detail panel.
-                limitRows
+                if let text = ProviderCardPresentation.noLimitText(for: snapshot) {
+                    Text(text)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    limitRows
+                }
             }
 
             let badges = ProviderStatusBadges(snapshot: snapshot, style: badgeStyle)

@@ -54,6 +54,9 @@ public struct ModelPriceTable: Equatable, Sendable {
     /// Costs calculated under another revision have to be calculated again.
     public let revision: String
 
+    /// Claude family to the row of its newest version, for `ModelPricing`.
+    let newestClaudeKeys: [String: String]
+
     /// Decodes and checks what can be checked without another table.
     public init(data: Data) throws {
         guard data.count <= Self.maximumByteCount else { throw ValidationError.tooLarge }
@@ -83,6 +86,7 @@ public struct ModelPriceTable: Equatable, Sendable {
         self.asOfDate = try Self.day(document.asOf)
         self.schedules = schedules
         self.longPromptTiers = tiers
+        self.newestClaudeKeys = ModelPricing.newestClaudeKeys(among: schedules.keys)
         self.revision = Self.revision(schedules: schedules, tiers: tiers)
     }
 
@@ -91,6 +95,7 @@ public struct ModelPriceTable: Equatable, Sendable {
         asOfDate = .distantPast
         schedules = [:]
         longPromptTiers = [:]
+        newestClaudeKeys = [:]
         revision = ""
     }
 

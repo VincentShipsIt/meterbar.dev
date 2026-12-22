@@ -353,14 +353,14 @@ public enum ModelPricing {
         "fable": "fable", "mythos": "fable", "opus": "opus", "sonnet": "sonnet", "haiku": "haiku"
     ]
 
-    /// Each family's newest verified row, the estimate for a version without
-    /// one. Move it when adding a newer row; `Claude5PricingTests` checks it.
-    private static let newestClaudeKeys = [
-        "fable": "claude-fable-5-2",
-        "opus": "claude-opus-5-6",
-        "sonnet": "claude-sonnet-5-6",
-        "haiku": "claude-haiku-5-5"
-    ]
+    /// Each family's newest row in a table, the estimate for a version without
+    /// one. Read from the table, so a downloaded one moves it too.
+    static func newestClaudeKeys(among keys: some Sequence<String>) -> [String: String] {
+        let versioned = keys.filter { claudeVersion(in: $0)?.version.isEmpty == false }
+        return Dictionary(grouping: versioned) { claudeVersion(in: $0)?.family ?? "" }.compactMapValues { rows in
+            rows.max { $0.compare($1, options: .numeric) == .orderedAscending }
+        }
+    }
 
     /// Versions billed at their family's retired rate. Listed one by one so a
     /// future version can never reach those rates by accident.
@@ -378,8 +378,8 @@ public enum ModelPricing {
     /// The row that prices a model without a row of its own.
     private static func estimatedClaudeKey(for model: String?) -> String {
         guard let model else { return "claude-sonnet" }
-        if let family = claudeVersion(in: model)?.family, let newest = newestClaudeKeys[family] { return newest }
-        return "default"
+        guard let family = claudeVersion(in: model)?.family else { return "default" }
+        return activeTable.newestClaudeKeys[family] ?? "default"
     }
 
     /// The table key of a Claude version with a verified rate, or `nil`.

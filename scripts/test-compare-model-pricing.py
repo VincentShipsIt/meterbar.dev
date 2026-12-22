@@ -99,6 +99,18 @@ class CompareTests(unittest.TestCase):
             [{"verifiedOn": TODAY, "input": 5, "output": 25, "cacheCreation": 0, "cacheRead": 0.5}],
         )
 
+    def test_a_new_model_above_the_ceiling_the_app_accepts_is_not_proposed(self):
+        doc = document()
+        prices = {name: listed() for name in ("claude-opus-5", "claude-opus-6")}
+        prices["claude-opus-7"] = listed(output=1000)
+        prices["claude-opus-8"] = listed(output=1001)
+        prices["gpt-7"] = listed(output=1001)
+        report = compare(doc, prices, TODAY)
+        self.assertEqual(report["added"], ["claude-opus-6", "claude-opus-7"])
+        self.assertNotIn("claude-opus-8", doc["models"])
+        self.assertEqual(report["too_expensive"], ["claude-opus-8", "gpt-7"])
+        self.assertIn("claude-opus-8", describe(report))
+
     def test_an_old_file_asks_for_a_new_check(self):
         doc = document()
         prices = {"claude-opus-5": listed()}

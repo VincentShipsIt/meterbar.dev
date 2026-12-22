@@ -155,7 +155,8 @@ class CostTracker: ObservableObject {
     /// longer published; treating `lifetime == nil` as incomplete was what
     /// walked multi-gigabyte archives on every Costs open.
     func refreshMissingDaysInBackground(days: Int = CostWindow.scanWindowDays) async {
-        guard !demoMode else { return }
+        // Checked before the prices too, so they never change under a running scan.
+        guard !demoMode, await MainActor.run(body: { !isRefreshInProgress }) else { return }
 
         await refreshPrices()
         guard let snapshot = await MainActor.run(body: { () -> BackgroundRefreshSnapshot? in

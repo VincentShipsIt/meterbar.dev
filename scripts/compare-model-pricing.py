@@ -26,6 +26,8 @@ SCHEMA_VERSION = 1
 # Mirrors ModelPriceTable.maximumRateMultiple. The app refuses a larger jump, so
 # proposing one would publish a file that every installed copy rejects.
 MAXIMUM_RATE_MULTIPLE = 10
+# Mirrors ModelPriceTable.maximumNewModelRate, for the same reason.
+MAXIMUM_NEW_MODEL_RATE = 1000
 # Propose a re-check before ModelPriceTableTests starts failing on an old `asOf`.
 RECHECK_AFTER_DAYS = 45
 
@@ -162,7 +164,7 @@ def compare(document: dict, price_list: dict, today: str) -> dict:
     """Apply proposals to `document` in place and describe them."""
     if document.get("schemaVersion") != SCHEMA_VERSION:
         raise PricingError(f"unsupported schemaVersion {document.get('schemaVersion')!r}")
-    report: dict[str, list] = {"changed": [], "implausible": [], "added": [], "missing": []}
+    report: dict[str, list] = {"changed": [], "implausible": [], "added": [], "too_expensive": [], "missing": []}
     compared = 0
     models = document["models"]
 
@@ -191,18 +193,20 @@ def compare(document: dict, price_list: dict, today: str) -> dict:
         if name in models or not isinstance(row, dict):
             continue
         if NEW_CODEX_MODEL.fullmatch(name):
-            rates = listed_rates(row, OPENAI_FIELDS)
-            if all(rates.get(field, 0) > 0 for field in OPENAI_FIELDS):
-                rates = {field: rates.get(field, 0) for field in ("input", "output", "cacheCreation", "cacheRead")}
-                models[name] = {"entries": [{"verifiedOn": today, **rates}]}
-                report["added"].append(name)
+            rates = {"input": 0, "output": 0, "cacheCreation": 0, **listed_rates(row, OPENAI_FIELDS)}
+            required = OPENAI_FIELDS
+        elif NEW_CLAUDE_MODEL.fullmatch(name):
+            rates = listed_rates(row, RATE_FIELDS)
+            required = ("input", "output", "cacheCreation", "cacheRead")
+        else:
             continue
-        if not NEW_CLAUDE_MODEL.fullmatch(name):
+        if not all(rates.get(field, 0) > 0 for field in required):
             continue
-        rates = listed_rates(row, RATE_FIELDS)
-        if all(rates.get(field, 0) > 0 for field in ("input", "output", "cacheCreation", "cacheRead")):
-            models[name] = {"entries": [{"verifiedOn": today, **rates}]}
-            report["added"].append(name)
+        if max(rates.values()) > MAXIMUM_NEW_MODEL_RATE:
+            report["too_expensive"].append(name)
+            continue
+        models[name] = {"entries": [{"verifiedOn": today, **rates}]}
+        report["added"].append(name)
 
     age = (dt.date.fromisoformat(today) - dt.date.fromisoformat(document["asOf"])).days
     report["age"] = age
@@ -233,6 +237,9 @@ def describe(report: dict) -> str:
             *table(report["implausible"]),
             "",
         ]
+    if report["too_expensive"]:
+        names = ", ".join(f"`{name}`" for name in report["too_expensive"])
+        lines += [f"### Not proposed: a new model above {MAXIMUM_NEW_MODEL_RATE} USD", "", names, ""]
     if report["missing"]:
         lines += ["### Not in LiteLLM, so not compared", "", ", ".join(f"`{k}`" for k in report["missing"]), ""]
     lines += [
@@ -243,7 +250,6 @@ def describe(report: dict) -> str:
         "- [ ] Check each row above on the provider's own pricing page.",
         "- [ ] Set `from` to the day the provider changed the price. If the old rate was never right, "
         "correct the existing entry instead of adding one.",
-        "- [ ] For a newer Claude version, move `newestClaudeKeys` in `ModelPricing.swift`.",
         "- [ ] Close and reopen this pull request to start CI. GitHub does not run it for pull requests "
         "opened by a workflow.",
     ]

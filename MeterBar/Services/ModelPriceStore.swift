@@ -24,7 +24,7 @@ final class ModelPriceStore: ObservableObject {
     private let cache: ModelPriceCache?
     private let fetch: Fetch
     private let now: () -> Date
-    private var isRefreshing = false
+    private var refreshInProgress: Task<Void, Never>?
 
     init(
         userDefaults: UserDefaults = .standard,
@@ -52,12 +52,20 @@ final class ModelPriceStore: ObservableObject {
         userDefaults.set(isEnabled, forKey: StorageKeys.modelPriceUpdatesEnabled)
     }
 
+    /// Every caller waits for a download already in progress, so no scan starts
+    /// on prices that are about to change.
     func refreshIfDue() async {
+        if let refreshInProgress { return await refreshInProgress.value }
         let startedAt = now()
-        guard isAutomaticUpdateEnabled, !isRefreshing, isDue(at: startedAt) else { return }
+        guard isAutomaticUpdateEnabled, isDue(at: startedAt) else { return }
 
-        isRefreshing = true
-        defer { isRefreshing = false }
+        let refresh = Task { await self.refresh(startedAt: startedAt) }
+        refreshInProgress = refresh
+        await refresh.value
+    }
+
+    private func refresh(startedAt: Date) async {
+        defer { refreshInProgress = nil }
         // Recorded before the request, so a failing one also waits a day.
         userDefaults.set(startedAt, forKey: StorageKeys.modelPriceLastCheckAt)
 
@@ -69,9 +77,12 @@ final class ModelPriceStore: ObservableObject {
             guard case let .document(body, newTag) = response else { return }
 
             let table = try ModelPriceCache.validated(body, now: startedAt)
+            // Turned off while the download ran.
+            guard isAutomaticUpdateEnabled else { return }
+            // Saved first: prices in use now must still be in use after a relaunch.
+            try cache?.save(body, etag: newTag)
             ModelPricing.activate(table)
             asOfDate = table.asOfDate
-            try cache?.save(body, etag: newTag)
         } catch {
             AppLog.cost.notice("Model prices not updated: \(String(describing: error), privacy: .private)")
         }

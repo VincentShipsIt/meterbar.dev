@@ -128,6 +128,24 @@ final class ModelPriceTableTests: XCTestCase {
         assertUpdateFails(document(entry(), asOf: "2026-05-03"), .datedInTheFuture)
     }
 
+    // MARK: - Newest Claude version
+
+    /// A download can add a version this build has never heard of.
+    func testTheFamilyEstimateFollowsTheTableInUse() throws {
+        var file = try XCTUnwrap(JSONSerialization.jsonObject(with: ModelPriceTable.bundledData) as? [String: Any])
+        var models = try XCTUnwrap(file["models"] as? [String: Any])
+        models["claude-opus-10"] = ["entries": [[
+            "verifiedOn": "2026-12-18", "input": 6, "output": 30, "cacheCreation": 7.5, "cacheRead": 0.6
+        ]]]
+        file["models"] = models
+        ModelPricing.activate(try ModelPriceTable(data: JSONSerialization.data(withJSONObject: file)))
+        defer { ModelPricing.activate(.bundled) }
+
+        XCTAssertEqual(ModelPricing.claude(for: "claude-opus-11").input, 6)
+        XCTAssertEqual(ModelPricing.claude(for: "claude-opus").input, 6)
+        XCTAssertEqual(ModelPricing.claude(for: "claude-sonnet-99"), ModelPricing.claude(for: "claude-sonnet-5-5"))
+    }
+
     // MARK: - Revision
 
     func testRevisionFollowsThePricesAndNotTheReviewDate() throws {

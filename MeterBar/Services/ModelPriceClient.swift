@@ -34,7 +34,7 @@ nonisolated struct ModelPriceClient: Sendable {
         safe.waitsForConnectivity = false
         // A cost scan waits for this, so it gives up early.
         safe.timeoutIntervalForRequest = 10
-        safe.timeoutIntervalForResource = 15
+        safe.timeoutIntervalForResource = 10
         session = URLSession(configuration: safe, delegate: PublicProfileRedirectBlocker(), delegateQueue: nil)
     }
 

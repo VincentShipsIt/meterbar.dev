@@ -56,6 +56,18 @@ final class CostTrackerTests: XCTestCase {
         XCTAssertFalse(outcome.isAuthoritative)
     }
 
+    /// New prices must not arrive while a scan is pricing usage.
+    @MainActor
+    func testTheBackgroundRefreshLeavesPricesAloneDuringAScan() async {
+        var priceChecks = 0
+        let tracker = CostTracker(refreshPrices: { priceChecks += 1 })
+        tracker.isScanning = true
+
+        await tracker.refreshMissingDaysInBackground(days: 30)
+
+        XCTAssertEqual(priceChecks, 0)
+    }
+
     // MARK: - Model-id normalization
 
     func testNormalizeClaudeModelStripsDateSuffix() {

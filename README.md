@@ -392,8 +392,10 @@ identifier, sign-in, usage or cost data. A download that fails, or that contains
 a price that looks wrong, is ignored and the last good list stays in use. Turn it
 off under **Settings → Costs → Model Prices**.
 
-A model with no price of its own is estimated at its provider's default rate, and
-the Usage tab and `meterbar cost --json` name those models.
+A Claude, Codex or OpenAI model with no price of its own is estimated from a
+similar model or its provider's default rate, and the Usage tab and
+`meterbar cost --json` name those models. Antigravity and Muse Code show no cost
+for a model without a price.
 
 ## CLI Tool
 
