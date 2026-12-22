@@ -184,7 +184,8 @@
 		};
 		745000602FA0000100360360 /* MeterBarCLI */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			path = MeterBarCLI;
+			name = MeterBarCLI;
+			path = MeterBarCLI/Sources;
 			sourceTree = "<group>";
 		};
 		745000612FA0000100360360 /* MeterBarTests */ = {
