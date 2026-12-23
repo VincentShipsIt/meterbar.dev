@@ -173,7 +173,7 @@ def compare(document: dict, price_list: dict, today: str) -> dict:
     """Apply proposals to `document` in place and describe them."""
     if document.get("schemaVersion") != SCHEMA_VERSION:
         raise PricingError(f"unsupported schemaVersion {document.get('schemaVersion')!r}")
-    sections = ("changed", "implausible", "added", "too_expensive", "tiered", "missing")
+    sections = ("changed", "implausible", "added", "standard_only", "too_expensive", "tiered", "missing")
     report: dict[str, list] = {section: [] for section in sections}
     compared = 0
     models = document["models"]
@@ -215,11 +215,14 @@ def compare(document: dict, price_list: dict, today: str) -> dict:
         if max(rates.values()) > MAXIMUM_NEW_MODEL_RATE:
             report["too_expensive"].append(name)
             continue
-        # Base rates alone would price its long prompts too low. Codex tiers are
-        # not modelled for any GPT model, so they do not hold one back.
-        if required is not OPENAI_FIELDS and has_long_prompt_rate(row):
-            report["tiered"].append(name)
-            continue
+        if has_long_prompt_rate(row):
+            # Base rates alone price long prompts too low. No GPT row has a tier
+            # yet, and without a row the model would get the fallback estimate,
+            # which is further off. So a GPT model is added with a warning.
+            if required is not OPENAI_FIELDS:
+                report["tiered"].append(name)
+                continue
+            report["standard_only"].append(name)
         models[name] = {"entries": [{"verifiedOn": today, **rates}]}
         report["added"].append(name)
 
@@ -252,6 +255,9 @@ def describe(report: dict) -> str:
             *table(report["implausible"]),
             "",
         ]
+    if report["standard_only"]:
+        names = ", ".join(f"`{name}`" for name in report["standard_only"])
+        lines += ["### Added with standard rates only: long prompts will be estimated too low", "", names, ""]
     if report["too_expensive"]:
         names = ", ".join(f"`{name}`" for name in report["too_expensive"])
         lines += [f"### Not proposed: a new model above {MAXIMUM_NEW_MODEL_RATE} USD", "", names, ""]

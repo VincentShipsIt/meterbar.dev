@@ -138,9 +138,11 @@ class CompareTests(unittest.TestCase):
 
     def test_a_new_codex_model_is_added_despite_its_long_prompt_price(self):
         doc = document()
-        prices = {"claude-opus-5": listed(), "gpt-7-sol": listed(input_cost_per_token_above_272k_tokens=1e-5)}
-        report = compare(doc, prices, TODAY)
-        self.assertEqual((report["added"], report["tiered"]), (["gpt-7-sol"], []))
+        tiered = listed(input_cost_per_token_above_272k_tokens=1e-5)
+        report = compare(doc, {"claude-opus-5": listed(), "gpt-7-luna": listed(), "gpt-7-sol": tiered}, TODAY)
+        self.assertEqual((report["added"], report["tiered"]), (["gpt-7-luna", "gpt-7-sol"], []))
+        self.assertEqual(report["standard_only"], ["gpt-7-sol"])
+        self.assertIn("long prompts will be estimated too low\n\n`gpt-7-sol`\n", describe(report))
 
     def test_an_old_file_asks_for_a_new_check(self):
         doc = document()
