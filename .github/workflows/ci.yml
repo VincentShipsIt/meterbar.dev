@@ -43,6 +43,10 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$TEST_RESULT" != "success" || "$LINT_RESULT" != "success" ]]; then
+            if [[ "$TEST_RESULT" != "failure" && "$LINT_RESULT" != "failure" ]]; then
+              echo "::error::Required jobs did not finish (tests=$TEST_RESULT, lint=$LINT_RESULT). No test failed: they were cancelled, or GitHub had no runner free."
+              exit 1
+            fi
             echo "::error::Required prerequisites failed (tests=$TEST_RESULT, lint=$LINT_RESULT)"
             exit 1
           fi
@@ -64,6 +68,9 @@ jobs:
 
       - name: Verify signed-release workflow contract
         run: scripts/verify-release-workflow-contract.sh
+
+      - name: Test retries of jobs without a runner
+        run: python3 -B scripts/test-rerun-starved-jobs.py
 
       - name: Verify model pricing workflow contract
         run: scripts/verify-pricing-workflow-contract.sh
