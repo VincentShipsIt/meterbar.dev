@@ -8,9 +8,9 @@ Read [`.agents/memory/MEMORY.md`](.agents/memory/MEMORY.md), then only the topic
 
 ## Commands
 
-- Tests: `swift test` at repo root (requires full Xcode — Command Line Tools lack XCTest)
+- Tests: `xcodebuild test -project MeterBar.xcodeproj -scheme MeterBar` (requires full Xcode — Command Line Tools lack XCTest). One class: add `-only-testing:MeterBarTests/<Class>`
 - App: `xcodebuild -project MeterBar.xcodeproj -scheme MeterBar build`
-- CLI: `cd MeterBarCLI && swift build`
+- CLI: `xcodebuild -project MeterBar.xcodeproj -scheme MeterBarCLI build`
 
 ## Sessions
 

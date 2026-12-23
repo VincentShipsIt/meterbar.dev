@@ -8,7 +8,8 @@ import XCTest
 /// required to contain a bar.
 ///
 /// ```
-/// METERBAR_INTEGRATION_TESTS=1 swift test --filter MuseCodeLiveTests
+/// TEST_RUNNER_METERBAR_INTEGRATION_TESTS=1 xcodebuild test -project MeterBar.xcodeproj -scheme MeterBar \
+///   -only-testing:MeterBarTests/MuseCodeLiveTests
 /// ```
 ///
 /// Shape only. It prints no token and no response body.

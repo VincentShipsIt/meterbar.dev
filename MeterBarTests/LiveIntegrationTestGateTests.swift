@@ -1,7 +1,7 @@
 import Foundation
 import XCTest
 
-/// The live-integration gate must be **off** by default, so a plain `swift test`
+/// The live-integration gate must be **off** by default, so a plain test run
 /// can never walk into the real login keychain or the network. Only an explicit
 /// truthy `METERBAR_INTEGRATION_TESTS` opts in.
 ///

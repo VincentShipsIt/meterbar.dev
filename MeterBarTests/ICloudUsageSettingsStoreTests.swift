@@ -153,7 +153,7 @@ final class ICloudUsageSettingsStoreTests: XCTestCase {
         let anchor = ICloudUsageSettingsStore.currentHardwareAnchor()
 
         // Best-effort on CI: IOKit's platform UUID is expected to be readable
-        // on real hardware/VMs the way `swift test` runs here, but this must
+        // on real hardware/VMs the way the suite runs here, but this must
         // not crash or hang if it's ever unavailable in a sandboxed runner.
         if let anchor {
             XCTAssertFalse(anchor.isEmpty)

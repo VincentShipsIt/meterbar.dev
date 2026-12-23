@@ -3,8 +3,8 @@ import MeterBarShared
 
 /// One `NSStatusItem` the app should own, fully resolved.
 ///
-/// The AppDelegate can't be reached by `swift test` (the SwiftPM target excludes
-/// `App/`), so every decision about *what* the menu bar shows lives here and the
+/// The AppDelegate only does real work inside a running app, which unit tests
+/// don't have, so every decision about *what* the menu bar shows lives here and the
 /// delegate is left with nothing but "create, update, remove" mechanics.
 struct MenuBarStatusItemDescriptor: Equatable, Identifiable, Sendable {
     /// Stable identity across refreshes. Reusing it keeps the item's menu-bar

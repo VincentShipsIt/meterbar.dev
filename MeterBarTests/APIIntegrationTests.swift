@@ -8,14 +8,15 @@ import MeterBarShared
 /// **Opt-in only.** Reading those credentials means a real login-keychain read,
 /// and the xctest bundle is not in the keychain items' trusted-application ACL —
 /// so on a developer machine that is genuinely logged in, securityd raises an
-/// approval dialog with no foreground app to answer it and `swift test` parks
+/// approval dialog with no foreground app to answer it and the test run parks
 /// forever at 0% CPU (issue #319). The per-test `hasAccess` guards did not help:
 /// on such a machine they return `true`, which is exactly how the run reached
 /// the keychain. Run these deliberately, from a shell that can surface the
 /// dialog:
 ///
 /// ```
-/// METERBAR_INTEGRATION_TESTS=1 swift test --filter APIIntegrationTests
+/// TEST_RUNNER_METERBAR_INTEGRATION_TESTS=1 xcodebuild test -project MeterBar.xcodeproj -scheme MeterBar \
+///   -only-testing:MeterBarTests/APIIntegrationTests
 /// ```
 final class APIIntegrationTests: XCTestCase {
 

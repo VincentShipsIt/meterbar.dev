@@ -30,7 +30,7 @@ Then read only the relevant feature guide:
 | CLI output, workload routing, packaging | [CLI and routing](references/cli.md) |
 | Public-profile state, publishing, deletion | [Public profile](references/public-profile.md) |
 
-For shared model or refresh-owner changes, run the full `swift test` suite and build the app/widget through Xcode. For a bounded change, use the affected tests identified in the guide; expand only for an unresolved concern or a new failure. Documentation-only edits need valid references and runnable instructions, not an unrelated full rebuild.
+For shared model or refresh-owner changes, run the full test suite (`scripts/check-coverage.sh`) and build the app/widget through Xcode. For a bounded change, use the affected tests identified in the guide; expand only for an unresolved concern or a new failure. Documentation-only edits need valid references and runnable instructions, not an unrelated full rebuild.
 
 ## Record the result
 

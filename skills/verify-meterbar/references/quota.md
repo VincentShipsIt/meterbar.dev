@@ -7,7 +7,21 @@
 ## Drive
 
 ```sh
-swift test --filter 'ProviderPayloadDriftTests|QuotaReadingTests|UsageCacheTests|MetricsCodecTests|CachedMetricsContractTests|CachedMetricsReplicaContractTests|ProviderSnapshot|WidgetPresentation'
+xcodebuild test -project MeterBar.xcodeproj -scheme MeterBar \
+  -only-testing:MeterBarTests/ProviderPayloadDriftTests \
+  -only-testing:MeterBarTests/QuotaReadingTests \
+  -only-testing:MeterBarTests/UsageCacheTests \
+  -only-testing:MeterBarTests/MetricsCodecTests \
+  -only-testing:MeterBarTests/CachedMetricsContractTests \
+  -only-testing:MeterBarTests/CachedMetricsReplicaContractTests \
+  -only-testing:MeterBarTests/ProviderSnapshotAccountTests \
+  -only-testing:MeterBarTests/ProviderSnapshotExhaustionTests \
+  -only-testing:MeterBarTests/ProviderSnapshotLimitTests \
+  -only-testing:MeterBarTests/ProviderSnapshotTests \
+  -only-testing:MeterBarTests/ProviderSnapshotXAICardTests \
+  -only-testing:MeterBarTests/XAIProviderSnapshotTests \
+  -only-testing:MeterBarTests/WidgetPresentationBlockedAccountTests \
+  -only-testing:MeterBarTests/WidgetPresentationTests
 ```
 
 Add the affected provider tests. Use synthetic fixtures for parser verification. `ProviderPayloadDriftTests` switches exhaustively over `ServiceType`: every provider needs a readable control and mutations that cannot produce a reading. Both xAI sources are covered.

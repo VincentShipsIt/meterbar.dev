@@ -1,5 +1,6 @@
 import AppKit
 @testable import MeterBar
+import MeterBarShared
 import SwiftUI
 import XCTest
 
@@ -41,7 +42,7 @@ final class SettingsViewSmokeTests: XCTestCase {
 
     /// Cost Tracking's "Scan 30 Days" (`.glassProminent`) and the Refresh
     /// section's "Refresh Now" (`.glass`) are the Settings CTAs that adopted
-    /// Liquid Glass button styles. SwiftPM CI can't drive AppKit hit-testing, so
+    /// Liquid Glass button styles. CI can't drive AppKit hit-testing, so
     /// this smoke test guards the next best thing: that those glass-styled
     /// buttons still compile and lay out inside the real Settings tree. A removed
     /// button or an invalid `.glass`/`.glassProminent` style regresses here — the

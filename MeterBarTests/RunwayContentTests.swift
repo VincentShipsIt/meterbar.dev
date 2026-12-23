@@ -184,7 +184,7 @@ final class RunwayContentTests: XCTestCase {
     /// process runs in a different one. This sentinel fails if it does not, but
     /// only in the isolated CI invocation that sets `TZ=Pacific/Kiritimati`:
     /// on a developer machine that happens to be in Paris it would fail a
-    /// full `swift test` for no real reason. Never change the process zone from
+    /// full test run for no real reason. Never change the process zone from
     /// inside a test: the suite runs concurrently.
     func testProcessZoneDiffersFromTheParisTestCalendar() throws {
         try XCTSkipUnless(

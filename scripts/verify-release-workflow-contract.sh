@@ -130,7 +130,10 @@ def require_single_source_xcode(workflows: dict[Path, str]) -> str:
             )
 
         for job_name, job in jobs_in(workflow, path).items():
-            needs_toolchain = re.search(r"xcodebuild|scripts/check-coverage\.sh", job)
+            needs_toolchain = re.search(
+                r"xcodebuild|scripts/(?:check-coverage|build-universal-cli|verify-build-identities)\.sh",
+                job,
+            )
             if needs_toolchain is None:
                 continue
             if re.search(rf"(?m)^\s+uses:\s*\./{re.escape(xcode_action_dir)}\s*$", job) is None:

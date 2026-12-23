@@ -17,7 +17,8 @@ scan_paths=(
   scripts
   README.md
   .agents/docs/SETUP.md
-  Package.swift
+  Config
+  MeterBar.xcodeproj
 )
 violations=()
 

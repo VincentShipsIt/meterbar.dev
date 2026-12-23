@@ -37,7 +37,7 @@ typealias WakeLifetimeLockFactory = @Sendable () -> WakeLifetimeLocking
 /// Bridges the single ON/OFF toggle to a live, continuous watcher.
 ///
 /// Signed release bundles register the embedded `meterbar wake-agent` launch
-/// agent so the watcher survives app quit and relaunch. Development/SwiftPM
+/// agent so the watcher survives app quit and relaunch. Development
 /// builds do not contain that helper and retain the in-process watcher as a
 /// deterministic fallback. Both modes hold the same lifetime lock, so app,
 /// agent, and one-shot CLI work are mutually exclusive.

@@ -79,7 +79,7 @@ final class RealKeychainTestGuardTests: XCTestCase {
     // MARK: - Process detection
 
     /// This suite runs under XCTest, so the runtime probe must say so — this
-    /// is what arms the seal for the whole default `swift test` run.
+    /// is what arms the seal for the whole default test run.
     func testThisTestProcessIsDetectedAsHostingXCTest() {
         XCTAssertTrue(RealKeychainTestGuard.processHostsXCTest)
     }

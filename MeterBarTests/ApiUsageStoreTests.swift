@@ -316,7 +316,7 @@ final class ApiUsageStoreTests: XCTestCase {
     /// Constructing a store with both sources injected — what every unit test
     /// does — must never resolve `AuthenticationManager`. Its init decrypts
     /// the admin keys from the real login keychain, which can raise a
-    /// securityd ACL prompt and park a headless `swift test` forever (issue
+    /// securityd ACL prompt and park a headless test run forever (issue
     /// #319's hang class).
     func testInjectedSourcesNeverResolveTheAuthenticationManager() {
         _ = ApiUsageStore(

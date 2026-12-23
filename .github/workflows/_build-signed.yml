@@ -190,9 +190,11 @@ jobs:
       - name: Build and inject universal CLI
         run: |
           set -euo pipefail
+          # Same DerivedData as the app: the CLI links the MeterBarCore that step
+          # just compiled instead of compiling it again.
           scripts/build-universal-cli.sh \
             "$APP_PATH/Contents/Helpers/meterbar" \
-            "$RUNNER_TEMP/meterbar-cli-build"
+            build
 
       # CloudKit is a restricted macOS entitlement. A Developer ID signature
       # alone cannot authorize it: the distributed app must contain a matching

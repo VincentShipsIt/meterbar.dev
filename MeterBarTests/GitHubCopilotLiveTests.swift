@@ -9,7 +9,8 @@ import XCTest
 /// shapes and never a billing figure, and prints no token or payload.
 ///
 /// ```
-/// METERBAR_INTEGRATION_TESTS=1 swift test --filter GitHubCopilotLiveTests
+/// TEST_RUNNER_METERBAR_INTEGRATION_TESTS=1 xcodebuild test -project MeterBar.xcodeproj -scheme MeterBar \
+///   -only-testing:MeterBarTests/GitHubCopilotLiveTests
 /// ```
 final class GitHubCopilotLiveTests: XCTestCase {
     override func setUpWithError() throws {

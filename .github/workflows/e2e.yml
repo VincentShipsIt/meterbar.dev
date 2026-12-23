@@ -32,7 +32,7 @@ jobs:
         uses: ./.github/actions/select-xcode
 
       - name: Full test suite + coverage gate (fixtures only)
-        # Same gate as CI: real `swift test` (any failure fails the run) + the
+        # Same gate as CI: real `xcodebuild test` (any failure fails the run) + the
         # llvm-cov coverage floor. Network-touching tests self-skip without creds.
         run: bash scripts/check-coverage.sh
 

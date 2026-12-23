@@ -2,8 +2,8 @@
 import PackageDescription
 
 // Shared wire-format models for the MeterBar app, widget extension, and CLI.
-// Kept at macOS 13 / tools 5.9 so MeterBarCLI (the lowest-targeting consumer)
-// can depend on it unchanged.
+// Resolved by MeterBar.xcodeproj as a local package. Its macOS 13 / tools 5.9
+// floor is below every consumer's macOS 26 deployment target.
 let package = Package(
     name: "MeterBarShared",
     platforms: [.macOS(.v13)],

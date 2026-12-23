@@ -1,8 +1,24 @@
 import Combine
 import Foundation
-#if canImport(Sparkle)
-import Sparkle
-#endif
+
+/// The update framework, as far as this module knows it. The app target supplies
+/// the Sparkle-backed one; the CLI and the tests have none.
+public protocol SoftwareUpdateDriver: AnyObject {
+    var automaticallyChecksForUpdates: Bool { get set }
+    var canCheckForUpdates: Bool { get }
+    /// Both publishers send the current value on subscription, then each change.
+    var automaticallyChecksForUpdatesPublisher: AnyPublisher<Bool, Never> { get }
+    var canCheckForUpdatesPublisher: AnyPublisher<Bool, Never> { get }
+
+    func checkForUpdates()
+}
+
+/// Builds and starts a driver. The closure it receives returns the feed override
+/// for the selected channel, or `nil` for the Info.plist `SUFeedURL`; the driver
+/// must ask again on every check.
+public typealias SoftwareUpdateDriverFactory = (
+    _ feedURLString: @escaping () -> String?
+) -> any SoftwareUpdateDriver
 
 /// Release channel the updater points Sparkle at. Stable uses the feed baked
 /// into Info.plist (`SUFeedURL`); Nightly swaps to the rolling master feed at
@@ -22,7 +38,7 @@ enum UpdateChannel: String, CaseIterable, Identifiable {
     }
 }
 
-/// Owns Sparkle's standard updater and exposes only user-controlled update actions.
+/// Owns the app's update driver and exposes only user-controlled update actions.
 /// Automatic network checks remain off until the user explicitly enables them.
 final class SoftwareUpdateController: ObservableObject {
     static let shared = SoftwareUpdateController()
@@ -76,40 +92,38 @@ final class SoftwareUpdateController: ObservableObject {
 
     private let userDefaults: UserDefaults
 
-#if canImport(Sparkle)
-    private let controller: SPUStandardUpdaterController?
-    private let channelDelegate: ChannelUpdaterDelegate
+    private var driver: (any SoftwareUpdateDriver)?
     private var cancellables = Set<AnyCancellable>()
 
-    init(bundle: Bundle = .main, defaults: UserDefaults = .standard) {
-        userDefaults = defaults
-        let channel = Self.loadChannel(from: defaults)
-        self.channel = channel
-        // Sparkle references the updater delegate weakly, so the controller must
-        // retain it. Created before the guard so every stored property is set on
-        // the unusable-key early return too.
-        let delegate = ChannelUpdaterDelegate(channel: channel)
-        channelDelegate = delegate
+    /// Installed by `MeterBarMain` before anything touches `shared`. Stays `nil`
+    /// in processes that cannot update themselves.
+    static var driverFactory: SoftwareUpdateDriverFactory?
 
-        guard let publicKey = bundle.object(forInfoDictionaryKey: "SUPublicEDKey") as? String,
+    init(
+        bundle: Bundle = .main,
+        defaults: UserDefaults = .standard,
+        driverFactory: SoftwareUpdateDriverFactory? = SoftwareUpdateController.driverFactory
+    ) {
+        userDefaults = defaults
+        channel = Self.loadChannel(from: defaults)
+
+        guard let driverFactory,
+              let publicKey = bundle.object(forInfoDictionaryKey: "SUPublicEDKey") as? String,
               Self.isUsableEDPublicKey(publicKey) else {
-            controller = nil
             configurationError = "Software updates are unavailable in this build."
             return
         }
 
-        let controller = SPUStandardUpdaterController(
-            startingUpdater: true,
-            updaterDelegate: delegate,
-            userDriverDelegate: nil
-        )
-        self.controller = controller
-        controller.updater.publisher(for: \.automaticallyChecksForUpdates, options: [.initial, .new])
+        let driver = driverFactory { [weak self] in
+            self.flatMap { Self.resolvedFeedURLString(for: $0.channel) }
+        }
+        self.driver = driver
+        driver.automaticallyChecksForUpdatesPublisher
             .sink { [weak self] enabled in
                 self?.automaticallyChecksForUpdates = enabled
             }
             .store(in: &cancellables)
-        controller.updater.publisher(for: \.canCheckForUpdates, options: [.initial, .new])
+        driver.canCheckForUpdatesPublisher
             .sink { [weak self] canCheck in
                 self?.canCheckForUpdates = canCheck
             }
@@ -118,19 +132,18 @@ final class SoftwareUpdateController: ObservableObject {
     }
 
     func setAutomaticallyChecksForUpdates(_ enabled: Bool) {
-        guard let updater = controller?.updater else { return }
-        updater.automaticallyChecksForUpdates = enabled
+        guard let driver else { return }
+        driver.automaticallyChecksForUpdates = enabled
         refreshState()
     }
 
-    /// Switch release channel: persist it, repoint the updater's feed, then look
-    /// for a build on the new channel immediately (Sparkle re-queries the
-    /// delegate on each check, so the swapped feed takes effect right away).
+    /// Switch release channel: persist it, then look for a build on the new
+    /// channel immediately. The driver asks for the feed on each check, so the
+    /// swapped feed takes effect right away.
     func setChannel(_ channel: UpdateChannel) {
         guard channel != self.channel else { return }
         self.channel = channel
         Self.persistChannel(channel, to: userDefaults)
-        channelDelegate.channel = channel
         refreshState()
         if canCheckForUpdates {
             checkForUpdates()
@@ -138,57 +151,12 @@ final class SoftwareUpdateController: ObservableObject {
     }
 
     func checkForUpdates() {
-        controller?.checkForUpdates(nil)
+        driver?.checkForUpdates()
         refreshState()
     }
 
     func refreshState() {
-        guard let updater = controller?.updater else {
-            automaticallyChecksForUpdates = false
-            canCheckForUpdates = false
-            return
-        }
-        automaticallyChecksForUpdates = updater.automaticallyChecksForUpdates
-        canCheckForUpdates = updater.canCheckForUpdates
+        automaticallyChecksForUpdates = driver?.automaticallyChecksForUpdates ?? false
+        canCheckForUpdates = driver?.canCheckForUpdates ?? false
     }
-
-    /// Retains Sparkle's updater delegate and overrides the feed per channel.
-    /// `channel` is mutated by `setChannel` so a live channel switch is picked up
-    /// on the next update check without recreating the updater.
-    private final class ChannelUpdaterDelegate: NSObject, SPUUpdaterDelegate {
-        var channel: UpdateChannel
-
-        init(channel: UpdateChannel) {
-            self.channel = channel
-        }
-
-        func feedURLString(for updater: SPUUpdater) -> String? {
-            SoftwareUpdateController.resolvedFeedURLString(for: channel)
-        }
-    }
-#else
-    init(bundle: Bundle = .main, defaults: UserDefaults = .standard) {
-        _ = bundle
-        userDefaults = defaults
-        channel = Self.loadChannel(from: defaults)
-        configurationError = "Software updates are unavailable in this build."
-    }
-
-    func setAutomaticallyChecksForUpdates(_ enabled: Bool) {
-        _ = enabled
-    }
-
-    func setChannel(_ channel: UpdateChannel) {
-        self.channel = channel
-        Self.persistChannel(channel, to: userDefaults)
-    }
-
-    func checkForUpdates() {
-        // The standalone Swift package intentionally has no updater framework.
-    }
-
-    func refreshState() {
-        // The standalone Swift package intentionally has no updater framework.
-    }
-#endif
 }

@@ -7,11 +7,16 @@ Public JSON in `docs/cli-json-schema.md`, recommendation-only workload routing, 
 ## Drive
 
 ```sh
-swift test --filter 'RouteCLITests|WorkloadRouterTests|RoutingPolicyTests|RoutingPolicyEditorTests|PopoverRoutingLineTests'
-swift build --package-path MeterBarCLI
+xcodebuild test -project MeterBar.xcodeproj -scheme MeterBar \
+  -only-testing:MeterBarTests/RouteCLITests \
+  -only-testing:MeterBarTests/WorkloadRouterTests \
+  -only-testing:MeterBarTests/RoutingPolicyTests \
+  -only-testing:MeterBarTests/RoutingPolicyEditorTests \
+  -only-testing:MeterBarTests/PopoverRoutingLineTests
+xcodebuild -project MeterBar.xcodeproj -scheme MeterBarCLI -derivedDataPath build/DerivedData build
 ```
 
-Locate the executable with `swift build --package-path MeterBarCLI --show-bin-path`, then run `scripts/verify-cli-json-smoke.sh` with that executable path. The smoke validator checks actual usage/cost/doctor output; it does not exercise routing or policy writes. Use isolated policy/cache fixtures for routing and compare app/CLI decisions from identical inputs.
+Then run `scripts/verify-cli-json-smoke.sh build/DerivedData/Build/Products/Debug/meterbar`. The smoke validator checks actual usage/cost/doctor output; it does not exercise routing or policy writes. Use isolated policy/cache fixtures for routing and compare app/CLI decisions from identical inputs.
 
 For packaging changes, run `scripts/build-universal-cli.sh` with an artifact output and scratch directory. Each required architecture must pass its own `lipo -verify_arch` check; a thin binary must fail the missing-slice check.
 

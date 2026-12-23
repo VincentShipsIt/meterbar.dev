@@ -1,4 +1,5 @@
 import Foundation
+import MeterBarShared
 import Security
 import XCTest
 @testable import MeterBar

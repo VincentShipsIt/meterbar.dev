@@ -29,7 +29,8 @@ The app reads the feed from `https://github.com/VincentShipsIt/meterbar.dev/rele
 Before tagging, run:
 
 ```bash
-swift test --filter SparkleUpdateTests
+xcodebuild test -project MeterBar.xcodeproj -scheme MeterBar \
+  -only-testing:MeterBarTests/SparkleUpdateTests
 shellcheck scripts/verify-appcast.sh scripts/sign-and-verify-release.sh
 actionlint .github/workflows/release.yml
 ```

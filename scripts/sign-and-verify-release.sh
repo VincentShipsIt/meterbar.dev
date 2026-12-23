@@ -133,6 +133,26 @@ verify_universal_binary "$app_binary" "App"
 verify_universal_binary "$widget_binary" "Widget"
 verify_universal_binary "$cli_binary" "CLI"
 
+# The app and the tests share a scheme, and Xcode instruments every build of a
+# scheme that collects coverage. MeterBar.xctestplan keeps coverage off, and only
+# check-coverage.sh turns it on. An instrumented app works, but is much larger
+# and slower.
+verify_no_coverage_instrumentation() {
+  local binary="$1"
+  local label="$2"
+  local load_commands
+
+  load_commands=$(otool -l "$binary")
+  if [[ "$load_commands" == *__LLVM_COV* ]]; then
+    echo "$label is built with code coverage instrumentation." >&2
+    exit 1
+  fi
+}
+
+verify_no_coverage_instrumentation "$app_binary" "App"
+verify_no_coverage_instrumentation "$widget_binary" "Widget"
+verify_no_coverage_instrumentation "$cli_binary" "CLI"
+
 app_version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app_path/Contents/Info.plist")
 app_build_version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$app_path/Contents/Info.plist")
 cli_version=$("$cli_binary" --version)

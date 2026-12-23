@@ -1,0 +1,25 @@
+{
+  "configurations" : [
+    {
+      "id" : "745000A0-2FA0-4000-8003-603600000001",
+      "name" : "Default",
+      "options" : {
+
+      }
+    }
+  ],
+  "defaultOptions" : {
+    "codeCoverage" : false
+  },
+  "testTargets" : [
+    {
+      "parallelizable" : false,
+      "target" : {
+        "containerPath" : "container:MeterBar.xcodeproj",
+        "identifier" : "745000402FA0000100360360",
+        "name" : "MeterBarTests"
+      }
+    }
+  ],
+  "version" : 1
+}

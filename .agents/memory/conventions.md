@@ -42,7 +42,7 @@ CLI human output may stay English. `--json` keys, enum tokens, and exit codes ar
 
 ## Tests
 
-- `MeterBarTests/` via `swift test` (full Xcode; CLT has no XCTest).
+- `MeterBarTests/` via `xcodebuild test` (full Xcode; CLT has no XCTest).
 - TDD for new features. Parsers/decoders ship with fixtures.
 - Network tests `XCTSkip` without credentials (`APIIntegrationTests`).
 - Pure logic must be testable offline.

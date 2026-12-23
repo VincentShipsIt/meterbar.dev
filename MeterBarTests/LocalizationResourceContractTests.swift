@@ -187,7 +187,7 @@ final class LocalizationResourceContractTests: XCTestCase {
     /// Every routing key resolves a real catalog entry rather than falling back
     /// to hardcoded English.
     ///
-    /// The SwiftPM test target excludes `MeterBar/Resources`, so
+    /// The string catalog belongs to the app target, not the test bundle, so
     /// `String(localized:)` here returns its `defaultValue`; comparing that
     /// against the shipped catalog's English value is what proves the key is
     /// present and still says the same words. Rename or delete a key in either

@@ -8,7 +8,7 @@ import XCTest
 /// `APIIntegrationTests` is documented as requiring live credentials, but it
 /// sat in the default test target with nothing but a `hasAccess` guard in front
 /// of it. On a machine actually logged into the Claude Code CLI that guard is
-/// `true`, so a plain `swift test` walked into a real `SecItemCopyMatching` on
+/// `true`, so a plain test run walked into a real `SecItemCopyMatching` on
 /// the login keychain. The xctest bundle is not in that item's trusted-app ACL,
 /// so securityd raised an approval dialog with no foreground app to answer it
 /// and the run parked at 0% CPU forever — no failure, no timeout, no output
@@ -22,7 +22,8 @@ import XCTest
 ///
 /// Enable with:
 /// ```
-/// METERBAR_INTEGRATION_TESTS=1 swift test --filter APIIntegrationTests
+/// TEST_RUNNER_METERBAR_INTEGRATION_TESTS=1 xcodebuild test -project MeterBar.xcodeproj -scheme MeterBar \
+///   -only-testing:MeterBarTests/APIIntegrationTests
 /// ```
 ///
 /// `isEnabled(environment:)` is pure and injectable so the gate is unit tested

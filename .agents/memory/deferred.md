@@ -1,5 +1,5 @@
 ---
-last_verified: 2026-10-21
+last_verified: 2026-12-23
 status: active
 ---
 
@@ -11,7 +11,6 @@ Delivery state lives in the [GitHub issue queue](https://github.com/VincentShips
 
 ## Structural debt (no issue required to remember)
 
-- **R6** — three build systems (Xcode app/widget, root SwiftPM tests, CLI package).
-- **R8** — files still over 1k lines: `UsageDataManager.swift`, `CodexCostScanner.swift`, `WidgetSettingsView.swift`, `ProviderSettingsView.swift`. Split only when a feature has to touch them.
+- **R8** — files still over 1k lines: `ClaudeCodeLocalService.swift`, `ProviderSnapshot.swift`, `TokenCost.swift`, `AccountCredentialSwitcher.swift`, `UsageReport.swift`. Split only when a feature has to touch them.
 - **R5** — prices still need a person: the weekly `model-pricing-check.yml` proposes changes from LiteLLM in a PR, and someone confirms them against the provider's page. Models LiteLLM does not list are never compared.
-- No crash reporting. Intentional until someone asks.
+- No crash-reporting service. Intentional until someone asks; MetricKit diagnostics stay on the Mac (see `decisions.md`).

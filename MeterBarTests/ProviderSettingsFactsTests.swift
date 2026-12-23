@@ -1,5 +1,6 @@
 @testable import MeterBar
 import MeterBarShared
+import SwiftUI
 import XCTest
 
 /// Unit coverage for the `ProviderSettingsFacts` derivation extracted from the

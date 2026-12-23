@@ -7,7 +7,16 @@
 ## Drive
 
 ```sh
-swift test --filter 'NumericSafetyTests|CostAccumulationSafetyTests|CostScanCorpusTests|CostScanFileCacheSafetyTests|UsageReport|CLIJSONOutputTests'
+xcodebuild test -project MeterBar.xcodeproj -scheme MeterBar \
+  -only-testing:MeterBarTests/NumericSafetyTests \
+  -only-testing:MeterBarTests/CostAccumulationSafetyTests \
+  -only-testing:MeterBarTests/CostScanCorpusTests \
+  -only-testing:MeterBarTests/CostScanFileCacheSafetyTests \
+  -only-testing:MeterBarTests/UsageReportBreakdownTests \
+  -only-testing:MeterBarTests/UsageReportChartTests \
+  -only-testing:MeterBarTests/UsageReportInsightTests \
+  -only-testing:MeterBarTests/UsageReportTests \
+  -only-testing:MeterBarTests/CLIJSONOutputTests
 ```
 
 Include the changed scanner's fixture tests. Feed a corrupt/saturated event followed by a normal event through the real aggregation path; checking the parser alone misses a later fold that traps.
