@@ -224,6 +224,15 @@ extension ProviderReadinessEvaluator {
         failure: GrokRefreshFailure?
     ) -> ReadinessCheck {
         let title = "CLI installed"
+        if !input.isCLIInstalled, let link = input.brokenCLILink {
+            return ReadinessCheck(
+                id: ReadinessCheckID.installed,
+                title: title,
+                level: .fail,
+                detail: "The Grok Build install is broken: \(link) points to a file that no longer exists.",
+                recovery: "Reinstall Grok Build."
+            )
+        }
         guard input.isCLIInstalled else {
             return ReadinessCheck(
                 id: ReadinessCheckID.installed,

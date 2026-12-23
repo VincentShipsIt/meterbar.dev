@@ -264,17 +264,22 @@ public struct GitHubCopilotReadinessInput: Sendable {
 /// the official CLI process.
 public struct GrokReadinessInput: Sendable {
     public var isCLIInstalled: Bool
+    /// Names a `grok` link whose target is gone, when that is why the CLI does
+    /// not resolve. Shown in a shareable report, so it holds no private path.
+    public var brokenCLILink: String?
     public var authFileExists: Bool
     public var authFileReadable: Bool
     public var refreshError: String?
 
     public init(
         isCLIInstalled: Bool,
+        brokenCLILink: String? = nil,
         authFileExists: Bool,
         authFileReadable: Bool,
         refreshError: String? = nil
     ) {
         self.isCLIInstalled = isCLIInstalled
+        self.brokenCLILink = brokenCLILink
         self.authFileExists = authFileExists
         self.authFileReadable = authFileReadable
         self.refreshError = refreshError
