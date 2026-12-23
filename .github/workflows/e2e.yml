@@ -54,6 +54,8 @@ jobs:
     needs: [e2e]
     if: ${{ !cancelled() && github.event_name == 'schedule' }}
     permissions:
+      actions: read
+      checks: read
       contents: read
       issues: write
     uses: ./.github/workflows/_report-scheduled-failure.yml

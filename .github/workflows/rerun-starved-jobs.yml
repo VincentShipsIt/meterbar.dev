@@ -1,0 +1,44 @@
+name: Retry jobs without a runner
+
+# GitHub sometimes has no macOS runner free and cancels a job before its first
+# step. That is not a test result, so this retries it: at most twice per run,
+# 15 minutes apart. A job that ran and failed is never retried. The rules live in
+# scripts/rerun-starved-jobs.py; .agents/memory/distribution.md has the policy.
+on:
+  workflow_run:
+    workflows: [CI, E2E (daily), Nightly, Release]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  retry:
+    name: Retry jobs without a runner
+    if: ${{ github.event.workflow_run.conclusion == 'failure' }}
+    runs-on: ubuntu-latest
+    # Two waits of 15 minutes, plus the retried macOS jobs themselves.
+    timeout-minutes: 355
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    # One watcher per run, so two of them cannot spend the retry budget twice.
+    concurrency:
+      group: rerun-starved-jobs-${{ github.event.workflow_run.id }}
+      cancel-in-progress: false
+    steps:
+      # Always master's script: this job can write to Actions, so it must not run
+      # code from the pull request it is retrying.
+      - name: Checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Retry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: python3 -I scripts/rerun-starved-jobs.py watch
