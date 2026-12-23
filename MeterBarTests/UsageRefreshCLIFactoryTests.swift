@@ -12,6 +12,10 @@ final class UsageRefreshCLIFactoryTests: XCTestCase {
         for name in suiteNames {
             UserDefaults(suiteName: name)?.removePersistentDomain(forName: name)
         }
+        // Health records are written on a background queue; a write still in
+        // flight recreates files inside the directory being removed.
+        parseHealthStores.forEach { $0.flushPendingWrites() }
+        parseHealthStores = []
         for directory in directories {
             try FileManager.default.removeItem(at: directory)
         }
@@ -400,6 +404,7 @@ final class UsageRefreshCLIFactoryTests: XCTestCase {
 
     private var suiteNames: [String] = []
     private var directories: [URL] = []
+    private var parseHealthStores: [ProviderParseHealthStore] = []
 
     private func makeFixture(
         accounts: [OpenRouterAccount],
@@ -414,6 +419,8 @@ final class UsageRefreshCLIFactoryTests: XCTestCase {
         directories.append(directory)
         let defaults = try makeDefaults()
         let store = SharedDataStore(directoryOverride: sharedDirectory ?? directory) {}
+        let parseHealth = ProviderParseHealthStore(userDefaults: defaults, sharedDirectoryOverride: directory)
+        parseHealthStores.append(parseHealth)
         let unused = UnusedProvider()
         let provider = OpenRouterProvider(accounts: accounts)
         let failover = try AccountFailoverCoordinator(
@@ -439,7 +446,7 @@ final class UsageRefreshCLIFactoryTests: XCTestCase {
             claude: unused,
             preferences: defaults,
             cacheDefaults: defaults,
-            parseHealth: ProviderParseHealthStore(userDefaults: defaults, sharedDirectoryOverride: directory),
+            parseHealth: parseHealth,
             failover: failover
         )
         let configuration = UsageRefreshConfigurationStore.Snapshot(

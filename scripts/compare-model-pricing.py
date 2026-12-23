@@ -6,7 +6,7 @@ the working copy, and .github/workflows/model-pricing-check.yml turns the edit
 into a pull request that a person checks against the provider's own page.
 
 The price list is untrusted input. Only numbers are taken from it, plus model
-names that match NEW_CLAUDE_MODEL.
+names that match NEW_CLAUDE_MODEL or NEW_CODEX_MODEL.
 """
 
 from __future__ import annotations
@@ -46,6 +46,11 @@ OPENAI_FIELDS = ("input", "output", "cacheRead")
 NOT_COMPARABLE = {"default", "codex", "openai-default", "claude-opus", "claude-sonnet", "claude-haiku"}
 LITELLM_NAMES = {"openai-gpt-3.5": "gpt-3.5-turbo"}
 NEW_CLAUDE_MODEL = re.compile(r"claude-(?:fable|opus|sonnet|haiku)-\d{1,2}(?:-\d{1,2})?")
+# Codex CLI slugs from GPT-5.1 on. Dated snapshots and API-only variants
+# (cyber, pro, realtime, image) are left out.
+NEW_CODEX_MODEL = re.compile(
+    r"gpt-(?:5\.[1-9]|[6-9](?:\.\d)?|\d{2}(?:\.\d)?)(?:-(?:astra|sol|terra|luna|codex|mini))?"
+)
 # A rate for prompts above a token count, such as `..._above_200k_tokens`.
 LONG_PROMPT_FIELD = re.compile(r".+_above_\d+k_tokens")
 
@@ -168,7 +173,7 @@ def compare(document: dict, price_list: dict, today: str) -> dict:
     """Apply proposals to `document` in place and describe them."""
     if document.get("schemaVersion") != SCHEMA_VERSION:
         raise PricingError(f"unsupported schemaVersion {document.get('schemaVersion')!r}")
-    sections = ("changed", "implausible", "added", "too_expensive", "tiered", "missing")
+    sections = ("changed", "implausible", "added", "standard_only", "too_expensive", "tiered", "missing")
     report: dict[str, list] = {section: [] for section in sections}
     compared = 0
     models = document["models"]
@@ -195,19 +200,31 @@ def compare(document: dict, price_list: dict, today: str) -> dict:
 
     for name in sorted(price_list):
         row = price_list[name]
-        if name in models or not NEW_CLAUDE_MODEL.fullmatch(name) or not isinstance(row, dict):
+        if name in models or not isinstance(row, dict):
             continue
-        rates = listed_rates(row, RATE_FIELDS)
-        if all(rates.get(field, 0) > 0 for field in ("input", "output", "cacheCreation", "cacheRead")):
-            if max(rates.values()) > MAXIMUM_NEW_MODEL_RATE:
-                report["too_expensive"].append(name)
-                continue
-            # Base rates alone would price its long prompts too low.
-            if has_long_prompt_rate(row):
+        if NEW_CODEX_MODEL.fullmatch(name):
+            rates = {"input": 0, "output": 0, "cacheCreation": 0, **listed_rates(row, OPENAI_FIELDS)}
+            required = OPENAI_FIELDS
+        elif NEW_CLAUDE_MODEL.fullmatch(name):
+            rates = listed_rates(row, RATE_FIELDS)
+            required = ("input", "output", "cacheCreation", "cacheRead")
+        else:
+            continue
+        if not all(rates.get(field, 0) > 0 for field in required):
+            continue
+        if max(rates.values()) > MAXIMUM_NEW_MODEL_RATE:
+            report["too_expensive"].append(name)
+            continue
+        if has_long_prompt_rate(row):
+            # Base rates alone price long prompts too low. No GPT row has a tier
+            # yet, and without a row the model would get the fallback estimate,
+            # which is further off. So a GPT model is added with a warning.
+            if required is not OPENAI_FIELDS:
                 report["tiered"].append(name)
                 continue
-            models[name] = {"entries": [{"verifiedOn": today, **rates}]}
-            report["added"].append(name)
+            report["standard_only"].append(name)
+        models[name] = {"entries": [{"verifiedOn": today, **rates}]}
+        report["added"].append(name)
 
     age = (dt.date.fromisoformat(today) - dt.date.fromisoformat(document["asOf"])).days
     report["age"] = age
@@ -238,6 +255,9 @@ def describe(report: dict) -> str:
             *table(report["implausible"]),
             "",
         ]
+    if report["standard_only"]:
+        names = ", ".join(f"`{name}`" for name in report["standard_only"])
+        lines += ["### Added with standard rates only: long prompts will be estimated too low", "", names, ""]
     if report["too_expensive"]:
         names = ", ".join(f"`{name}`" for name in report["too_expensive"])
         lines += [f"### Not proposed: a new model above {MAXIMUM_NEW_MODEL_RATE} USD", "", names, ""]

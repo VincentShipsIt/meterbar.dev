@@ -137,7 +137,7 @@ final class DatedModelPricingTests: XCTestCase {
         XCTAssertEqual(ModelPricing.claude(for: "claude-opus-4-8-20260101", at: now).input, 5.0)
         XCTAssertEqual(ModelPricing.claude(for: "claude-sonnet-4-6", at: now).cacheCreationOneHour, 6.0)
         XCTAssertEqual(ModelPricing.claude(for: "mystery-model", at: now).input, 3.0)
-        XCTAssertEqual(ModelPricing.codex(for: "gpt-5.6-sol", at: now).input, 1.25)
+        XCTAssertEqual(ModelPricing.codex(for: "gpt-5.6-sol", at: now).input, 5.0)
     }
 
     func testShippedTableHasNoPreHistoryGap() {
@@ -211,7 +211,7 @@ final class DatedModelPricingTests: XCTestCase {
         // entries (issue #716) later again. The label spans first to last.
         XCTAssertFalse(ModelPricing.tableProvenance.isEmpty)
         XCTAssertEqual(ModelPricing.tableProvenance.eventsBeforeFirstEntry, 0)
-        XCTAssertEqual(ModelPricing.tableProvenance.label, "Rates verified 2026-07-02–2026-12-18")
+        XCTAssertEqual(ModelPricing.tableProvenance.label, "Rates verified 2026-07-02–2026-12-22")
     }
 
     /// Every dashboard consumer filters the summary to the enabled services

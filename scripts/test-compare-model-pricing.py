@@ -100,15 +100,27 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(report["added"], ["claude-opus-6"])
         self.assertEqual(sorted(doc["models"]), ["claude-opus-5", "claude-opus-6"])
 
+    def test_new_codex_models_are_added_without_a_cache_write_rate(self):
+        names = ("claude-opus-5", "gpt-6.3-astra", "gpt-7", "gpt-5.3-codex")
+        ignored = ("gpt-4o", "gpt-6.3-astra-2026-12-01", "gpt-6.2-cyber", "gpt-realtime-2", "gpt-6-sol\nx")
+        doc = document()
+        report = compare(doc, {name: listed() for name in names + ignored}, TODAY)
+        self.assertEqual(report["added"], ["gpt-5.3-codex", "gpt-6.3-astra", "gpt-7"])
+        self.assertEqual(
+            doc["models"]["gpt-7"]["entries"],
+            [{"verifiedOn": TODAY, "input": 5, "output": 25, "cacheCreation": 0, "cacheRead": 0.5}],
+        )
+
     def test_a_new_model_above_the_ceiling_the_app_accepts_is_not_proposed(self):
         doc = document()
         prices = {name: listed() for name in ("claude-opus-5", "claude-opus-6")}
         prices["claude-opus-7"] = listed(output=1000)
         prices["claude-opus-8"] = listed(output=1001)
+        prices["gpt-7"] = listed(output=1001)
         report = compare(doc, prices, TODAY)
         self.assertEqual(report["added"], ["claude-opus-6", "claude-opus-7"])
         self.assertNotIn("claude-opus-8", doc["models"])
-        self.assertEqual(report["too_expensive"], ["claude-opus-8"])
+        self.assertEqual(report["too_expensive"], ["claude-opus-8", "gpt-7"])
         self.assertIn("claude-opus-8", describe(report))
 
     def test_a_new_model_with_a_long_prompt_price_is_left_for_a_person(self):
@@ -123,6 +135,14 @@ class CompareTests(unittest.TestCase):
         self.assertNotIn("claude-opus-7", doc["models"])
         self.assertEqual(report["tiered"], ["claude-opus-7"])
         self.assertIn("claude-opus-7", describe(report))
+
+    def test_a_new_codex_model_is_added_despite_its_long_prompt_price(self):
+        doc = document()
+        tiered = listed(input_cost_per_token_above_272k_tokens=1e-5)
+        report = compare(doc, {"claude-opus-5": listed(), "gpt-7-luna": listed(), "gpt-7-sol": tiered}, TODAY)
+        self.assertEqual((report["added"], report["tiered"]), (["gpt-7-luna", "gpt-7-sol"], []))
+        self.assertEqual(report["standard_only"], ["gpt-7-sol"])
+        self.assertIn("long prompts will be estimated too low\n\n`gpt-7-sol`\n", describe(report))
 
     def test_an_old_file_asks_for_a_new_check(self):
         doc = document()
