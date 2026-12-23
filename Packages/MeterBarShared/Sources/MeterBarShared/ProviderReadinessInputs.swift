@@ -95,17 +95,22 @@ public struct CursorReadinessInput: Sendable {
     public var database: CursorDatabaseProbe
     /// Pre-sanitized last-refresh error (safe to display), nil on success.
     public var refreshError: String?
+    /// False in the `meterbar` command. macOS grants Keychain access per program,
+    /// so there a refusal says nothing about the app that reads the usage.
+    public var isAppProcess: Bool
     public var now: Date
 
     public init(
         isInstalled: Bool,
         database: CursorDatabaseProbe,
         refreshError: String? = nil,
+        isAppProcess: Bool = true,
         now: Date = Date()
     ) {
         self.isInstalled = isInstalled
         self.database = database
         self.refreshError = refreshError
+        self.isAppProcess = isAppProcess
         self.now = now
     }
 }

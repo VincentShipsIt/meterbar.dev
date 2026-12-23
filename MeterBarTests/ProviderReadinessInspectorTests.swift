@@ -320,6 +320,43 @@ final class ProviderReadinessInspectorTests: XCTestCase {
         XCTAssertEqual(reports.map(\.provider), [.codexCli, .xai])
     }
 
+    /// xAI is one subscription read through Grok or Cursor. A source the user
+    /// never set up is not a problem while the other one works.
+    func testXAILeavesOutASourceThatWasNeverSetUpWhileTheOtherWorks() {
+        func grok(installed: Bool, signedIn: Bool) -> [ProviderReadiness] {
+            ProviderReadinessInspector.grokReports(
+                refreshError: nil, accountRefreshErrors: [:], now: Date(), accounts: [.defaultAccount],
+                accountMetrics: [:], isCLIInstalled: installed, authProbe: { _ in (signedIn, signedIn) }
+            )
+        }
+        func cursor(_ probe: CursorDatabaseProbe, isAppProcess: Bool = true) -> [ProviderReadiness] {
+            [ProviderReadinessEvaluator.cursor(CursorReadinessInput(
+                isInstalled: probe != .notFound, database: probe, isAppProcess: isAppProcess
+            ))]
+        }
+        func names(_ grok: [ProviderReadiness], _ cursor: [ProviderReadiness]) -> [String?] {
+            ProviderReadinessInspector.xaiReports(grok: grok, cursor: cursor).map(\.identity.accountName)
+        }
+        let noGrok = grok(installed: false, signedIn: false)
+        let disabledGrok = ProviderReadinessInspector.grokReports(
+            refreshError: nil, accountRefreshErrors: [:], now: Date(), accounts: [],
+            accountMetrics: [:], isCLIInstalled: false, authProbe: nil
+        )
+        let grokName = GrokAccount.defaultName
+
+        XCTAssertEqual(names(noGrok, cursor(.tokenPresent)), ["Cursor"])
+        XCTAssertEqual(names(disabledGrok, cursor(.tokenPresent)), ["Cursor"], "Every Grok profile is off")
+        XCTAssertEqual(names(noGrok, cursor(.needsKeychainAccess, isAppProcess: false)), ["Cursor"])
+        XCTAssertEqual(names(grok(installed: true, signedIn: true), cursor(.notFound)), [grokName])
+
+        // Nothing works, or a source that was set up broke: both rows stay.
+        XCTAssertEqual(names(noGrok, cursor(.notFound)), [grokName, "Cursor"])
+        XCTAssertEqual(names(noGrok, cursor(.needsKeychainAccess)), [grokName, "Cursor"])
+        XCTAssertEqual(names(grok(installed: false, signedIn: true), cursor(.tokenPresent)), [grokName, "Cursor"])
+        XCTAssertEqual(names(grok(installed: true, signedIn: false), cursor(.tokenPresent)), [grokName, "Cursor"])
+        XCTAssertEqual(names(grok(installed: true, signedIn: true), cursor(.missingToken)), [grokName, "Cursor"])
+    }
+
     func testUnrelatedProvidersAreNotProbedWhenFiltered() {
         var probed: [ServiceType] = []
         _ = ProviderReadinessInspector.reports(

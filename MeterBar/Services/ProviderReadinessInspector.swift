@@ -189,9 +189,10 @@ nonisolated public enum ProviderReadinessInspector {
             case .openRouter:
                 return openRouterReport(refreshErrors[provider], now)
             case .xai:
-                // One provider, two sources: the Grok CLI profiles and the
-                // Cursor subscription each keep their own readiness rows.
-                return grokReport(refreshErrors[provider], now) + cursorReport(refreshErrors[provider], now)
+                return xaiReports(
+                    grok: grokReport(refreshErrors[provider], now),
+                    cursor: cursorReport(refreshErrors[provider], now)
+                )
             case .kimiCode:
                 return kimiCodeReport(refreshErrors[provider], now)
             case .zaiCodingPlan:
@@ -206,6 +207,27 @@ nonisolated public enum ProviderReadinessInspector {
                 return antigravityReport(refreshErrors[provider], now)
             }
         }
+    }
+
+    /// One provider, two sources: the Grok CLI profiles and the Cursor
+    /// subscription each keep their own readiness rows. One working source is
+    /// enough, as on the xAI card, so a source that was never set up is left out
+    /// while the other one works. With several Grok profiles the user chose Grok,
+    /// and all of its rows stay.
+    static func xaiReports(grok: [ProviderReadiness], cursor: [ProviderReadiness]) -> [ProviderReadiness] {
+        func level(_ id: String, _ report: ProviderReadiness) -> ReadinessLevel? { report.check(id)?.level }
+        func works(_ report: ProviderReadiness) -> Bool {
+            level(ReadinessCheckID.installed, report) == .pass
+                && [.pass, .warn].contains(level(ReadinessCheckID.auth, report))
+        }
+        // No enabled profile gives a sign-in failure without an install check.
+        func isUnused(_ report: ProviderReadiness) -> Bool {
+            level(ReadinessCheckID.auth, report) == .fail && level(ReadinessCheckID.installed, report) != .pass
+        }
+
+        if grok.count == 1, grok.allSatisfy(isUnused), cursor.contains(where: works) { return cursor }
+        if cursor.allSatisfy(isUnused), grok.contains(where: works) { return grok }
+        return grok + cursor
     }
 
     // MARK: - Per-provider gathering
@@ -391,6 +413,7 @@ nonisolated public enum ProviderReadinessInspector {
             isInstalled: probe != .notFound || cursorAppPresent(),
             database: probe,
             refreshError: sanitize(refreshError),
+            isAppProcess: ProviderEnablement.isAppProcess,
             now: now
         )
         return ProviderReadinessEvaluator.cursor(input)

@@ -521,6 +521,16 @@ final class ProviderReadinessTests: XCTestCase {
         XCTAssertFalse((unreadable.check("auth")?.recovery ?? "").contains("locks while running"))
     }
 
+    /// macOS grants Keychain access per program, so the command being refused
+    /// does not mean the app is.
+    func testCursorKeychainRefusalInTheCommandIsOnlyAWarning() {
+        let report = ProviderReadinessEvaluator.cursor(CursorReadinessInput(
+            isInstalled: true, database: .needsKeychainAccess, isAppProcess: false, now: now
+        ))
+        XCTAssertEqual(report.check("auth")?.level, .warn)
+        XCTAssertEqual(report.overall, .warn)
+    }
+
     func testCursorAPIRejectionIsARefreshFailureWithReadableCredentials() {
         let report = ProviderReadinessEvaluator.cursor(CursorReadinessInput(
             isInstalled: true, database: .tokenPresent, refreshError: "Not authenticated", now: now
