@@ -166,6 +166,17 @@
         }
       }
     },
+    "quota.requests_used": {
+      "comment": "Number of requests used when the provider reports no limit.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ used"
+          }
+        }
+      }
+    },
     "quota.amount_spent": {
       "comment": "Formatted currency amount already spent.",
       "localizations": {

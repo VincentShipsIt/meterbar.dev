@@ -35,6 +35,8 @@ struct ProviderSnapshot: Identifiable {
     var freshnessNote: String?
     /// A successful answer without a quota reading, distinct from being offline.
     var emptyStatusLabel: String?
+    /// Requests used when the provider reports no quota for them.
+    var requestsUsed: Int?
 
     /// Readiness checks that are not passing for this card's provider or
     /// account. The popover reduces them to one status word; the hover card
@@ -983,7 +985,8 @@ enum ProviderSnapshotBuilder {
             resetCreditsAvailable: metrics?.resetCreditsAvailable,
             accountID: accountID,
             authNotice: authNotice,
-            freshnessNote: freshnessNote
+            freshnessNote: freshnessNote,
+            requestsUsed: metrics?.requestsUsed
         )
     }
 
@@ -991,6 +994,9 @@ enum ProviderSnapshotBuilder {
     /// otherwise point at the Grok CLI login (Cursor is the secondary path).
     /// A reading without any limit is an answer, so that card says so.
     private static func xaiEmptyDetail(isDefault: Bool, metrics: UsageMetrics?, input: Input) -> String {
+        if let requestsUsed = metrics?.requestsUsed {
+            return ProviderCardPresentation.requestsUsedText(requestsUsed)
+        }
         if metrics != nil { return "No quota limit reported" }
         if isDefault, input.grokHasAccess || input.cursorHasAccess == true {
             return "Waiting for refresh"

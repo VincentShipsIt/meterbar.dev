@@ -94,6 +94,9 @@ nonisolated public enum CLIUsageTextReport {
                 currency: service == .claudePlatform
             )
         }
+        if let requestsUsed = metric.requestsUsed {
+            lines.append("  Requests: \(CreditQuantityFormat.grouped(Double(requestsUsed))) used (no limit reported)")
+        }
         if let resets = metric.resetCreditsAvailable, resets > 0 {
             lines.append("  Resets available: \(resets)")
         }

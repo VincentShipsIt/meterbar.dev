@@ -63,6 +63,9 @@ public struct WidgetPresentationRow: Identifiable, Equatable, Sendable {
     /// Extra periods use `additionalQuotaTitleKey` so a Cursor weekly
     /// percent-pool bar titles as Grok Bot, not Other Models.
     public let isAdditionalLimit: Bool
+    /// Set only on the row that stands for a provider's request count without a
+    /// quota. That row has no `limit`.
+    public var requestsUsed: Int?
 
     /// The widget marks this account row OUT while the represented quota is
     /// exhausted.
@@ -80,6 +83,8 @@ public struct WidgetPresentationRow: Identifiable, Equatable, Sendable {
         if isAdditionalLimit, let limit {
             return service.additionalQuotaTitleKey(for: limit)
         }
+        // The count runs over the billing cycle, like the request quota it lacks.
+        if requestsUsed != nil { return .monthly }
         if let periodKind = limit?.periodKind {
             switch periodKind {
             case .daily:
@@ -127,7 +132,7 @@ public struct WidgetPresentationRow: Identifiable, Equatable, Sendable {
     /// must not draw a bar that would read as 0% or 100%. A blocked card does
     /// not invent one either.
     public var drawsDepletingBar: Bool {
-        guard let limit else { return true }
+        guard let limit else { return requestsUsed == nil }
         switch limit.reading {
         case .remainder, .unlimited:
             return false
@@ -151,6 +156,7 @@ public struct WidgetPresentationRow: Identifiable, Equatable, Sendable {
     }
 
     public var summaryText: String {
+        if let requestsUsed { return "\(CreditQuantityFormat.grouped(Double(requestsUsed))) used" }
         guard let limit else { return "Unavailable" }
         switch limit.reading {
         case .unlimited:
@@ -489,6 +495,14 @@ public enum WidgetPresentationPlanner {
             now: now
         )
         var rows = selectedRows + additionalRows
+        if rows.isEmpty, limitCandidates(in: metrics).isEmpty,
+           let requestsUsed = metrics.requestsUsed, windows.contains(.weekly) {
+            var countRow = row(
+                source: source, window: .weekly, limit: nil, health: health, preferences: preferences
+            )
+            countRow.requestsUsed = requestsUsed
+            return [countRow]
+        }
         guard !creditMeterIsActive,
               let headline = ProviderBlockingPolicy.headline(from: headlineBlockers, now: now),
               let blocker = limitCandidates(in: metrics).first(where: {

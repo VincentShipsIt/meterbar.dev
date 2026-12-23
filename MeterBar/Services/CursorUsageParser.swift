@@ -170,8 +170,15 @@ nonisolated enum CursorUsageParser {
         guard let usedCount = plan?.used, let serverQuota = plan?.serverQuota else {
             // Zero is not unknown, and neither is a guess: without both the
             // counter and the server's own quota there is no percentage to show.
-            // Report no included window rather than invent either half (#735).
-            return UsageMetrics(service: .xai, weeklyLimit: sandLimit, codeReviewLimit: onDemand, lastUpdated: now)
+            // Report no included window rather than invent either half (#735),
+            // and pass on the bare counter when the server sent one (#750).
+            return UsageMetrics(
+                service: .xai,
+                weeklyLimit: sandLimit,
+                codeReviewLimit: onDemand,
+                requestsUsed: plan?.used.flatMap { $0 >= 0 ? $0 : nil },
+                lastUpdated: now
+            )
         }
 
         // Billing-cycle request quota of a legacy plan. Its cadence is the

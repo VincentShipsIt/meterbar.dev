@@ -54,6 +54,7 @@ nonisolated public struct UsageCLIJSONResponse: CLIJSONDocument {
         let windows: [Window]
         let extraUsage: ExtraUsage?
         let resetCreditsAvailable: Int?
+        let requestsUsed: Int?
         let lastUpdated: Date
 
         init(service: ServiceType, metrics: UsageMetrics) {
@@ -62,6 +63,7 @@ nonisolated public struct UsageCLIJSONResponse: CLIJSONDocument {
             windows = Window.all(from: metrics)
             extraUsage = metrics.extraUsage.map(ExtraUsage.init(status:))
             resetCreditsAvailable = metrics.resetCreditsAvailable
+            requestsUsed = metrics.requestsUsed
             lastUpdated = metrics.lastUpdated
         }
     }
@@ -73,6 +75,7 @@ nonisolated public struct UsageCLIJSONResponse: CLIJSONDocument {
         let windows: [Window]
         let extraUsage: ExtraUsage?
         let resetCreditsAvailable: Int?
+        let requestsUsed: Int?
         let lastUpdated: Date
 
         init(snapshot: AccountUsageSnapshot) {
@@ -83,6 +86,7 @@ nonisolated public struct UsageCLIJSONResponse: CLIJSONDocument {
             windows = Window.all(from: metrics)
             extraUsage = metrics.extraUsage.map(ExtraUsage.init(status:))
             resetCreditsAvailable = metrics.resetCreditsAvailable
+            requestsUsed = metrics.requestsUsed
             lastUpdated = metrics.lastUpdated
         }
     }

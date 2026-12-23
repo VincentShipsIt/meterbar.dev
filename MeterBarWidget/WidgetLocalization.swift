@@ -20,6 +20,9 @@ enum WidgetLocalizedContent {
     }
 
     static func summaryText(for row: WidgetPresentationRow) -> String {
+        if let requestsUsed = row.requestsUsed {
+            return LocalizedUsageFormat.requestsUsed(requestsUsed)
+        }
         guard let limit = row.limit else {
             return String(localized: "widget.unavailable", defaultValue: "Unavailable")
         }

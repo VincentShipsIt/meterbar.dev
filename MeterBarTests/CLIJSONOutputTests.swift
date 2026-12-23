@@ -632,4 +632,14 @@ final class CLIJSONOutputTests: XCTestCase {
         }
         """
     }
+
+    func testRequestCountWithoutAQuotaIsAFieldNotAWindow() throws {
+        let metrics = UsageMetrics(service: .xai, requestsUsed: 1_234)
+        let document = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: UsageCLIJSONResponse(metrics: [.xai: metrics]).jsonData()) as? [String: Any]
+        )
+        let provider = try XCTUnwrap((document["providers"] as? [[String: Any]])?.first)
+        XCTAssertEqual(provider["requestsUsed"] as? Int, 1_234)
+        XCTAssertEqual((provider["windows"] as? [Any])?.count, 0)
+    }
 }

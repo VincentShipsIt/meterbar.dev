@@ -205,4 +205,16 @@ final class CachedMetricsContractTests: XCTestCase {
         XCTAssertEqual(limit.used, 42.0)
         XCTAssertEqual(limit.total, 100.0)
     }
+
+    /// Older caches have no count and must not gain a key when rewritten.
+    func testRequestCountRoundTripsAndIsOmittedWhenAbsent() throws {
+        let counted = UsageMetrics(service: .xai, requestsUsed: 1_234)
+        let decoded = try JSONDecoder().decode(UsageMetrics.self, from: JSONEncoder().encode(counted))
+        XCTAssertEqual(decoded.requestsUsed, 1_234)
+        XCTAssertTrue(decoded.hasData)
+        XCTAssertEqual(decoded.withExtraUsage(nil).withResetCreditsAvailable(1).requestsUsed, 1_234)
+
+        let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(makeMetrics()))
+        XCTAssertNil((object as? [String: Any])?["requestsUsed"])
+    }
 }

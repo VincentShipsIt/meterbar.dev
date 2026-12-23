@@ -84,6 +84,8 @@ treat `kind` as the human title or as unique within a provider.
 
 `extraUsage.state` is `on`, `off`, or `unknown`; its optional `detail` is provider-supplied display
 context. `resetCreditsAvailable` is present only when the provider reports banked reset credits.
+`requestsUsed` is the number of requests used this billing cycle. It is present only when the
+provider reports that count without a quota; no `windows[]` entry stands for it.
 
 ### Accounts
 
