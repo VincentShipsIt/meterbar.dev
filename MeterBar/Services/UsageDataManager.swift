@@ -2,110 +2,16 @@ import Combine
 import Foundation
 import MeterBarShared
 import os
-
-/// The single-account provider surface `UsageDataManager` orchestrates (Cursor,
-/// Kimi Code).
-/// Behind a protocol so the manager's merge / graceful-degradation
-/// logic can be tested with stub providers instead of the real network + local
-/// credential files. Claude Code has its own account-aware path and is not part
-/// of this seam.
-protocol SimpleUsageProviding: AnyObject {
-    var hasAccess: Bool { get }
-
-    /// Returns once `hasAccess` is meaningful. A provider that checks access
-    /// asynchronously at construction waits for that first check here, so the
-    /// refresh gates do not read its initial `false` as "signed out".
-    func prepareAccess() async
-
-    func fetchUsageMetrics() async throws -> UsageMetrics
-
-    /// The running counter this provider reported on its last successful poll,
-    /// or nil if it has not polled successfully or publishes no such counter.
-    ///
-    /// Required, with no default: a provider that serves a running scalar and
-    /// no history will not re-serve a day once it has passed, so the poll is
-    /// the only point at which its spend can be captured for a dated series.
-    /// One that publishes none returns nil and says why. Read after
-    /// `fetchUsageMetrics()` rather than returned from it, because that return
-    /// value is serialized into the app-group cache the widget and the CLI
-    /// decode.
-    var latestUsageObservation: ProviderUsageObservation? { get }
-
-    /// Called after the ledger accepted `observation` and was saved. A provider
-    /// whose reading marks an account change must keep marking until then.
-    func didPersistUsageObservation(_ observation: ProviderUsageObservation)
-}
-
-/// `prepareAccess()` is defaulted because providers whose `hasAccess` is
-/// computed on demand have nothing to prepare, and `didPersistUsageObservation`
-/// because only a provider that marks series boundaries has state to clear.
-/// `latestUsageObservation` is deliberately
-/// not, so a new provider has to decide whether it has a counter to record
-/// instead of silently opting out of the ledger.
-extension SimpleUsageProviding {
-    func prepareAccess() async {}
-    func didPersistUsageObservation(_ observation: ProviderUsageObservation) {}
-}
-
-extension CursorLocalService: SimpleUsageProviding {}
-
-protocol ClaudeCodeUsageProviding: AnyObject {
-    var hasAccess: Bool { get }
-    /// What the service last observed per account. `hasAccess` above describes
-    /// only the default profile, so it cannot say why a secondary account's
-    /// refresh failed — without this the manager would fall back to that
-    /// account's cache with no way to mark the card as stale or logged out.
-    var accountAuthStates: [UUID: ClaudeCodeAuthState] { get }
-    func fetchUsageMetrics(account: ClaudeCodeAccount) async throws -> UsageMetrics
-    func fetchUsageMetrics(
-        account: ClaudeCodeAccount,
-        trigger: ClaudeTokenRefreshTrigger
-    ) async throws -> UsageMetrics
-}
-
-extension ClaudeCodeUsageProviding {
-    func fetchUsageMetrics(
-        account: ClaudeCodeAccount,
-        trigger: ClaudeTokenRefreshTrigger
-    ) async throws -> UsageMetrics {
-        _ = trigger
-        return try await fetchUsageMetrics(account: account)
-    }
-}
-
-extension ClaudeCodeLocalService: ClaudeCodeUsageProviding {}
-
-protocol CodexUsageProviding: AnyObject {
-    /// `nonisolated` so the witness thunk forwards `account` without a main-actor
-    /// entry hop — see the lifetime note on `CodexCliLocalService.canAccess`.
-    /// The refresh legs call this off the main actor, which is exactly where a
-    /// hopping thunk would strand the indirect argument.
-    nonisolated func canAccess(account: CodexAccount) async -> Bool
-    func fetchUsageMetrics(account: CodexAccount) async throws -> UsageMetrics
-}
-
-extension CodexCliLocalService: CodexUsageProviding {}
-
-protocol GrokUsageProviding: AnyObject {
-    func canAccess(account: GrokAccount) -> Bool
-    func fetchUsageMetrics(account: GrokAccount) async throws -> UsageMetrics
-}
-
-extension GrokCLIUsageService: GrokUsageProviding {}
-
-/// Account-aware seam for the OpenRouter API keys. `canAccess` is a sync,
-/// prompt-free Keychain attribute probe (never a decrypt), so — unlike Codex's
-/// async probe — it can gate the leg directly.
-protocol OpenRouterUsageProviding: AnyObject {
-    func canAccess(account: OpenRouterAccount) -> Bool
-    func fetchUsageMetrics(account: OpenRouterAccount) async throws -> UsageMetrics
-    /// Per-key running-spend observations from the most recent polls, keyed by
-    /// account id. Read after the fan-out folds to build the ledger entry.
-    var latestAccountObservations: [UUID: ProviderUsageObservation] { get }
-}
-
-extension OpenRouterService: OpenRouterUsageProviding {}
-
+/// Publishes every provider's usage, and is the one place that commits it.
+///
+/// This file holds the published state, the refresh cycle and its commits.
+/// The rest of the manager lives beside it:
+/// - `UsageProviding.swift`: the protocols the providers are reached through.
+/// - `UsageDataManager+ProviderFetch.swift`: fetching, without committing.
+/// - `UsageDataManager+RefreshOutcome.swift`: provider states and skip reasons.
+/// - `UsageDataManager+Wake.swift`: catching up after sleep.
+/// - `UsageRefreshScheduler.swift`: when the next automatic refresh runs.
+/// - `UsageMetricsCacheStore.swift`: reading and writing the cached snapshot.
 @MainActor
 class UsageDataManager: ObservableObject {
     static let shared = UsageDataManager(demoMode: DemoMode.isActive)
@@ -143,7 +49,9 @@ class UsageDataManager: ObservableObject {
     @Published private(set) var refreshFailures: [ProviderAccount: Error] = [:]
     /// Human-readable explanation for the interval currently installed. The
     /// Diagnostics page reads this value; no activity timestamps are exposed.
-    private(set) var effectiveRefreshReason = "Fixed interval selected."
+    var effectiveRefreshReason: String { refreshScheduler.effectiveReason }
+    var scheduledRefreshInterval: TimeInterval? { refreshScheduler.scheduledInterval }
+    var scheduledRefreshRepeats: Bool { refreshScheduler.scheduledRepeats }
 
     /// Advances once per committed metric snapshot. Notification checks subscribe
     /// to this rather than polling on a timer, so a limit crossing is evaluated
@@ -157,8 +65,8 @@ class UsageDataManager: ObservableObject {
     /// at commit time, that its result is now stale for that one account —
     /// see `mergeAccountMetrics`. Claude and OpenRouter have no targeted
     /// writer racing their refresh, so they carry no generation of their own.
-    private var codexAccountMetricsGeneration: [UUID: UInt64] = [:]
-    private var grokAccountMetricsGeneration: [UUID: UInt64] = [:]
+    private(set) var codexAccountMetricsGeneration: [UUID: UInt64] = [:]
+    private(set) var grokAccountMetricsGeneration: [UUID: UInt64] = [:]
 
     @Published private var refreshIntervalRaw: Int {
         didSet {
@@ -174,20 +82,20 @@ class UsageDataManager: ObservableObject {
         }
     }
 
-    private let claudeCodeService: ClaudeCodeUsageProviding
+    let claudeCodeService: ClaudeCodeUsageProviding
     /// The single-account providers, keyed by service. One table rather than a
     /// stored property per provider, so a new single-account provider is one
     /// entry here instead of another init parameter and `switch` arm.
-    private let simpleProviders: [ServiceType: SimpleUsageProviding]
-    private let codexCliService: CodexUsageProviding
-    private let openRouterService: OpenRouterUsageProviding
-    private let grokService: GrokUsageProviding
-    private let claudeCodeAccountStore: ClaudeCodeAccountStore
-    private let codexAccountStore: CodexAccountStore
-    private let grokAccountStore: GrokAccountStore
-    private let openRouterAccountStore: OpenRouterAccountStore
-    private let providerVisibilityStore: ProviderVisibilityStore
-    private let parseHealthStore: ProviderParseHealthStore
+    let simpleProviders: [ServiceType: SimpleUsageProviding]
+    let codexCliService: CodexUsageProviding
+    let openRouterService: OpenRouterUsageProviding
+    let grokService: GrokUsageProviding
+    let claudeCodeAccountStore: ClaudeCodeAccountStore
+    let codexAccountStore: CodexAccountStore
+    let grokAccountStore: GrokAccountStore
+    let openRouterAccountStore: OpenRouterAccountStore
+    let providerVisibilityStore: ProviderVisibilityStore
+    let parseHealthStore: ProviderParseHealthStore
     private let refreshLockMode: UsageRefreshLockMode
     private let refreshLockFactory: @Sendable () -> WakeLock
     private let accountFailoverCoordinator: AccountFailoverCoordinator
@@ -198,27 +106,16 @@ class UsageDataManager: ObservableObject {
     /// from log files that can be re-read, while this ledger is the only copy
     /// of Cursor's and OpenRouter's history that will ever exist. `CostTracker`
     /// reads the same file back when it builds the published summary.
-    private let usageLedgerStore: ProviderUsageLedgerStore?
+    let usageLedgerStore: ProviderUsageLedgerStore?
 
     /// When true, the manager publishes the synthetic `DemoData` fixture and
     /// performs no real fetches, cache reads, or shared-store writes. Gated at
     /// `shared` on `DemoMode.isActive`; never touches real user data.
-    private let demoMode: Bool
+    let demoMode: Bool
 
-    private var refreshTimer: Timer?
-    private(set) var scheduledRefreshInterval: TimeInterval?
-    private(set) var scheduledRefreshRepeats = false
-    private let cacheKey = StorageKeys.cachedUsageMetrics
-    private let sharedStore: SharedDataStore
     private let preferences: UserDefaults
-    private let cacheDefaults: UserDefaults
-    private let adaptiveRefreshEngine: AdaptiveRefreshCadenceEngine
-    private let adaptiveNow: @Sendable () -> Date
-    private let adaptivePowerState: @Sendable () -> AdaptiveRefreshPowerState
-    private var adaptiveQuotaSnapshot = AdaptiveQuotaSnapshot(values: [:])
-    private var lastMeterBarInteractionAt: Date?
-    private var lastQuotaMovementAt: Date?
-    private var cadenceCancellables = Set<AnyCancellable>()
+    private let cacheStore: UsageMetricsCacheStore
+    private let refreshScheduler: UsageRefreshScheduler
 
     /// Defaults wire the production singletons so `shared` behaves exactly as
     /// before; tests inject stub providers, an isolated `UserDefaults` suite, a
@@ -275,16 +172,13 @@ class UsageDataManager: ObservableObject {
         self.grokAccountStore = grokAccountStore ?? .shared
         self.openRouterAccountStore = openRouterAccountStore ?? .shared
         self.providerVisibilityStore = providerVisibilityStore ?? .shared
-        self.sharedStore = sharedStore
         self.preferences = preferences
-        self.cacheDefaults = cacheDefaults
+        cacheStore = UsageMetricsCacheStore(defaults: cacheDefaults, sharedStore: sharedStore)
         self.parseHealthStore = parseHealthStore ?? .shared
         self.accountFailoverCoordinator = accountFailoverCoordinator ?? .shared
         self.refreshLockMode = refreshLockMode
         self.refreshLockFactory = refreshLockFactory
-        self.adaptiveNow = adaptiveNow
-        self.adaptivePowerState = adaptivePowerState
-        adaptiveRefreshEngine = AdaptiveRefreshCadenceEngine(now: adaptiveNow)
+        refreshScheduler = UsageRefreshScheduler(now: adaptiveNow, powerState: adaptivePowerState)
         refreshIntervalRaw = Self.savedRefreshInterval(in: preferences).rawValue
 
         guard !demoMode else {
@@ -295,9 +189,8 @@ class UsageDataManager: ObservableObject {
             return
         }
 
-        loadCachedData()
-        loadCachedAccountMetrics()
-        adaptiveQuotaSnapshot = makeAdaptiveQuotaSnapshot()
+        usageCache = cacheStore.load()
+        refreshScheduler.setQuotaBaseline(usageCache)
         if schedulesAutoRefresh {
             observeAdaptivePowerChanges()
             setupAutoRefresh()
@@ -317,7 +210,7 @@ class UsageDataManager: ObservableObject {
         guard action != .scheduled else {
             return await refreshAll(trigger: .background)
         }
-        lastMeterBarInteractionAt = adaptiveNow()
+        refreshScheduler.recordInteraction()
         // Popover open bypasses cadence but retains the background credential
         // policy: merely viewing MeterBar must not raise a Keychain prompt.
         // The Refresh buttons carry stronger intent and may request access.
@@ -533,40 +426,6 @@ class UsageDataManager: ObservableObject {
         )
     }
 
-    private static let disabledReason = "Provider is turned off in MeterBar."
-    private static let demoModeReason = "Demo mode is showing sample data."
-    private static let notSignedInReason = "No readable credentials for this provider."
-    private static let noEnabledAccountsReason = "No enabled accounts for this provider."
-    private static let refreshContendedReason = "Another MeterBar refresh is already running."
-    private static let refreshLockUnavailableReason = "The shared MeterBar refresh lock is unavailable."
-
-    /// Folds one Codex/Grok/OpenRouter-shaped account phase into the committed
-    /// snapshot: publish the fetch result and its representative, or clear the
-    /// phase's caches and mark it skipped when it never ran (disabled or no
-    /// enabled accounts). Claude has its own block above.
-    private func foldUniformAccountPhase(
-        _ service: ServiceType,
-        result: AccountFetchResult?,
-        representative: (AccountFetchResult) -> UsageMetrics?,
-        storeAccountMetrics: (AccountFetchResult?) -> Void,
-        newMetrics: inout [ServiceType: UsageMetrics],
-        states: inout [ServiceType: (state: ProviderRefreshState, reason: String?)]
-    ) {
-        if let result {
-            storeAccountMetrics(result)
-            if let representative = representative(result) {
-                newMetrics[service] = representative
-            }
-            states[service] = accountFetchState(result)
-        } else {
-            storeAccountMetrics(nil)
-            states[service] = (
-                .skipped,
-                providerVisibilityStore.isEnabled(service) ? Self.noEnabledAccountsReason : Self.disabledReason
-            )
-        }
-    }
-
     /// Folds the Cursor dashboard leg into the xAI provider.
     ///
     /// xAI is one provider backed by two sources: the Grok CLI accounts (the
@@ -612,40 +471,6 @@ class UsageDataManager: ObservableObject {
         }
     }
 
-    /// Commits a fetched account-metrics dictionary without discarding a
-    /// targeted write — a reset-credit redemption applied via
-    /// `applyCodexResetCreditRefresh` / `applyGrokResetCreditRefresh` — that
-    /// landed for one account while this fetch was in flight.
-    ///
-    /// `startGenerations` is the per-account write-generation snapshot the
-    /// fetch captured right before it began polling; `currentGenerations` is
-    /// read now, at commit time. An account whose generation moved in
-    /// between was written by something else after this fetch had already
-    /// read its (now stale) value, so the current value is kept instead of
-    /// being overwritten by the fetch's result — the whole-dictionary replace
-    /// this used to be must not silently discard the newer write. A missing
-    /// entry in `startGenerations` means the account had never been written
-    /// through this generation before the fetch started, i.e. generation 0 —
-    /// not "unprotected" — so it defaults to 0 rather than skipping the
-    /// account. `nil` `startGenerations` itself (Claude, OpenRouter — no
-    /// targeted writer races their refresh) falls back to a plain replace,
-    /// matching prior behavior.
-    private func mergeAccountMetrics(
-        fetched: [UUID: UsageMetrics],
-        current: [UUID: UsageMetrics],
-        startGenerations: [UUID: UInt64]?,
-        currentGenerations: [UUID: UInt64]
-    ) -> [UUID: UsageMetrics] {
-        guard let startGenerations else { return fetched }
-        var merged = fetched
-        for (accountID, currentGeneration) in currentGenerations {
-            let startGeneration = startGenerations[accountID] ?? 0
-            guard startGeneration != currentGeneration, let preserved = current[accountID] else { continue }
-            merged[accountID] = preserved
-        }
-        return merged
-    }
-
     private enum RefreshLockLease {
         case acquired(WakeLock?)
         case skipped(reason: String)
@@ -674,184 +499,6 @@ class UsageDataManager: ObservableObject {
             AppLog.usage.error("Skipping provider refresh because the lock is unavailable: \(reason)")
             return .skipped(reason: Self.refreshLockUnavailableReason)
         }
-    }
-
-    private func skippedRefreshReport(startedAt: Date, enabledReason: String) -> UsageRefreshReport {
-        UsageRefreshReport(
-            startedAt: startedAt,
-            finishedAt: Date(),
-            outcomes: ServiceType.allCases.map {
-                ProviderRefreshOutcome(
-                    provider: $0,
-                    state: .skipped,
-                    reason: providerVisibilityStore.isEnabled($0) ? enabledReason : Self.disabledReason,
-                    servedFromCache: metrics[$0] != nil,
-                    lastUpdated: metrics[$0]?.lastUpdated
-                )
-            }
-        )
-    }
-
-    private func claudeCodeSkipReason(hasEnabledAccount: Bool) -> String {
-        if !providerVisibilityStore.isEnabled(.claudeCode) { return Self.disabledReason }
-        if !hasEnabledAccount { return "No enabled Claude Code accounts." }
-        return Self.notSignedInReason
-    }
-
-    /// Map a multi-account fetch onto one provider-level state. Any successful
-    /// account means the provider refreshed; otherwise a recorded failure wins
-    /// over an unreachable/no-account skip.
-    private func accountFetchState(_ fetch: AccountFetchResult) -> (ProviderRefreshState, String?) {
-        if fetch.successCount > 0 { return (.refreshed, nil) }
-        if let failure = fetch.firstFailure {
-            return (.failed, ServiceSupport.safeErrorMessage(for: failure))
-        }
-        return (.skipped, Self.notSignedInReason)
-    }
-
-    /// One fanned-out fetch leg, tagged with its position in the original store
-    /// order so the fold can restore deterministic ordering.
-    ///
-    /// `@unchecked Sendable` is honest here: every leg runs on the main actor,
-    /// exactly like its parent, so nothing genuinely crosses an isolation
-    /// domain. The annotation only satisfies the task-group signature for a
-    /// payload carrying an `any Error`.
-    private struct IndexedFetch: @unchecked Sendable {
-        let index: Int
-        let metrics: UsageMetrics?
-        let error: Error?
-    }
-
-    /// Run `body` once per index concurrently and return the legs in index order.
-    ///
-    /// `{ @MainActor in }` is required, not decorative: `addTask` closures are
-    /// `@Sendable` and therefore nonisolated by default, and the provider
-    /// services are not thread-safe. Staying on the main actor is still
-    /// concurrent — a main-actor `async` call releases the actor at each of its
-    /// own suspension points, so the providers' process and network waits
-    /// overlap. That overlap is the whole point.
-    private func fanOut(
-        count: Int,
-        _ body: @escaping @Sendable @MainActor (Int) async throws -> UsageMetrics
-    ) async -> [IndexedFetch] {
-        guard count > 0 else { return [] }
-        return await withTaskGroup(of: IndexedFetch.self) { group in
-            for index in 0..<count {
-                group.addTask { @MainActor in
-                    do {
-                        let metrics = try await body(index)
-                        return IndexedFetch(index: index, metrics: metrics, error: nil)
-                    } catch {
-                        return IndexedFetch(index: index, metrics: nil, error: error)
-                    }
-                }
-            }
-            var legs: [IndexedFetch] = []
-            for await leg in group { legs.append(leg) }
-            return legs.sorted { $0.index < $1.index }
-        }
-    }
-
-    /// Named (rather than a tuple) so it can be returned from an `async let` leg.
-    /// `@unchecked Sendable` for the same reason as `IndexedFetch`: main-actor
-    /// state that never actually leaves the main actor.
-    private struct SimpleProviderRefresh: @unchecked Sendable {
-        let metrics: [ServiceType: UsageMetrics]
-        let states: [ServiceType: (state: ProviderRefreshState, reason: String?)]
-        /// First failure for the provider-wide refresh report; all failures
-        /// are committed separately under their provider/account keys.
-        let firstFailure: Error?
-        let failures: [ServiceType: Error]
-    }
-
-    private func refreshSimpleProviders() async -> SimpleProviderRefresh {
-        var metrics: [ServiceType: UsageMetrics] = [:]
-        var states: [ServiceType: (state: ProviderRefreshState, reason: String?)] = [:]
-        var pending: [ServiceType] = []
-
-        // Resolve visibility and access up front and fan out only the legs
-        // that will actually reach a provider. Access is read synchronously
-        // once the provider has finished any first check of its own.
-        // OpenRouter left this path for the account-aware fetcher.
-        for service in simpleServices {
-            guard providerVisibilityStore.isEnabled(service) else {
-                states[service] = (.skipped, Self.disabledReason)
-                continue
-            }
-            await simpleProviders[service]?.prepareAccess()
-            guard hasProviderAccess(service) else {
-                states[service] = (.skipped, Self.notSignedInReason)
-                continue
-            }
-            pending.append(service)
-        }
-
-        let legs = await fanOut(count: pending.count) { [pending] index in
-            try await self.fetchSimpleProviderMetrics(pending[index])
-        }
-
-        // Fold in the original provider order so the reported failure stays
-        // deterministic rather than reflecting whichever leg finished last.
-        var firstFailure: Error?
-        var failures: [ServiceType: Error] = [:]
-        var refreshed: [ServiceType] = []
-        for (service, leg) in zip(pending, legs) {
-            if let fetched = leg.metrics {
-                metrics[service] = fetched
-                states[service] = (.refreshed, nil)
-                refreshed.append(service)
-            } else if let error = leg.error {
-                failures[service] = error
-                if firstFailure == nil { firstFailure = error }
-                let safeMessage = ServiceSupport.safeErrorMessage(for: error)
-                let detail = "Failed to fetch \(service.rawValue) metrics: \(safeMessage)"
-                AppLog.usage.error("\(detail, privacy: .public)")
-                states[service] = (.failed, safeMessage)
-            }
-        }
-
-        recordUsageObservations(for: refreshed)
-
-        return SimpleProviderRefresh(metrics: metrics, states: states, firstFailure: firstFailure, failures: failures)
-    }
-
-    /// Folds this refresh's polled counters into the persisted ledger.
-    ///
-    /// A poll that is not recorded here is spend that can never reach the
-    /// chart: neither provider serves dated history, so the delta between two
-    /// consecutive polls is the only measurement of a day that exists, and it
-    /// is gone once the next poll overwrites the counter in memory.
-    ///
-    /// Failure to persist is logged, not surfaced: the refresh itself
-    /// succeeded, and the counters are running totals, so the next poll's delta
-    /// spans the gap and no spend is lost — only its attribution to a
-    /// particular day.
-    private func recordUsageObservations(for services: [ServiceType]) {
-        guard !demoMode, let store = usageLedgerStore else { return }
-        let observations = services.compactMap { simpleProvider(for: $0)?.latestUsageObservation }
-        guard !observations.isEmpty else { return }
-
-        do {
-            for observation in try store.record(observations) {
-                simpleProvider(for: observation.provider)?.didPersistUsageObservation(observation)
-            }
-        } catch {
-            AppLog.usage.error(
-                "Failed to persist provider usage observations: \(error.localizedDescription, privacy: .public)"
-            )
-        }
-    }
-
-    private func simpleProvider(for service: ServiceType) -> SimpleUsageProviding? {
-        simpleProviders[service]
-    }
-
-    /// The single-account providers in display order, so the refresh fold (and
-    /// the failure it reports first) stays deterministic.
-    private var simpleServices: [ServiceType] {
-        ServiceType.allCases
-            .filter { simpleProviders[$0] != nil }
-            .sorted { $0.sortOrder < $1.sortOrder }
     }
 
     /// Clears one provider's per-account caches (used on disable and when its
@@ -905,7 +552,7 @@ class UsageDataManager: ObservableObject {
 
     func refresh(service: ServiceType) async {
         guard !demoMode else { return }
-        lastMeterBarInteractionAt = adaptiveNow()
+        refreshScheduler.recordInteraction()
         defer { rescheduleAdaptiveRefreshIfNeeded() }
         guard !isLoading else { return }
         guard case let .acquired(refreshLock) = await acquireRefreshLock() else { return }
@@ -950,7 +597,7 @@ class UsageDataManager: ObservableObject {
                 publishMetrics()
             } else if metrics[service] == nil {
                 // Preserve existing cached metrics for single-account services.
-                if let cachedData = loadCachedMetricsFromDisk()[service] {
+                if let cachedData = cacheStore.loadProviderMetrics()[service] {
                     metrics[service] = cachedData
                     // Restoring from cache still changes what subscribers see,
                     // so it publishes like any other committed snapshot.
@@ -1000,16 +647,6 @@ class UsageDataManager: ObservableObject {
             metrics.removeValue(forKey: .claudeCode)
         }
         publishMetrics()
-    }
-
-    /// A delayed repeating timer does not replay missed ticks after sleep. The
-    /// workspace wake hook calls this method once; it catches up only when an
-    /// enabled source has no data or its oldest successful snapshot is at least
-    /// ten minutes old. Manual-only mode remains fully manual.
-    func refreshAfterWakeIfNeeded(now: Date = Date()) async {
-        guard !demoMode else { return }
-        guard refreshInterval != .manual, await shouldCatchUpAfterWake(now: now) else { return }
-        await refreshAll(trigger: .background)
     }
 
     /// Installs the post-redemption Codex usage response into the same caches
@@ -1170,38 +807,13 @@ class UsageDataManager: ObservableObject {
         throw ServiceError.notAuthenticated
     }
 
-    private func loadCachedData() {
-        let decoded = loadCachedMetricsFromDisk()
-        if !decoded.isEmpty {
-            metrics = decoded
-            return
-        }
-        // A bundled CLI process has a different defaults domain than the app.
-        // Fall back to the app-group snapshot so failures preserve the same
-        // last-known-good values `meterbar usage` already exposes.
-        let shared = sharedStore.loadMetrics()
-        if !shared.isEmpty {
-            metrics = shared
-        }
-    }
-
-    /// Decode cached metrics from disk without modifying instance state.
-    private func loadCachedMetricsFromDisk() -> [ServiceType: UsageMetrics] {
-        guard let data = cacheDefaults.data(forKey: cacheKey) else {
-            return [:]
-        }
-        return MetricsCodec.decode(data)
-    }
-
     /// Persist and broadcast the current snapshot. Every mutation that changes
     /// what an observer would see funnels through here, so the three caches can
     /// never drift apart and `refreshGeneration` advances exactly once per
     /// committed change — which is what the notification layer subscribes to.
     private func publishMetrics() {
-        let quotaMoved = recordQuotaMovement()
-        saveCachedData()
-        saveCachedAccountMetrics()
-        saveSharedData(metrics)
+        let quotaMoved = refreshScheduler.recordQuotaMovement(usageCache)
+        cacheStore.save(usageCache, accountSnapshots: accountSnapshots())
         refreshGeneration &+= 1
         // Codex reset-credit and other publish-only paths skip the refresh
         // methods' adaptive defer, so reschedule here when movement is real.
@@ -1210,84 +822,9 @@ class UsageDataManager: ObservableObject {
         }
     }
 
-    private func saveCachedData() {
-        if let data = MetricsCodec.encode(metrics) {
-            cacheDefaults.set(data, forKey: cacheKey)
-        }
-    }
-
-    private func loadCachedAccountMetrics() {
-        claudeCodeAccountMetrics = Self.decodedAccountCache(
-            StorageKeys.cachedClaudeCodeAccountMetrics, service: .claudeCode, in: cacheDefaults
-        ) ?? claudeCodeAccountMetrics
-        codexAccountMetrics = Self.decodedAccountCache(
-            StorageKeys.cachedCodexAccountMetrics, service: .codexCli, in: cacheDefaults
-        ) ?? codexAccountMetrics
-        grokAccountMetrics = Self.decodedAccountCache(
-            StorageKeys.cachedGrokAccountMetrics, service: .xai, in: cacheDefaults
-        ) ?? grokAccountMetrics
-        openRouterAccountMetrics = Self.decodedAccountCache(
-            StorageKeys.cachedOpenRouterAccountMetrics, service: .openRouter, in: cacheDefaults
-        ) ?? openRouterAccountMetrics
-
-        guard claudeCodeAccountMetrics.isEmpty
-            || codexAccountMetrics.isEmpty
-            || grokAccountMetrics.isEmpty
-            || openRouterAccountMetrics.isEmpty else {
-            return
-        }
-        let sharedSnapshots = sharedStore.loadAccountMetrics()
-        if claudeCodeAccountMetrics.isEmpty {
-            claudeCodeAccountMetrics = Self.sharedFallback(.claudeCode, from: sharedSnapshots)
-        }
-        if codexAccountMetrics.isEmpty {
-            codexAccountMetrics = Self.sharedFallback(.codexCli, from: sharedSnapshots)
-        }
-        if grokAccountMetrics.isEmpty {
-            grokAccountMetrics = Self.sharedFallback(.xai, from: sharedSnapshots)
-        }
-        if openRouterAccountMetrics.isEmpty {
-            openRouterAccountMetrics = Self.sharedFallback(.openRouter, from: sharedSnapshots)
-        }
-    }
-
-    private static func decodedAccountCache(
-        _ key: String,
-        service: ServiceType,
-        in defaults: UserDefaults
-    ) -> [UUID: UsageMetrics]? {
-        guard let data = defaults.data(forKey: key) else { return nil }
-        return MetricsCodec.decodeAccountMap(data, service: service)
-    }
-
-    private static func sharedFallback(
-        _ service: ServiceType,
-        from snapshots: [AccountUsageSnapshot]
-    ) -> [UUID: UsageMetrics] {
-        var result: [UUID: UsageMetrics] = [:]
-        for snapshot in snapshots where snapshot.metrics.service == service {
-            if let previous = result[snapshot.id], previous.lastUpdated >= snapshot.metrics.lastUpdated { continue }
-            result[snapshot.id] = snapshot.metrics
-        }
-        return result
-    }
-
-    private func saveCachedAccountMetrics() {
-        if let data = MetricsCodec.encodeAccountMap(claudeCodeAccountMetrics, service: .claudeCode) {
-            cacheDefaults.set(data, forKey: StorageKeys.cachedClaudeCodeAccountMetrics)
-        }
-        if let data = MetricsCodec.encodeAccountMap(codexAccountMetrics, service: .codexCli) {
-            cacheDefaults.set(data, forKey: StorageKeys.cachedCodexAccountMetrics)
-        }
-        if let data = MetricsCodec.encodeAccountMap(grokAccountMetrics, service: .xai) {
-            cacheDefaults.set(data, forKey: StorageKeys.cachedGrokAccountMetrics)
-        }
-        if let data = MetricsCodec.encodeAccountMap(openRouterAccountMetrics, service: .openRouter) {
-            cacheDefaults.set(data, forKey: StorageKeys.cachedOpenRouterAccountMetrics)
-        }
-    }
-
-    private func saveSharedData(_ metrics: [ServiceType: UsageMetrics]) {
+    /// The enabled accounts' readings under their display names, in the order
+    /// the widget and the CLI list them.
+    private func accountSnapshots() -> [AccountUsageSnapshot] {
         let claudeSnapshots = claudeCodeAccountStore.enabledAccounts.compactMap { account -> AccountUsageSnapshot? in
             guard let metrics = claudeCodeAccountMetrics[account.id] else { return nil }
             return AccountUsageSnapshot(id: account.id, name: account.name, metrics: metrics)
@@ -1304,8 +841,7 @@ class UsageDataManager: ObservableObject {
             guard let metrics = openRouterAccountMetrics[account.id] else { return nil }
             return AccountUsageSnapshot(id: account.id, name: account.name, metrics: metrics)
         }
-        let accountSnapshots = claudeSnapshots + codexSnapshots + grokSnapshots + openRouterSnapshots
-        sharedStore.save(metrics: metrics, accountMetrics: accountSnapshots)
+        return claudeSnapshots + codexSnapshots + grokSnapshots + openRouterSnapshots
     }
 
     func accountFailures(for service: ServiceType) -> [UUID: ServiceError] {
@@ -1313,11 +849,6 @@ class UsageDataManager: ObservableObject {
             guard entry.key.service == service, case let .account(id) = entry.key.scope else { return }
             result[id.value] = ServiceSupport.serviceError(from: entry.value)
         }
-    }
-
-    private static func validatedProviderMetrics(_ metrics: UsageMetrics, for service: ServiceType) throws -> UsageMetrics {
-        guard metrics.service == service, !metrics.hasInvalidBlockingQuota else { throw ServiceError.parsingError(nil) }
-        return metrics
     }
 
     private func clearFailures(for service: ServiceType) {
@@ -1359,36 +890,9 @@ class UsageDataManager: ObservableObject {
     }
 
     private func setupAutoRefresh() {
-        refreshTimer?.invalidate()
-        refreshTimer = nil
-        scheduledRefreshInterval = nil
-        scheduledRefreshRepeats = false
-
-        switch refreshInterval {
-        case .manual:
-            effectiveRefreshReason = "Automatic refresh is disabled."
-            return
-        case .adaptive:
-            let decision = adaptiveRefreshEngine.decision(signals: adaptiveSignals())
-            installRefreshTimer(interval: decision.interval, repeats: false)
-            effectiveRefreshReason = decision.reason.displayText
-        default:
-            let interval = refreshInterval.seconds
-            installRefreshTimer(interval: interval, repeats: true)
-            effectiveRefreshReason = "Fixed interval selected."
+        refreshScheduler.schedule(refreshInterval) { [weak self] in
+            await self?.refreshAll(trigger: .background)
         }
-    }
-
-    private func installRefreshTimer(interval: TimeInterval, repeats: Bool) {
-        let timer = Timer(timeInterval: interval, repeats: repeats) { [weak self] _ in
-            Task { @MainActor in
-                await self?.refreshAll(trigger: .background)
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        refreshTimer = timer
-        scheduledRefreshInterval = interval
-        scheduledRefreshRepeats = repeats
     }
 
     private func rescheduleAdaptiveRefreshIfNeeded() {
@@ -1397,70 +901,11 @@ class UsageDataManager: ObservableObject {
     }
 
     private func observeAdaptivePowerChanges() {
-        let center = NotificationCenter.default
-        Publishers.Merge(
-            center.publisher(for: .NSProcessInfoPowerStateDidChange),
-            center.publisher(for: ProcessInfo.thermalStateDidChangeNotification)
-        )
-        .receive(on: RunLoop.main)
-        .sink { [weak self] _ in
+        refreshScheduler.observePowerChanges { [weak self] in
             guard let self, self.refreshInterval == .adaptive else { return }
             self.objectWillChange.send()
             self.rescheduleAdaptiveRefreshIfNeeded()
         }
-        .store(in: &cadenceCancellables)
-    }
-
-    private func adaptiveSignals() -> AdaptiveRefreshSignals {
-        AdaptiveRefreshSignals(
-            lastInteractionAt: lastMeterBarInteractionAt,
-            lastQuotaMovementAt: lastQuotaMovementAt,
-            power: adaptivePowerState()
-        )
-    }
-
-    @discardableResult
-    private func recordQuotaMovement() -> Bool {
-        let latest = makeAdaptiveQuotaSnapshot()
-        let moved = adaptiveQuotaSnapshot.hasMovement(comparedTo: latest)
-        if moved {
-            lastQuotaMovementAt = adaptiveNow()
-        }
-        adaptiveQuotaSnapshot = latest
-        return moved
-    }
-
-    private func makeAdaptiveQuotaSnapshot() -> AdaptiveQuotaSnapshot {
-        var values: [String: Double] = [:]
-
-        func collect(_ metrics: UsageMetrics, prefix: String) {
-            if let limit = metrics.sessionLimit {
-                values["\(prefix).session"] = limit.used
-            }
-            if let limit = metrics.weeklyLimit {
-                values["\(prefix).weekly"] = limit.used
-            }
-            if let limit = metrics.codeReviewLimit {
-                values["\(prefix).model"] = limit.used
-            }
-        }
-
-        for (service, providerMetrics) in metrics {
-            collect(providerMetrics, prefix: service.rawValue)
-        }
-        for (accountID, accountMetrics) in claudeCodeAccountMetrics {
-            collect(accountMetrics, prefix: "claude.\(accountID.uuidString)")
-        }
-        for (accountID, accountMetrics) in codexAccountMetrics {
-            collect(accountMetrics, prefix: "codex.\(accountID.uuidString)")
-        }
-        for (accountID, accountMetrics) in grokAccountMetrics {
-            collect(accountMetrics, prefix: "grok.\(accountID.uuidString)")
-        }
-        for (accountID, accountMetrics) in openRouterAccountMetrics {
-            collect(accountMetrics, prefix: "openrouter.\(accountID.uuidString)")
-        }
-        return AdaptiveQuotaSnapshot(values: values)
     }
 
     private static func savedRefreshInterval(in preferences: UserDefaults) -> RefreshInterval {
@@ -1468,487 +913,5 @@ class UsageDataManager: ObservableObject {
             return .defaultInterval
         }
         return RefreshInterval(rawValue: rawValue) ?? .defaultInterval
-    }
-
-    private func shouldCatchUpAfterWake(now: Date) async -> Bool {
-        var lastUpdatedDates: [Date] = []
-        var hasEnabledSource = false
-        var hasMissingData = false
-
-        func collect(_ metric: UsageMetrics?) {
-            hasEnabledSource = true
-            guard let metric else {
-                hasMissingData = true
-                return
-            }
-            lastUpdatedDates.append(metric.lastUpdated)
-        }
-
-        if providerVisibilityStore.isEnabled(.claudeCode),
-           claudeCodeService.hasAccess,
-           !claudeCodeAccountStore.enabledAccounts.isEmpty {
-            for account in claudeCodeAccountStore.enabledAccounts {
-                collect(claudeCodeAccountMetrics[account.id])
-            }
-        }
-
-        if providerVisibilityStore.isEnabled(.codexCli),
-           !codexAccountStore.enabledAccounts.isEmpty {
-            for account in codexAccountStore.enabledAccounts {
-                guard await codexCliService.canAccess(account: account) else { continue }
-                collect(codexAccountMetrics[account.id])
-            }
-        }
-
-        if providerVisibilityStore.isEnabled(.xai),
-           !grokAccountStore.enabledAccounts.isEmpty {
-            for account in grokAccountStore.enabledAccounts where grokService.canAccess(account: account) {
-                collect(grokAccountMetrics[account.id])
-            }
-        }
-
-        if providerVisibilityStore.isEnabled(.openRouter),
-           !openRouterAccountStore.enabledAccounts.isEmpty {
-            for account in openRouterAccountStore.enabledAccounts
-            where openRouterService.canAccess(account: account) {
-                collect(openRouterAccountMetrics[account.id])
-            }
-        }
-
-        for service in simpleServices
-        where providerVisibilityStore.isEnabled(service) && hasProviderAccess(service) {
-            collect(metrics[service])
-        }
-
-        guard hasEnabledSource else { return false }
-        if hasMissingData { return true }
-        guard let oldestUpdate = lastUpdatedDates.min() else { return true }
-        return now.timeIntervalSince(oldestUpdate) >= RefreshInterval.tenMinutes.seconds
-    }
-
-    /// `@unchecked Sendable` for the same reason as `IndexedFetch`: main-actor
-    /// state that never actually leaves the main actor, carrying an `any Error`.
-    private struct AccountFetchResult: @unchecked Sendable {
-        var metrics: [UUID: UsageMetrics]
-        var successCount: Int
-        var firstFailure: Error?
-        var failures: [UUID: Error] = [:]
-        var successfulAccountIDs: Set<UUID> = []
-        /// Claude-only; defaulted because the Codex path shares this type and
-        /// has no per-account auth state of its own.
-        var accountStates: [UUID: ClaudeCodeAuthState] = [:]
-        /// Per-account write-generation snapshot captured right before this
-        /// fetch began — Codex and Grok only, where a reset-credit redemption
-        /// can race the fetch. `nil` for Claude/OpenRouter, whose commit sites
-        /// then fall back to a plain whole-dictionary replace. See
-        /// `mergeAccountMetrics`.
-        var metricsGenerationAtStart: [UUID: UInt64]?
-        var credentialRevisionsAtStart: [UUID: CredentialRevision] = [:]
-    }
-
-    /// Check after all sibling fetches finish. A directory can change while
-    /// another provider is still pending, even after this response arrived.
-    private func acceptedAccountFetch(
-        _ fetched: AccountFetchResult,
-        for service: ServiceType,
-        revisions: [UUID: CredentialRevision]
-    ) -> AccountFetchResult {
-        var result = fetched
-        for (id, revision) in revisions where fetched.credentialRevisionsAtStart[id] != revision {
-            if result.metrics.removeValue(forKey: id) != nil, result.failures[id] == nil {
-                result.successCount -= 1
-            }
-            result.successfulAccountIDs.remove(id)
-            if result.failures.removeValue(forKey: id) != nil {
-                result.firstFailure = result.failures.values.first
-            }
-        }
-        if result.successCount > 0 {
-            parseHealthStore.recordSuccess(service)
-        } else if let failure = result.firstFailure {
-            parseHealthStore.recordFailure(service, error: failure)
-        }
-        return result
-    }
-
-    /// Sentinel that lets the `canAccess` probe move inside the concurrent leg
-    /// while still folding back to today's plain-skip semantics: an unreachable
-    /// account contributes no metrics, no cached fallback, and no failure.
-    private struct CodexAccountUnreachable: Error {}
-    private struct GrokAccountUnreachable: Error {}
-    /// A key with no Keychain item: a skip, not a failure — the account exists
-    /// but its credential was never entered (or was removed).
-    private struct OpenRouterKeyUnreachable: Error {}
-
-    private func claudeAccountFetch(
-        isEnabled: Bool,
-        trigger: ClaudeTokenRefreshTrigger
-    ) async -> AccountFetchResult? {
-        guard isEnabled else { return nil }
-        return await fetchClaudeCodeAccountMetrics(trigger: trigger)
-    }
-
-    private func codexAccountFetch(isEnabled: Bool) async -> AccountFetchResult? {
-        guard isEnabled else { return nil }
-        return await fetchCodexAccountMetrics()
-    }
-
-    private func grokAccountFetch(isEnabled: Bool) async -> AccountFetchResult? {
-        guard isEnabled else { return nil }
-        return await fetchGrokAccountMetrics()
-    }
-
-    private func openRouterAccountFetch(isEnabled: Bool) async -> AccountFetchResult? {
-        guard isEnabled else { return nil }
-        return await fetchOpenRouterAccountMetrics()
-    }
-
-    private func fetchClaudeCodeAccountMetrics(
-        accounts: [ClaudeCodeAccount]? = nil,
-        trigger: ClaudeTokenRefreshTrigger,
-        recordsProviderHealth: Bool = true
-    ) async -> AccountFetchResult {
-        let enabledAccounts = accounts ?? claudeCodeAccountStore.enabledAccounts
-        var refreshedMetrics: [UUID: UsageMetrics] = [:]
-        var accountStates: [UUID: ClaudeCodeAuthState] = [:]
-        var firstFailure: Error?
-        var failures: [UUID: Error] = [:]
-        var successCount = 0
-        var successfulAccountIDs: Set<UUID> = []
-
-        let legs = await fanOut(count: enabledAccounts.count) { [enabledAccounts] index in
-            try Self.validatedProviderMetrics(try await self.claudeCodeService.fetchUsageMetrics(
-                account: enabledAccounts[index],
-                trigger: trigger
-            ), for: .claudeCode)
-        }
-
-        let serviceStates = claudeCodeService.accountAuthStates
-
-        // Fold in account-store order, never completion order, so `firstFailure`
-        // (and therefore the surfaced reason) is stable across runs. `zip`
-        // rather than subscripting: a count mismatch truncates instead of trapping.
-        for (account, leg) in zip(enabledAccounts, legs) {
-            var cachedLastUpdated: Date?
-            if let metrics = leg.metrics {
-                refreshedMetrics[account.id] = metrics
-                successCount += 1
-                successfulAccountIDs.insert(account.id)
-            } else if let error = leg.error {
-                failures[account.id] = error
-                if firstFailure == nil { firstFailure = error }
-                if let cachedMetrics = claudeCodeAccountMetrics[account.id] {
-                    // Keeping the numbers is deliberate — an empty card is worse
-                    // than an old one — but they are only honest alongside the
-                    // state resolved below, which says how old and why.
-                    refreshedMetrics[account.id] = cachedMetrics
-                    cachedLastUpdated = cachedMetrics.lastUpdated
-                }
-            }
-            let resolvedState = ClaudeAccountStateResolver.state(
-                serviceState: serviceStates[account.id],
-                didSucceed: leg.metrics != nil,
-                failure: leg.error,
-                cachedLastUpdated: cachedLastUpdated
-            )
-            accountStates[account.id] = resolvedState
-            if leg.metrics == nil {
-                // The card shows only "Stale"; the unified log keeps the why,
-                // so a failure can be diagnosed after the fact. The reason is
-                // a status message, never credential material.
-                let accountID = account.id.uuidString
-                let reason = resolvedState.guidanceText
-                AppLog.usage.error(
-                    "Claude account \(accountID, privacy: .public) refresh failed: \(reason, privacy: .public)"
-                )
-            }
-        }
-
-        // Parse health tracks integration health, not per-account health:
-        // if any account parses, the format contract still holds, so one
-        // failing account must not dim the whole provider.
-        if recordsProviderHealth {
-            if successCount > 0 {
-                parseHealthStore.recordSuccess(.claudeCode)
-            } else if let firstFailure {
-                parseHealthStore.recordFailure(.claudeCode, error: firstFailure)
-            }
-        }
-
-        return AccountFetchResult(
-            metrics: refreshedMetrics,
-            successCount: successCount,
-            firstFailure: firstFailure,
-            failures: failures,
-            successfulAccountIDs: successfulAccountIDs,
-            accountStates: accountStates
-        )
-    }
-
-    private func representativeClaudeCodeMetrics(from accountMetrics: [UUID: UsageMetrics]) -> UsageMetrics? {
-        if claudeCodeAccountStore.defaultAccountIsEnabled,
-           let defaultMetrics = accountMetrics[ClaudeCodeAccount.defaultID] {
-            return defaultMetrics
-        }
-        return claudeCodeAccountStore.enabledAccounts.lazy.compactMap { accountMetrics[$0.id] }.first
-    }
-
-    private func fetchCodexAccountMetrics() async -> AccountFetchResult {
-        let enabledAccounts = codexAccountStore.enabledAccounts
-        // Captured before any network leg starts: if a reset-credit redemption
-        // writes this account mid-fetch, the commit site compares this
-        // snapshot to the generation at commit time and keeps the redemption
-        // instead of overwriting it with this fetch's now-stale result.
-        let metricsGenerationAtStart = codexAccountMetricsGeneration
-        let revisions = codexAccountStore.credentialRevisions
-        var refreshedMetrics: [UUID: UsageMetrics] = [:]
-        var firstFailure: Error?
-        var failures: [UUID: Error] = [:]
-        var successCount = 0
-        var successfulAccountIDs: Set<UUID> = []
-
-        // `canAccess` is itself an async probe, so it moves into the leg rather
-        // than gating it serially; an unreachable account throws the sentinel.
-        let legs = await fanOut(count: enabledAccounts.count) { [enabledAccounts] index in
-            let account = enabledAccounts[index]
-            guard await self.codexCliService.canAccess(account: account) else {
-                throw CodexAccountUnreachable()
-            }
-            return try Self.validatedProviderMetrics(
-                try await self.codexCliService.fetchUsageMetrics(account: account), for: .codexCli
-            )
-        }
-
-        for (account, leg) in zip(enabledAccounts, legs) {
-            if let metrics = leg.metrics {
-                refreshedMetrics[account.id] = metrics
-                successCount += 1
-                successfulAccountIDs.insert(account.id)
-            } else if let error = leg.error {
-                // Matches the previous `continue`: an inaccessible account is a
-                // skip, not a failure, and must not resurrect a stale cache.
-                if error is CodexAccountUnreachable { continue }
-                failures[account.id] = error
-                if firstFailure == nil { firstFailure = error }
-                if let cachedMetrics = codexAccountMetrics[account.id] {
-                    refreshedMetrics[account.id] = cachedMetrics
-                }
-            }
-        }
-
-        return AccountFetchResult(
-            metrics: refreshedMetrics,
-            successCount: successCount,
-            firstFailure: firstFailure,
-            failures: failures,
-            successfulAccountIDs: successfulAccountIDs,
-            metricsGenerationAtStart: metricsGenerationAtStart,
-            credentialRevisionsAtStart: revisions
-        )
-    }
-
-    private func representativeCodexMetrics(from accountMetrics: [UUID: UsageMetrics]) -> UsageMetrics? {
-        if codexAccountStore.defaultAccountIsEnabled,
-           let defaultMetrics = accountMetrics[CodexAccount.defaultID] {
-            return defaultMetrics
-        }
-        return codexAccountStore.enabledAccounts.lazy.compactMap { accountMetrics[$0.id] }.first
-    }
-
-    private func fetchGrokAccountMetrics() async -> AccountFetchResult {
-        let enabledAccounts = grokAccountStore.enabledAccounts
-        // See the matching comment in `fetchCodexAccountMetrics`.
-        let metricsGenerationAtStart = grokAccountMetricsGeneration
-        let revisions = grokAccountStore.credentialRevisions
-        var refreshedMetrics: [UUID: UsageMetrics] = [:]
-        var firstFailure: Error?
-        var failures: [UUID: Error] = [:]
-        var successCount = 0
-
-        let legs = await fanOut(count: enabledAccounts.count) { [enabledAccounts] index in
-            let account = enabledAccounts[index]
-            guard self.grokService.canAccess(account: account) else {
-                throw GrokAccountUnreachable()
-            }
-            return try Self.validatedProviderMetrics(
-                try await self.grokService.fetchUsageMetrics(account: account), for: .xai
-            )
-        }
-
-        for (account, leg) in zip(enabledAccounts, legs) {
-            if let metrics = leg.metrics {
-                refreshedMetrics[account.id] = metrics
-                successCount += 1
-            } else if let error = leg.error {
-                if error is GrokAccountUnreachable { continue }
-                failures[account.id] = error
-                if firstFailure == nil { firstFailure = error }
-                if let cachedMetrics = grokAccountMetrics[account.id] {
-                    refreshedMetrics[account.id] = cachedMetrics
-                }
-            }
-        }
-
-        return AccountFetchResult(
-            metrics: refreshedMetrics,
-            successCount: successCount,
-            firstFailure: firstFailure,
-            failures: failures,
-            metricsGenerationAtStart: metricsGenerationAtStart,
-            credentialRevisionsAtStart: revisions
-        )
-    }
-
-    private func representativeGrokMetrics(from accountMetrics: [UUID: UsageMetrics]) -> UsageMetrics? {
-        if grokAccountStore.defaultAccountIsEnabled,
-           let defaultMetrics = accountMetrics[GrokAccount.defaultID] {
-            return defaultMetrics
-        }
-        return grokAccountStore.enabledAccounts.lazy.compactMap { accountMetrics[$0.id] }.first
-    }
-
-    private func fetchOpenRouterAccountMetrics() async -> AccountFetchResult {
-        let enabledAccounts = openRouterAccountStore.enabledAccounts
-        var refreshedMetrics: [UUID: UsageMetrics] = [:]
-        var firstFailure: Error?
-        var failures: [UUID: Error] = [:]
-        var successCount = 0
-        // Keys that succeeded *this poll*. Only their observations fold into
-        // the ledger — a key that failed keeps a stale counter from an earlier
-        // poll, and summing it in would look like spend moved when it didn't.
-        var polledObservations: [ProviderUsageObservation] = []
-
-        let legs = await fanOut(count: enabledAccounts.count) { [enabledAccounts] index in
-            let account = enabledAccounts[index]
-            guard self.openRouterService.canAccess(account: account) else {
-                throw OpenRouterKeyUnreachable()
-            }
-            return try Self.validatedProviderMetrics(
-                try await self.openRouterService.fetchUsageMetrics(account: account), for: .openRouter
-            )
-        }
-
-        for (account, leg) in zip(enabledAccounts, legs) {
-            if let metrics = leg.metrics {
-                refreshedMetrics[account.id] = metrics
-                successCount += 1
-                if let observation = openRouterService.latestAccountObservations[account.id] {
-                    polledObservations.append(observation)
-                }
-            } else if let error = leg.error {
-                // A keyless account is a skip, not a failure, and must not
-                // resurrect a stale cache — same semantics as Codex/Grok.
-                if error is OpenRouterKeyUnreachable { continue }
-                failures[account.id] = error
-                if firstFailure == nil { firstFailure = error }
-                if let cachedMetrics = openRouterAccountMetrics[account.id] {
-                    refreshedMetrics[account.id] = cachedMetrics
-                }
-            }
-        }
-
-        if successCount > 0 {
-            parseHealthStore.recordSuccess(.openRouter)
-        } else if let firstFailure {
-            parseHealthStore.recordFailure(.openRouter, error: firstFailure)
-        }
-
-        recordOpenRouterLedgerObservation(
-            polledObservations,
-            allowsAuthoritativeDaily: successCount == enabledAccounts.count
-        )
-
-        return AccountFetchResult(
-            metrics: refreshedMetrics,
-            successCount: successCount,
-            firstFailure: firstFailure,
-            failures: failures
-        )
-    }
-
-    /// Folds this poll's per-key spend readings into the single provider-wide
-    /// ledger entry. Only keys that succeeded this poll contribute; the sum of
-    /// a partial poll is still honest because each key's counter is its own.
-    private func recordOpenRouterLedgerObservation(
-        _ observations: [ProviderUsageObservation],
-        allowsAuthoritativeDaily: Bool
-    ) {
-        guard !demoMode, let store = usageLedgerStore, !observations.isEmpty else { return }
-        guard let aggregated = OpenRouterService.aggregatedObservation(
-            observations,
-            observedAt: Date(),
-            allowsAuthoritativeDaily: allowsAuthoritativeDaily
-        ) else {
-            return
-        }
-
-        do {
-            try store.record([aggregated])
-        } catch {
-            AppLog.usage.error(
-                "Failed to persist provider usage observations: \(error.localizedDescription, privacy: .public)"
-            )
-        }
-    }
-
-    private func representativeOpenRouterMetrics(from accountMetrics: [UUID: UsageMetrics]) -> UsageMetrics? {
-        if openRouterAccountStore.defaultAccountIsEnabled,
-           let defaultMetrics = accountMetrics[OpenRouterAccount.defaultID] {
-            return defaultMetrics
-        }
-        return openRouterAccountStore.enabledAccounts.lazy.compactMap { accountMetrics[$0.id] }.first
-    }
-
-    // MARK: - Provider strategy
-
-    private func hasProviderAccess(_ service: ServiceType) -> Bool {
-        switch service {
-        case .claudeCode:
-            return claudeCodeService.hasAccess
-        case .codexCli:
-            return false
-        case .xai,
-             .kimiCode,
-             .zaiCodingPlan,
-             .githubCopilot,
-             .museCode,
-             .claudePlatform,
-             .antigravity:
-            // xAI's simple leg is the Cursor dashboard; Grok accounts are
-            // gated separately by their own store.
-            return simpleProviders[service]?.hasAccess ?? false
-        case .openRouter:
-            // Access means at least one enabled key has its Keychain item.
-            return openRouterAccountStore.enabledAccounts.contains {
-                openRouterService.canAccess(account: $0)
-            }
-        }
-    }
-
-    /// Fetch for the single-account providers, including the Cursor leg of xAI
-    /// (Claude Code, Codex, Grok, and OpenRouter have account-aware paths).
-    private func fetchSimpleProviderMetrics(_ service: ServiceType) async throws -> UsageMetrics {
-        do {
-            let result: UsageMetrics
-            switch service {
-            case .xai,
-                 .kimiCode,
-                 .zaiCodingPlan,
-                 .githubCopilot,
-                 .museCode,
-                 .claudePlatform,
-                 .antigravity:
-                guard let provider = simpleProviders[service] else { throw ServiceError.notAuthenticated }
-                result = try await provider.fetchUsageMetrics()
-            case .claudeCode, .codexCli, .openRouter:
-                preconditionFailure("Account-aware providers use dedicated fetch paths")
-            }
-            _ = try Self.validatedProviderMetrics(result, for: service)
-            parseHealthStore.recordSuccess(service)
-            return result
-        } catch {
-            parseHealthStore.recordFailure(service, error: error)
-            throw error
-        }
     }
 }

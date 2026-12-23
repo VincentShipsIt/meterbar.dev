@@ -51,6 +51,8 @@ NEW_CLAUDE_MODEL = re.compile(r"claude-(?:fable|opus|sonnet|haiku)-\d{1,2}(?:-\d
 NEW_CODEX_MODEL = re.compile(
     r"gpt-(?:5\.[1-9]|[6-9](?:\.\d)?|\d{2}(?:\.\d)?)(?:-(?:astra|sol|terra|luna|codex|mini))?"
 )
+# A rate for prompts above a token count, such as `..._above_200k_tokens`.
+LONG_PROMPT_FIELD = re.compile(r".+_above_\d+k_tokens")
 
 
 class PricingError(Exception):
@@ -126,10 +128,17 @@ def listed_rates(row: dict, fields: tuple[str, ...], above_tokens: int | None = 
     return rates
 
 
-def current_index(entries: list[dict], today: str) -> int:
-    """Entry in effect today. `from` is absent on the open-ended first entry."""
+def has_long_prompt_rate(row: dict) -> bool:
+    return any(value is not None and LONG_PROMPT_FIELD.fullmatch(key) for key, value in row.items())
+
+
+def current_index(entries: list[dict], today: str) -> int | None:
+    """Entry in effect today, or None when every entry starts later.
+
+    `from` is absent on the open-ended first entry.
+    """
     started = [i for i, entry in enumerate(entries) if entry.get("from", "") <= today]
-    return started[-1] if started else 0
+    return started[-1] if started else None
 
 
 def is_plausible(old: float, new: float) -> bool:
@@ -140,7 +149,7 @@ def is_plausible(old: float, new: float) -> bool:
 
 def compare_entries(label: str, entries: list[dict], listed: dict, today: str, report: dict) -> None:
     index = current_index(entries, today)
-    current = entries[index]
+    current = entries[0 if index is None else index]
     changed = {
         field: value
         for field, value in listed.items()
@@ -157,14 +166,15 @@ def compare_entries(label: str, entries: list[dict], listed: dict, today: str, r
     if current.get("from") == today:
         entries[index] = proposed
     else:
-        entries.insert(index + 1, proposed)
+        entries.insert(0 if index is None else index + 1, proposed)
 
 
 def compare(document: dict, price_list: dict, today: str) -> dict:
     """Apply proposals to `document` in place and describe them."""
     if document.get("schemaVersion") != SCHEMA_VERSION:
         raise PricingError(f"unsupported schemaVersion {document.get('schemaVersion')!r}")
-    report: dict[str, list] = {"changed": [], "implausible": [], "added": [], "too_expensive": [], "missing": []}
+    sections = ("changed", "implausible", "added", "too_expensive", "tiered", "missing")
+    report: dict[str, list] = {section: [] for section in sections}
     compared = 0
     models = document["models"]
 
@@ -205,6 +215,11 @@ def compare(document: dict, price_list: dict, today: str) -> dict:
         if max(rates.values()) > MAXIMUM_NEW_MODEL_RATE:
             report["too_expensive"].append(name)
             continue
+        # Base rates alone would price its long prompts too low. Codex tiers are
+        # not modelled for any GPT model, so they do not hold one back.
+        if required is not OPENAI_FIELDS and has_long_prompt_rate(row):
+            report["tiered"].append(name)
+            continue
         models[name] = {"entries": [{"verifiedOn": today, **rates}]}
         report["added"].append(name)
 
@@ -212,7 +227,7 @@ def compare(document: dict, price_list: dict, today: str) -> dict:
     report["age"] = age
     report["propose"] = bool(report["changed"] or report["added"] or age >= RECHECK_AFTER_DAYS)
     if report["propose"]:
-        document["asOf"] = today
+        document["asOf"] = max(document["asOf"], today)
     return report
 
 
@@ -240,6 +255,9 @@ def describe(report: dict) -> str:
     if report["too_expensive"]:
         names = ", ".join(f"`{name}`" for name in report["too_expensive"])
         lines += [f"### Not proposed: a new model above {MAXIMUM_NEW_MODEL_RATE} USD", "", names, ""]
+    if report["tiered"]:
+        names = ", ".join(f"`{name}`" for name in report["tiered"])
+        lines += ["### Not proposed: a new model with a long-prompt price, add it by hand", "", names, ""]
     if report["missing"]:
         lines += ["### Not in LiteLLM, so not compared", "", ", ".join(f"`{k}`" for k in report["missing"]), ""]
     lines += [
