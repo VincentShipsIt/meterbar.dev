@@ -64,6 +64,18 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(report["changed"], [("claude-opus-5", "input", 5, 4)])
         self.assertEqual([e.get("from") for e in entries], [None, TODAY, "2026-09-01"])
 
+    def test_a_price_found_before_a_future_only_schedule_goes_first(self):
+        doc = document()
+        entries = doc["models"]["claude-opus-5"]["entries"]
+        entries[0]["from"] = "2026-09-01"
+        compare(doc, {"claude-opus-5": listed(input=4)}, TODAY)
+        self.assertEqual([(e["from"], e["input"]) for e in entries], [(TODAY, 4), ("2026-09-01", 5)])
+
+    def test_the_file_date_never_moves_back(self):
+        doc = {**document(), "asOf": "2026-06-11"}
+        self.assertTrue(compare(doc, {"claude-opus-5": listed(input=4)}, TODAY)["propose"])
+        self.assertEqual(doc["asOf"], "2026-06-11")
+
     def test_implausible_rates_are_reported_but_never_written(self):
         for rate in (51, 0.4, 0):
             doc = document()
@@ -98,6 +110,19 @@ class CompareTests(unittest.TestCase):
         self.assertNotIn("claude-opus-8", doc["models"])
         self.assertEqual(report["too_expensive"], ["claude-opus-8"])
         self.assertIn("claude-opus-8", describe(report))
+
+    def test_a_new_model_with_a_long_prompt_price_is_left_for_a_person(self):
+        doc = document()
+        prices = {"claude-opus-5": listed()}
+        # A one-hour cache rate is not a long-prompt price.
+        prices["claude-opus-6"] = listed(cache_creation_input_token_cost_above_1hr=1e-5)
+        prices["claude-opus-7"] = listed(input_cost_per_token_above_100k_tokens=1e-5)
+        prices["claude-opus-8"] = listed(input_cost_per_token_above_200k_tokens=None)
+        report = compare(doc, prices, TODAY)
+        self.assertEqual(report["added"], ["claude-opus-6", "claude-opus-8"])
+        self.assertNotIn("claude-opus-7", doc["models"])
+        self.assertEqual(report["tiered"], ["claude-opus-7"])
+        self.assertIn("claude-opus-7", describe(report))
 
     def test_an_old_file_asks_for_a_new_check(self):
         doc = document()

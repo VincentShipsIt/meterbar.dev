@@ -221,6 +221,24 @@ final class ModelPriceStoreTests: XCTestCase {
         XCTAssertEqual(opusInputRate, before)
     }
 
+    func testWithNowhereToSaveNothingIsDownloaded() async throws {
+        let before = opusInputRate
+        let server = Server([.success(.document(try prices(opusInput: 7), etag: nil))])
+        let date = start
+        let store = ModelPriceStore(
+            userDefaults: try XCTUnwrap(UserDefaults(suiteName: suiteName)),
+            cache: nil,
+            fetch: { try await server.answer(etag: $0) },
+            now: { date }
+        )
+
+        await store.refreshIfDue()
+
+        let requests = await server.etags.count
+        XCTAssertEqual(requests, 0)
+        XCTAssertEqual(opusInputRate, before)
+    }
+
     func testAnUnreadableCacheFallsBackToTheBundledPrices() throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try Data("not json".utf8).write(to: cacheURL)

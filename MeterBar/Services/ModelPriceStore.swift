@@ -69,11 +69,13 @@ final class ModelPriceStore: ObservableObject {
 
     private func refresh(startedAt: Date) async {
         defer { refreshInProgress = nil }
+        // Prices that cannot be saved are never used, so do not ask for them.
+        guard let cache else { return }
         // Recorded before the request, so a failing one also waits a day.
         userDefaults.set(startedAt, forKey: StorageKeys.modelPriceLastCheckAt)
 
         // A copy that no longer validates must be replaced, so its ETag is not sent.
-        let etag = cache?.load(now: startedAt)?.etag
+        let etag = cache.load(now: startedAt)?.etag
         do {
             let fetch = fetch
             let response = try await ServiceSupport.detached(priority: .utility) { try await fetch(etag) }
@@ -83,7 +85,7 @@ final class ModelPriceStore: ObservableObject {
             // Turned off while the download ran.
             guard isAutomaticUpdateEnabled else { return }
             // Saved first: prices in use now must still be in use after a relaunch.
-            try cache?.save(body, etag: newTag)
+            try cache.save(body, etag: newTag)
             ModelPricing.activate(table)
             asOfDate = table.asOfDate
         } catch {
