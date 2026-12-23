@@ -581,7 +581,9 @@ nonisolated public enum ProviderReadinessInspector {
     ) -> [ProviderReadiness] {
         let brokenCLILink = isCLIInstalled
             ? nil
-            : CLIBinaryLocator.brokenLink(command: "grok").map { ServiceSupport.compactPathForDisplay($0) }
+            : CLIBinaryLocator.brokenLink(command: "grok").map {
+                CLIBinaryLocator.brokenLinkDescription($0, command: "grok")
+            }
         return accounts.filter(\.isEnabled).map { account in
             let probe: (exists: Bool, readable: Bool)
             if let authProbe {

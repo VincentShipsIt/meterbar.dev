@@ -136,6 +136,19 @@ nonisolated enum CLIBinaryLocator {
             }
     }
 
+    /// How a readiness report names a broken `link`. Reports are meant to be
+    /// pasted into public issues, so only the standard install directories are
+    /// spelled out: any other PATH entry can carry private directory names.
+    static func brokenLinkDescription(
+        _ link: String,
+        command: String,
+        home: String = ServiceSupport.realHomeDirectory()
+    ) -> String {
+        trust(forResolvedPath: link, home: home) == .wellKnown
+            ? ServiceSupport.compactPathForDisplay(link, realHomeDirectory: home)
+            : "a \(command) link on your PATH"
+    }
+
     /// Classifies a resolved executable by exact, normalized parent-directory
     /// equality. Substring matching would incorrectly trust paths such as
     /// `/tmp/opt/homebrew/bin`, while raw comparison would flag harmless `//`
