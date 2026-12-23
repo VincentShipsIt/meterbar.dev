@@ -30,7 +30,7 @@ nonisolated struct SpendControl: Codable {
             individualLimit = doubleLimit
             creditAllowance = nil
         } else if let stringLimit = try? container.decode(String.self, forKey: .individualLimit) {
-            individualLimit = Double(stringLimit)
+            individualLimit = Double(stringLimit).flatMap { $0.isFinite ? $0 : nil }
             creditAllowance = nil
         } else if let allowance = try? container.decode(CreditAllowance.self, forKey: .individualLimit) {
             individualLimit = nil
@@ -410,7 +410,8 @@ nonisolated struct Credits: Codable {
         if let doubleBalance = try? container.decode(Double.self, forKey: .balance) {
             balance = doubleBalance
         } else if let stringBalance = try? container.decode(String.self, forKey: .balance) {
-            balance = Double(stringBalance)
+            // `Double("inf")` parses; a non-finite balance is no balance.
+            balance = Double(stringBalance).flatMap { $0.isFinite ? $0 : nil }
         } else {
             balance = nil
         }

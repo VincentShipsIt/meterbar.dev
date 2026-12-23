@@ -205,6 +205,43 @@ final class CodexUsageMappingTests: XCTestCase {
         XCTAssertEqual(metrics.extraUsage?.detail, "61,586.14 in credits")
     }
 
+    /// `Double("inf")` and `Double("nan")` parse, so a string field needs its own finite check.
+    func testNonFiniteStringBalanceIsTreatedAsAbsent() throws {
+        for text in ["inf", "-inf", "infinity", "Infinity", "nan", "1e999"] {
+            let decoded = try decode(exhaustedWindow(credits: #"{ "has_credits": true, "balance": "\#(text)" }"#))
+
+            XCTAssertNil(decoded.credits?.balance, text)
+            let absent = try decode(exhaustedWindow(credits: #"{ "has_credits": true }"#)).toUsageMetrics()
+            let metrics = decoded.toUsageMetrics()
+            XCTAssertEqual(metrics.extraUsage, absent.extraUsage, text)
+            XCTAssertEqual(metrics.additionalLimits.count, absent.additionalLimits.count, text)
+        }
+    }
+
+    func testFiniteStringBalanceIsUnchanged() throws {
+        for (text, expected) in [("0", 0), ("12.50", 12.5), ("61586.14", 61586.14)] {
+            let decoded = try decode(exhaustedWindow(credits: #"{ "has_credits": true, "balance": "\#(text)" }"#))
+            XCTAssertEqual(decoded.credits?.balance, expected, text)
+        }
+    }
+
+    func testNonFiniteStringSpendCapIsTreatedAsAbsent() throws {
+        for text in ["inf", "infinity", "nan"] {
+            let decoded = try decode("""
+            {
+                "plan_type": "plus",
+                "rate_limit": null,
+                "credits": { "has_credits": true, "balance": 40 },
+                "spend_control": { "reached": false, "individual_limit": "\(text)" }
+            }
+            """)
+
+            XCTAssertNotNil(decoded.spendControl, text)
+            XCTAssertNil(decoded.spendControl?.individualLimit, text)
+            XCTAssertEqual(decoded.toUsageMetrics().extraUsage?.detail, "40 in credits", text)
+        }
+    }
+
     func testScalarSpendCapDoesNotDrawAnAllowance() throws {
         let decoded = try decode("""
         {
