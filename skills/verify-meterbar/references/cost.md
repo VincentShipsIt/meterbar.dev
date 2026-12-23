@@ -7,7 +7,7 @@
 ## Drive
 
 ```sh
-swift test --filter 'NumericSafetyTests|CostAccumulationSafetyTests|CostScanCorpusTests|CostScanFileCacheSafetyTests|UsageReportTests|CLIJSONOutputTests'
+swift test --filter 'NumericSafetyTests|CostAccumulationSafetyTests|CostScanCorpusTests|CostScanFileCacheSafetyTests|UsageReport|CLIJSONOutputTests'
 ```
 
 Include the changed scanner's fixture tests. Feed a corrupt/saturated event followed by a normal event through the real aggregation path; checking the parser alone misses a later fold that traps.

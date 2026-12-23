@@ -54,7 +54,7 @@ For quota, cache, cost, routing, native UI, or CLI changes, use [verify-meterbar
 | Risk | Interface | Enforcement |
 |---|---|---|
 | A malformed quota becomes a measured zero | `QuotaReading` / validated `QuotaWindow` | `QuotaReadingTests`; invalid blocking entries cannot reach legacy cache readers |
-| One account reads another account's quota or error | `ProviderAccount` / `UsageCache`; display summaries are projections | `UsageCacheTests`, `UsageDataManagerTests` |
+| One account reads another account's quota or error | `ProviderAccount` / `UsageCache`; display summaries are projections | `UsageCacheTests`, `UsageDataManagerClaudeAccountTests`, `UsageDataManagerMultiAccountTests` |
 | Token/cost addition traps or poisons JSON | `TokenCount` / `SafeAccumulate` | `NumericSafetyTests`, `CostAccumulationSafetyTests`, `check-agent-invariants.sh` |
 | A provider is added without a drift witness | Exhaustive `ServiceType` switch over readable/mutated controls | `ProviderPayloadDriftTests`; required test job |
 | A provider or capability ships undocumented | README provider feature matrix against `ServiceType` declarations | `ProviderFeatureMatrixTests`; every "No" needs a reason |

@@ -7,7 +7,7 @@
 ## Drive
 
 ```sh
-swift test --filter 'ProviderPayloadDriftTests|QuotaReadingTests|UsageCacheTests|MetricsCodecTests|CachedMetricsContractTests|CachedMetricsReplicaContractTests|ProviderSnapshotTests|WidgetPresentationTests'
+swift test --filter 'ProviderPayloadDriftTests|QuotaReadingTests|UsageCacheTests|MetricsCodecTests|CachedMetricsContractTests|CachedMetricsReplicaContractTests|ProviderSnapshot|WidgetPresentation'
 ```
 
 Add the affected provider tests. Use synthetic fixtures for parser verification. `ProviderPayloadDriftTests` switches exhaustively over `ServiceType`: every provider needs a readable control and mutations that cannot produce a reading. Both xAI sources are covered.
