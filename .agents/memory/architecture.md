@@ -64,7 +64,7 @@ CLI `--json` is a separate version-1 DTO with ISO-8601 dates (`docs/cli-json-sch
 
 ## Observability
 
-`AppLog` (`os.Logger`) categories: app, usage, cost, network, storage. No crash reporting. No analytics.
+`AppLog` (`os.Logger`) categories: app, usage, cost, network, storage. No crash reporting service and no analytics. Local-only MetricKit diagnostics: see `decisions.md`.
 
 ## Risks that are still true
 
