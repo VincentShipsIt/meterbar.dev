@@ -32,7 +32,8 @@ jobs:
     needs: [test, lint]
     if: ${{ always() }}
     runs-on: macos-26-intel
-    timeout-minutes: 40
+    # Passing runs take 28-39 minutes on Intel, so 40 cancelled healthy builds.
+    timeout-minutes: 60
 
     steps:
       - name: Require tests and lint
