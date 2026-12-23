@@ -132,6 +132,20 @@ final class CursorLocalServiceTests: CursorLocalServiceTestCase {
         let metrics = CursorUsageParser.metrics(try decodeSummary(json))
         XCTAssertNil(metrics.weeklyLimit)
         XCTAssertTrue(metrics.additionalLimits.isEmpty)
+        XCTAssertEqual(metrics.requestsUsed, 50)
+    }
+
+    func testMapSummaryReportsABareCountOnlyWithoutAQuota() throws {
+        for (plan, expected) in [
+            (#"{ "used": 50, "limit": 500 }"#, nil),
+            (#"{ "used": 0 }"#, 0),
+            (#"{ "used": -5 }"#, nil),
+            (#"{ "limit": 500 }"#, nil),
+            (#"{ "used": 50, "autoPercentUsed": 1, "apiPercentUsed": 2 }"#, nil)
+        ] as [(String, Int?)] {
+            let summary = try decodeSummary(#"{ "individualUsage": { "plan": \#(plan) } }"#)
+            XCTAssertEqual(CursorUsageParser.metrics(summary).requestsUsed, expected, plan)
+        }
     }
 
     func testMapSummaryTreatsZeroQuotaFieldsAsAbsent() throws {

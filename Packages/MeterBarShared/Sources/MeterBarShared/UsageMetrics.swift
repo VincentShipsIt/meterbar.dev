@@ -59,6 +59,10 @@ public struct UsageMetrics: Codable, Identifiable, Sendable {
     /// Missing on older cached payloads; decodes as empty.
     public let additionalQuotaReadings: [QuotaReading]
     public var additionalLimits: [UsageLimit] { additionalQuotaReadings.compactMap { $0.window?.limit } }
+    /// Requests used this billing cycle when the provider reports no quota to
+    /// measure them against. A count alone has no percentage, so it is never a
+    /// `UsageLimit` and never counts toward status, blocking or routing.
+    public let requestsUsed: Int?
     public let lastUpdated: Date
     private let invalidQuotaWindows: Set<QuotaWindowID>
 
@@ -87,6 +91,7 @@ public struct UsageMetrics: Codable, Identifiable, Sendable {
         extraUsage: ExtraUsageStatus? = nil,
         resetCreditsAvailable: Int? = nil,
         additionalLimits: [UsageLimit] = [],
+        requestsUsed: Int? = nil,
         lastUpdated: Date = Date()
     ) {
         self.id = UUID()
@@ -104,6 +109,7 @@ public struct UsageMetrics: Codable, Identifiable, Sendable {
         self.additionalQuotaReadings = additionalLimits.enumerated().map { index, limit in
             QuotaReading(limit: limit, account: account, id: .additional(UInt(index)))
         }
+        self.requestsUsed = requestsUsed
         self.lastUpdated = lastUpdated
     }
 
@@ -117,6 +123,7 @@ public struct UsageMetrics: Codable, Identifiable, Sendable {
         extraUsage: ExtraUsageStatus?,
         resetCreditsAvailable: Int?,
         additionalQuotaReadings: [QuotaReading],
+        requestsUsed: Int?,
         lastUpdated: Date,
         invalidQuotaWindows: Set<QuotaWindowID>
     ) {
@@ -130,6 +137,7 @@ public struct UsageMetrics: Codable, Identifiable, Sendable {
         self.extraUsage = extraUsage
         self.resetCreditsAvailable = resetCreditsAvailable
         self.additionalQuotaReadings = additionalQuotaReadings
+        self.requestsUsed = requestsUsed
         self.lastUpdated = lastUpdated
     }
 
@@ -143,6 +151,7 @@ public struct UsageMetrics: Codable, Identifiable, Sendable {
         case extraUsage
         case resetCreditsAvailable
         case additionalLimits
+        case requestsUsed
         case lastUpdated
     }
 
@@ -164,6 +173,7 @@ public struct UsageMetrics: Codable, Identifiable, Sendable {
         additionalQuotaReadings = rawAdditional.enumerated().map { index, limit in
             QuotaReading(limit: limit, account: account, id: .additional(UInt(index)))
         }
+        requestsUsed = try container.decodeIfPresent(Int.self, forKey: .requestsUsed)
         invalidQuotaWindows = Self.invalidWindows(
             session: rawSessionLimit, weekly: rawWeeklyLimit, codeReview: rawCodeReviewLimit
         )
@@ -190,6 +200,7 @@ public struct UsageMetrics: Codable, Identifiable, Sendable {
         if !additionalLimits.isEmpty {
             try container.encode(additionalLimits, forKey: .additionalLimits)
         }
+        try container.encodeIfPresent(requestsUsed, forKey: .requestsUsed)
         try container.encode(lastUpdated, forKey: .lastUpdated)
     }
 
@@ -225,6 +236,7 @@ public struct UsageMetrics: Codable, Identifiable, Sendable {
             extraUsage: extraUsage,
             resetCreditsAvailable: count,
             additionalQuotaReadings: additionalQuotaReadings,
+            requestsUsed: requestsUsed,
             lastUpdated: lastUpdated,
             invalidQuotaWindows: invalidQuotaWindows
         )
@@ -243,6 +255,7 @@ public struct UsageMetrics: Codable, Identifiable, Sendable {
             extraUsage: status,
             resetCreditsAvailable: resetCreditsAvailable,
             additionalQuotaReadings: additionalQuotaReadings,
+            requestsUsed: requestsUsed,
             lastUpdated: lastUpdated,
             invalidQuotaWindows: invalidQuotaWindows
         )
@@ -281,5 +294,6 @@ public struct UsageMetrics: Codable, Identifiable, Sendable {
             || weeklyLimit != nil
             || codeReviewLimit != nil
             || !additionalLimits.isEmpty
+            || requestsUsed != nil
     }
 }

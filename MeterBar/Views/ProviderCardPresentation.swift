@@ -56,6 +56,18 @@ enum ProviderCardPresentation {
         snapshot.limits.filter { QuotaDonutContent(limit: $0) == nil }
     }
 
+    static func requestsUsedText(_ count: Int) -> String {
+        let requests = count == 1 ? "1 request" : "\(CreditQuantityFormat.grouped(Double(count))) requests"
+        return "\(requests) used, no quota limit reported"
+    }
+
+    /// The line under a card's gauges for a source that counted requests without
+    /// a quota: Grok's weekly gauge can sit beside Cursor's bare count.
+    static func requestsUsedNote(for snapshot: ProviderSnapshot) -> String? {
+        guard !snapshot.limits.isEmpty, let count = snapshot.requestsUsed else { return nil }
+        return "Cursor: \(requestsUsedText(count))"
+    }
+
     /// What an expanded card says in place of its gauges. Only xAI has copy for
     /// a finished reading without a limit; other providers' empty text asks the
     /// user to wait or log in.
@@ -77,6 +89,9 @@ enum ProviderCardPresentation {
             case .measured:
                 break
             }
+        }
+        if snapshot.limits.isEmpty, let requestsUsed = snapshot.requestsUsed {
+            return LocalizedUsageFormat.requestsUsed(requestsUsed)
         }
         return snapshot.band?.shortLabel ?? "Offline"
     }

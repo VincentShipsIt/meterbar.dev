@@ -116,6 +116,31 @@ final class ProviderSnapshotTests: ProviderSnapshotTestCase {
         XCTAssertEqual(ProviderSnapshotBuilder.snapshots(unread).map(ProviderCardPresentation.noLimitText), [nil])
     }
 
+    func testXAIRequestCountWithoutALimitIsShownAsACount() throws {
+        func snapshot(_ metrics: UsageMetrics) throws -> ProviderSnapshot {
+            var input = makeInput(metrics: [.xai: metrics], enabledServices: [.xai])
+            input.cursorHasAccess = true
+            return try XCTUnwrap(ProviderSnapshotBuilder.snapshots(input).first)
+        }
+
+        let countOnly = try snapshot(UsageMetrics(service: .xai, requestsUsed: 1_234))
+        let text = "1,234 requests used, no quota limit reported"
+        XCTAssertTrue(countOnly.limits.isEmpty)
+        XCTAssertEqual(ProviderCardPresentation.noLimitText(for: countOnly), text)
+        XCTAssertNil(ProviderCardPresentation.requestsUsedNote(for: countOnly))
+
+        let withGauge = try snapshot(UsageMetrics(
+            service: .xai,
+            weeklyLimit: UsageLimit(used: 10, total: 100, resetTime: nil),
+            requestsUsed: 1
+        ))
+        XCTAssertNil(ProviderCardPresentation.noLimitText(for: withGauge))
+        XCTAssertEqual(
+            ProviderCardPresentation.requestsUsedNote(for: withGauge),
+            "Cursor: 1 request used, no quota limit reported"
+        )
+    }
+
     // MARK: - Codex empty-state honesty (issue #304)
 
     /// A signed-in custom `CODEX_HOME` profile with no metrics yet is waiting on

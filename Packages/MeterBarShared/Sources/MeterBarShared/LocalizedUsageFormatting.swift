@@ -70,6 +70,20 @@ public enum LocalizedUsageFormat {
         )
     }
 
+    public static func requestsUsed(
+        _ count: Int,
+        bundle: Bundle = .main,
+        locale: Locale = .current
+    ) -> String {
+        String(
+            localized: "quota.requests_used",
+            defaultValue: "\(CreditQuantityFormat.grouped(Double(count))) used",
+            bundle: bundle,
+            locale: locale,
+            comment: "Number of requests used when the provider reports no limit."
+        )
+    }
+
     public static func amountSpent(
         _ amount: String,
         bundle: Bundle = .main,

@@ -189,4 +189,19 @@ final class XAIUsageMergerTests: XCTestCase {
         XCTAssertEqual(merged?.weeklyLimit?.used, 30)
         XCTAssertEqual(merged?.additionalLimits, [monthly])
     }
+
+    func testCursorRequestCountSurvivesTheMergeWithoutAgeingGrokQuota() {
+        let old = Date(timeIntervalSince1970: 1_000)
+        let new = Date(timeIntervalSince1970: 10_000)
+        let cursor = UsageMetrics(service: .xai, requestsUsed: 50, lastUpdated: old)
+
+        let withQuota = XAIUsageMerger.merge(
+            grok: UsageMetrics(service: .xai, weeklyLimit: weekly(10), lastUpdated: new), cursor: cursor
+        )
+        XCTAssertEqual(withQuota?.requestsUsed, 50)
+        XCTAssertEqual(withQuota?.lastUpdated, new)
+
+        let countOnly = XAIUsageMerger.merge(grok: UsageMetrics(service: .xai, lastUpdated: new), cursor: cursor)
+        XCTAssertEqual(countOnly?.lastUpdated, old, "The date describes the count on screen")
+    }
 }

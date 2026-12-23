@@ -253,4 +253,11 @@ final class CLIUsageTextReportTests: XCTestCase {
     private func render(_ service: ServiceType, metric: UsageMetrics) -> String {
         CLIUsageTextReport.lines(for: [service: metric]).joined(separator: "\n")
     }
+
+    func testRequestCountWithoutAQuotaPrintsNoBar() {
+        let text = render(.xai, metric: UsageMetrics(service: .xai, requestsUsed: 1_234, lastUpdated: referenceDate))
+
+        XCTAssertTrue(text.contains("Requests: 1,234 used (no limit reported)"), text)
+        XCTAssertFalse(text.contains("["), text)
+    }
 }
