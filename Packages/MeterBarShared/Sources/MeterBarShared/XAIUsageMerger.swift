@@ -60,6 +60,13 @@ public enum XAIUsageMerger {
         if !grok.additionalLimits.isEmpty { observedAt.append(grok.lastUpdated) }
         if !cursor.additionalLimits.isEmpty || !demoted.isEmpty { observedAt.append(cursor.lastUpdated) }
 
+        // Not a quota, so an old count never makes fresh quota readings look
+        // stale. On its own, it is what the freshness date describes.
+        let requestsUsed = cursor.requestsUsed ?? grok.requestsUsed
+        if observedAt.isEmpty, requestsUsed != nil {
+            observedAt.append(cursor.requestsUsed != nil ? cursor.lastUpdated : grok.lastUpdated)
+        }
+
         return UsageMetrics(
             service: .xai,
             sessionLimit: session,
@@ -69,6 +76,7 @@ public enum XAIUsageMerger {
             extraUsage: grok.extraUsage ?? cursor.extraUsage,
             resetCreditsAvailable: grok.resetCreditsAvailable ?? cursor.resetCreditsAvailable,
             additionalLimits: additional,
+            requestsUsed: requestsUsed,
             lastUpdated: observedAt.min() ?? max(grok.lastUpdated, cursor.lastUpdated)
         )
     }

@@ -543,4 +543,29 @@ final class WidgetPresentationTests: WidgetPresentationTestCase {
         let row = try XCTUnwrap(result.rows.first)
         XCTAssertEqual(row.summaryText, "$0.00 left")
     }
+
+    func testRequestCountWithoutAQuotaShowsTheNumberAndNoBar() throws {
+        let counted = UsageMetrics(service: .xai, requestsUsed: 1_234, lastUpdated: now)
+        let row = try XCTUnwrap(presentation(metrics: [.xai: counted]).rows.first)
+        XCTAssertEqual(row.summaryText, "1,234 used")
+        XCTAssertEqual(row.quotaTitle, "Monthly")
+        XCTAssertEqual(row.health, .healthy)
+        XCTAssertFalse(row.drawsDepletingBar)
+        XCTAssertNil(row.progressValue)
+        XCTAssertNil(row.usageStatus)
+        XCTAssertEqual(
+            WidgetBurnDownPlanner.makePresentation(
+                metrics: [.xai: counted], accountMetrics: [], preferences: .defaults, family: .large, now: now
+            ).emptyState,
+            .unavailable
+        )
+
+        let measured = UsageMetrics(
+            service: .xai,
+            weeklyLimit: UsageLimit(used: 10, total: 100, resetTime: nil),
+            requestsUsed: 1_234,
+            lastUpdated: now
+        )
+        XCTAssertEqual(presentation(metrics: [.xai: measured]).rows.map(\.requestsUsed), [nil])
+    }
 }
