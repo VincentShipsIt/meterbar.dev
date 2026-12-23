@@ -209,13 +209,14 @@ extension ProviderReadinessEvaluator {
     public static func grok(_ input: GrokReadinessInput) -> ProviderReadiness {
         let failure = input.refreshError.flatMap(GrokRefreshFailure.init(message:))
         return ProviderReadiness(
-            provider: .xai,
+            identity: .provider(.xai),
             checks: [
                 grokInstalledCheck(input, failure: failure),
                 grokAuthCheck(input, failure: failure),
                 grokDataCheck(input, failure: failure),
                 refreshCheck(input.refreshError, recovery: failure?.recovery)
-            ]
+            ],
+            neverSetUp: !input.isCLIInstalled && input.brokenCLILink == nil && !input.authFileExists
         )
     }
 

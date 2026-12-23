@@ -56,6 +56,7 @@ nonisolated public enum ProviderReadinessInspector {
         grokAccounts: [GrokAccount]? = nil,
         grokIsCLIInstalled: Bool? = nil,
         grokAuthProbe: ((GrokAccount) -> (exists: Bool, readable: Bool))? = nil,
+        cursorDatabase: CursorDatabaseProbe? = nil,
         openRouterAccounts: [OpenRouterAccount]? = nil,
         parseHealth: [ServiceType: ProviderParseHealthRecord]? = nil,
         cachedMetrics: [ServiceType: UsageMetrics]? = nil,
@@ -109,7 +110,9 @@ nonisolated public enum ProviderReadinessInspector {
                     authProbe: codexAuthProbe
                 )
             },
-            cursorReport: { error, date in [cursorReport(refreshError: error, now: date)] },
+            cursorReport: { error, date in
+                [cursorReport(refreshError: error, database: cursorDatabase, now: date)]
+            },
             openRouterReport: { error, _ in
                 openRouterReports(
                     refreshError: error,
@@ -135,13 +138,13 @@ nonisolated public enum ProviderReadinessInspector {
                 [antigravityReport(refreshError: error, hasUsage: metrics[.antigravity] != nil)]
             }
         )
-        return decorate(
+        return leavingOutUnusedXAISource(decorate(
             baseReports,
             health: health,
             metrics: metrics,
             accountMetrics: mergedClaudeMetrics.merging(snapshotsByID) { incoming, _ in incoming },
             now: now
-        )
+        ))
     }
 
     /// Injectable routing seam used to prove that disabled providers perform no
@@ -189,8 +192,8 @@ nonisolated public enum ProviderReadinessInspector {
             case .openRouter:
                 return openRouterReport(refreshErrors[provider], now)
             case .xai:
-                // One provider, two sources: the Grok CLI profiles and the
-                // Cursor subscription each keep their own readiness rows.
+                // Two sources; `leavingOutUnusedXAISource` picks between them once
+                // the recorded refresh outcomes are known.
                 return grokReport(refreshErrors[provider], now) + cursorReport(refreshErrors[provider], now)
             case .kimiCode:
                 return kimiCodeReport(refreshErrors[provider], now)
@@ -206,6 +209,25 @@ nonisolated public enum ProviderReadinessInspector {
                 return antigravityReport(refreshErrors[provider], now)
             }
         }
+    }
+
+    /// One provider, two sources: the Grok CLI profiles and the Cursor
+    /// subscription each keep their own readiness rows. One working source is
+    /// enough, as on the xAI card, so a source that was never set up is left out
+    /// while the other one works. A source that broke always stays.
+    static func leavingOutUnusedXAISource(_ reports: [ProviderReadiness]) -> [ProviderReadiness] {
+        let sources = reports.filter { $0.provider == .xai }
+        let cursor = sources.filter { $0.identity == .cursorSubscription }
+        let grok = sources.filter { $0.identity != .cursorSubscription }
+        func works(_ report: ProviderReadiness) -> Bool { report.overall != .fail }
+
+        if grok.allSatisfy(\.neverSetUp), cursor.contains(where: works) {
+            return reports.filter { $0.provider != .xai || $0.identity == .cursorSubscription }
+        }
+        if cursor.allSatisfy(\.neverSetUp), grok.contains(where: works) {
+            return reports.filter { $0.identity != .cursorSubscription }
+        }
+        return reports
     }
 
     // MARK: - Per-provider gathering
@@ -385,12 +407,17 @@ nonisolated public enum ProviderReadinessInspector {
             .withIdentity(.account(.codexCli, id: account.id, name: account.name))
     }
 
-    static func cursorReport(refreshError: ServiceError? = nil, now: Date = Date()) -> ProviderReadiness {
-        let probe = CursorLocalService.shared.probeReadinessDatabase()
+    static func cursorReport(
+        refreshError: ServiceError? = nil,
+        database: CursorDatabaseProbe? = nil,
+        now: Date = Date()
+    ) -> ProviderReadiness {
+        let probe = database ?? CursorLocalService.shared.probeReadinessDatabase()
         let input = CursorReadinessInput(
             isInstalled: probe != .notFound || cursorAppPresent(),
             database: probe,
             refreshError: sanitize(refreshError),
+            isAppProcess: ProviderEnablement.isAppProcess,
             now: now
         )
         return ProviderReadinessEvaluator.cursor(input)
@@ -624,7 +651,8 @@ nonisolated public enum ProviderReadinessInspector {
                             detail: "No enabled \(provider.displayName) profiles.",
                             recovery: "Enable a profile in MeterBar Settings."
                         ),
-                    ]
+                    ],
+                    neverSetUp: true
                 ),
             ]
         }
@@ -668,7 +696,11 @@ nonisolated public enum ProviderReadinessInspector {
                 siblings.compactMap { $0.check(ReadinessCheckID.parseHealth) }
             )
             let withoutParse = report.checks.filter { $0.id != ReadinessCheckID.parseHealth }
-            return ProviderReadiness(identity: report.identity, checks: withoutParse + [parseHealth])
+            return ProviderReadiness(
+                identity: report.identity,
+                checks: withoutParse + [parseHealth],
+                neverSetUp: report.neverSetUp
+            )
         }
     }
 
@@ -689,7 +721,8 @@ nonisolated public enum ProviderReadinessInspector {
                         metrics: accountMetric,
                         now: now
                     ),
-                ]
+                ],
+                neverSetUp: report.neverSetUp
             )
         }
 
@@ -701,7 +734,8 @@ nonisolated public enum ProviderReadinessInspector {
                 report.checks,
                 record: record,
                 metrics: providerMetrics
-            ) + [parseHealthCheck(record, metrics: providerMetrics, now: now)]
+            ) + [parseHealthCheck(record, metrics: providerMetrics, now: now)],
+            neverSetUp: report.neverSetUp
         )
     }
 

@@ -225,7 +225,7 @@ public enum ProviderReadinessEvaluator {
             recovery: input.isInstalled ? nil : "Install Cursor and sign in."
         )
 
-        let auth = cursorAuthCheck(input.database)
+        let auth = cursorAuthCheck(input.database, isAppProcess: input.isAppProcess)
 
         let dataReadable = input.database != .notFound && input.database != .unreadable
         let data = ReadinessCheck(
@@ -241,11 +241,13 @@ public enum ProviderReadinessEvaluator {
         // ones under xAI; the name keeps the two apart in titles and ids.
         return ProviderReadiness(
             identity: .cursorSubscription,
-            checks: [installed, auth, data, refreshCheck(input.refreshError)]
+            checks: [installed, auth, data, refreshCheck(input.refreshError)],
+            // MeterBar only refreshes a Cursor it could read, so an error means it was used.
+            neverSetUp: (input.database == .notFound || input.database == .missingToken) && input.refreshError == nil
         )
     }
 
-    private static func cursorAuthCheck(_ probe: CursorDatabaseProbe) -> ReadinessCheck {
+    private static func cursorAuthCheck(_ probe: CursorDatabaseProbe, isAppProcess: Bool) -> ReadinessCheck {
         let title = "Signed in"
         switch probe {
         case .tokenPresent:
@@ -274,6 +276,15 @@ public enum ProviderReadinessEvaluator {
                 detail: "Cursor's local database could not be read.",
                 recovery: "Check access to Cursor's local database, then rescan. "
                     + "If the problem persists, restart Cursor."
+            )
+        case .needsKeychainAccess where !isAppProcess:
+            return ReadinessCheck(
+                id: ReadinessCheckID.auth,
+                title: title,
+                level: .warn,
+                detail: "This command cannot read Cursor's encrypted sign-in. The MeterBar app has its own "
+                    + "Keychain access.",
+                recovery: "Check the Cursor connection in the app's xAI settings."
             )
         case .needsKeychainAccess:
             return ReadinessCheck(
