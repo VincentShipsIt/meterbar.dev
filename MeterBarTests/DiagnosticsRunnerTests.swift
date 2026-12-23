@@ -9,8 +9,7 @@ final class DiagnosticsRunnerTests: XCTestCase {
             claudeError: .apiError("x"),
             codexError: nil,
             cursorError: nil,
-            openRouterError: nil,
-            grokError: nil
+            openRouterError: nil
         )
 
         XCTAssertNotNil(result[.claudeCode])
@@ -22,8 +21,7 @@ final class DiagnosticsRunnerTests: XCTestCase {
             claudeError: .apiError("claude"),
             codexError: .apiError("codex"),
             cursorError: nil,
-            openRouterError: nil,
-            grokError: nil
+            openRouterError: nil
         )
 
         XCTAssertNil(result[.claudeCode])
@@ -36,8 +34,7 @@ final class DiagnosticsRunnerTests: XCTestCase {
             claudeError: nil,
             codexError: nil,
             cursorError: nil,
-            openRouterError: nil,
-            grokError: nil
+            openRouterError: nil
         )
 
         XCTAssertTrue(result.isEmpty)
@@ -72,8 +69,7 @@ final class DiagnosticsRunnerTests: XCTestCase {
             claudeError: nil,
             codexError: .apiError("codex"),
             cursorError: .apiError("cursor"),
-            openRouterError: .apiError("openrouter"),
-            grokError: .apiError("grok")
+            openRouterError: .apiError("openrouter")
         )
 
         XCTAssertNotNil(result[.codexCli])

@@ -26,7 +26,6 @@ enum DiagnosticsRunner {
         codexError: ServiceError?,
         cursorError: ServiceError?,
         openRouterError: ServiceError?,
-        grokError: ServiceError?,
         kimiCodeError: ServiceError? = nil,
         zaiCodingPlanError: ServiceError? = nil,
         githubCopilotError: ServiceError? = nil,
@@ -44,10 +43,10 @@ enum DiagnosticsRunner {
         if let openRouterError {
             result[.openRouter] = openRouterError
         }
-        // One xAI provider with two sources (Grok CLI and Cursor); the
-        // Grok CLI failure leads because it carries the profile detail.
-        if let xaiError = grokError ?? cursorError {
-            result[.xai] = xaiError
+        // Cursor only. Grok's failures are per profile, in `accountRefreshErrors`;
+        // here they would be reported as Cursor's.
+        if let cursorError {
+            result[.xai] = cursorError
         }
         if let kimiCodeError {
             result[.kimiCode] = kimiCodeError

@@ -337,7 +337,7 @@ final class ProviderReadinessInspectorTests: XCTestCase {
             ))]
         }
         func names(_ grok: [ProviderReadiness], _ cursor: [ProviderReadiness]) -> [String?] {
-            ProviderReadinessInspector.xaiReports(grok: grok, cursor: cursor).map(\.identity.accountName)
+            ProviderReadinessInspector.leavingOutUnusedXAISource(grok + cursor).map(\.identity.accountName)
         }
         let noGrok = grok(installed: false, login: (false, false))
         let workingGrok = grok(installed: true, login: (true, true))
@@ -373,6 +373,38 @@ final class ProviderReadinessInspectorTests: XCTestCase {
         XCTAssertEqual(names(grok(installed: true, login: (false, false)), cursor(.tokenPresent)), ["Grok", "Cursor"])
         XCTAssertEqual(names(brokenLinkGrok, cursor(.tokenPresent)), ["Grok", "Cursor"])
         XCTAssertEqual(names(workingGrok, cursor(.unreadable)), ["Grok", "Cursor"])
+        XCTAssertEqual(
+            names(workingGrok, cursor(.missingToken, refreshError: "Not authenticated")), ["Grok", "Cursor"]
+        )
+    }
+
+    /// The recorded refresh outcome decides whether Cursor works, not only its sign-in.
+    func testRecordedRefreshFailureKeepsTheUnusedGrokRow() {
+        let now = Date(timeIntervalSince1970: 40_000)
+        func names(shapeMismatch: Bool) -> [String?] {
+            ProviderReadinessInspector.reports(
+                providers: [.xai],
+                now: now,
+                grokAccounts: [GrokAccount(id: GrokAccount.defaultID, name: "Grok", homeDirectory: nil)],
+                grokIsCLIInstalled: false,
+                grokAuthProbe: { _ in (false, false) },
+                cursorDatabase: .tokenPresent,
+                parseHealth: [
+                    .xai: ProviderParseHealthRecord(
+                        provider: .xai,
+                        lastSuccess: now.addingTimeInterval(-60),
+                        lastAttempt: now,
+                        consecutiveFailures: shapeMismatch ? 1 : 0,
+                        lastFailureWasShapeMismatch: shapeMismatch
+                    )
+                ],
+                cachedMetrics: [:],
+                cachedAccountMetrics: []
+            ).map(\.identity.accountName)
+        }
+
+        XCTAssertEqual(names(shapeMismatch: false), ["Cursor"])
+        XCTAssertEqual(names(shapeMismatch: true), ["Grok", "Cursor"])
     }
 
     func testUnrelatedProvidersAreNotProbedWhenFiltered() {

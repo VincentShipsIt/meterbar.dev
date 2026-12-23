@@ -242,7 +242,8 @@ public enum ProviderReadinessEvaluator {
         return ProviderReadiness(
             identity: .cursorSubscription,
             checks: [installed, auth, data, refreshCheck(input.refreshError)],
-            neverSetUp: input.database == .notFound || input.database == .missingToken
+            // MeterBar only refreshes a Cursor it could read, so an error means it was used.
+            neverSetUp: (input.database == .notFound || input.database == .missingToken) && input.refreshError == nil
         )
     }
 

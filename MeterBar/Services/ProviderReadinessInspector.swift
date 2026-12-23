@@ -138,13 +138,13 @@ nonisolated public enum ProviderReadinessInspector {
                 [antigravityReport(refreshError: error, hasUsage: metrics[.antigravity] != nil)]
             }
         )
-        return decorate(
+        return leavingOutUnusedXAISource(decorate(
             baseReports,
             health: health,
             metrics: metrics,
             accountMetrics: mergedClaudeMetrics.merging(snapshotsByID) { incoming, _ in incoming },
             now: now
-        )
+        ))
     }
 
     /// Injectable routing seam used to prove that disabled providers perform no
@@ -192,10 +192,9 @@ nonisolated public enum ProviderReadinessInspector {
             case .openRouter:
                 return openRouterReport(refreshErrors[provider], now)
             case .xai:
-                return xaiReports(
-                    grok: grokReport(refreshErrors[provider], now),
-                    cursor: cursorReport(refreshErrors[provider], now)
-                )
+                // Two sources; `leavingOutUnusedXAISource` picks between them once
+                // the recorded refresh outcomes are known.
+                return grokReport(refreshErrors[provider], now) + cursorReport(refreshErrors[provider], now)
             case .kimiCode:
                 return kimiCodeReport(refreshErrors[provider], now)
             case .zaiCodingPlan:
@@ -216,12 +215,19 @@ nonisolated public enum ProviderReadinessInspector {
     /// subscription each keep their own readiness rows. One working source is
     /// enough, as on the xAI card, so a source that was never set up is left out
     /// while the other one works. A source that broke always stays.
-    static func xaiReports(grok: [ProviderReadiness], cursor: [ProviderReadiness]) -> [ProviderReadiness] {
+    static func leavingOutUnusedXAISource(_ reports: [ProviderReadiness]) -> [ProviderReadiness] {
+        let sources = reports.filter { $0.provider == .xai }
+        let cursor = sources.filter { $0.identity == .cursorSubscription }
+        let grok = sources.filter { $0.identity != .cursorSubscription }
         func works(_ report: ProviderReadiness) -> Bool { report.overall != .fail }
 
-        if grok.allSatisfy(\.neverSetUp), cursor.contains(where: works) { return cursor }
-        if cursor.allSatisfy(\.neverSetUp), grok.contains(where: works) { return grok }
-        return grok + cursor
+        if grok.allSatisfy(\.neverSetUp), cursor.contains(where: works) {
+            return reports.filter { $0.provider != .xai || $0.identity == .cursorSubscription }
+        }
+        if cursor.allSatisfy(\.neverSetUp), grok.contains(where: works) {
+            return reports.filter { $0.identity != .cursorSubscription }
+        }
+        return reports
     }
 
     // MARK: - Per-provider gathering
@@ -690,7 +696,11 @@ nonisolated public enum ProviderReadinessInspector {
                 siblings.compactMap { $0.check(ReadinessCheckID.parseHealth) }
             )
             let withoutParse = report.checks.filter { $0.id != ReadinessCheckID.parseHealth }
-            return ProviderReadiness(identity: report.identity, checks: withoutParse + [parseHealth])
+            return ProviderReadiness(
+                identity: report.identity,
+                checks: withoutParse + [parseHealth],
+                neverSetUp: report.neverSetUp
+            )
         }
     }
 
@@ -711,7 +721,8 @@ nonisolated public enum ProviderReadinessInspector {
                         metrics: accountMetric,
                         now: now
                     ),
-                ]
+                ],
+                neverSetUp: report.neverSetUp
             )
         }
 
@@ -723,7 +734,8 @@ nonisolated public enum ProviderReadinessInspector {
                 report.checks,
                 record: record,
                 metrics: providerMetrics
-            ) + [parseHealthCheck(record, metrics: providerMetrics, now: now)]
+            ) + [parseHealthCheck(record, metrics: providerMetrics, now: now)],
+            neverSetUp: report.neverSetUp
         )
     }
 

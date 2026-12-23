@@ -486,7 +486,6 @@ final class ProviderCapabilitiesTests: XCTestCase {
             codexError: .apiError("codex"),
             cursorError: .apiError("cursor"),
             openRouterError: .apiError("openrouter"),
-            grokError: .apiError("grok"),
             kimiCodeError: .apiError("kimi"),
             zaiCodingPlanError: .apiError("zai"),
             githubCopilotError: .apiError("copilot"),
