@@ -859,4 +859,23 @@ final class ProviderReadinessTests: XCTestCase {
         XCTAssertTrue(installed?.detail.contains("usual install directories") == true)
     }
 
+    /// "Install it" is wrong advice for a CLI that is installed and lost its binary.
+    func testGrokBrokenLinkIsReportedAsABrokenInstall() {
+        let readiness = ProviderReadinessEvaluator.grok(
+            GrokReadinessInput(
+                isCLIInstalled: false,
+                brokenCLILink: "~/.grok/bin/grok",
+                authFileExists: true,
+                authFileReadable: true
+            )
+        )
+        let installed = readiness.checks.first { $0.id == ReadinessCheckID.installed }
+
+        XCTAssertEqual(installed?.level, .fail)
+        XCTAssertEqual(
+            installed?.detail,
+            "The Grok Build install is broken: ~/.grok/bin/grok points to a file that no longer exists."
+        )
+        XCTAssertEqual(installed?.recovery, "Reinstall Grok Build.")
+    }
 }

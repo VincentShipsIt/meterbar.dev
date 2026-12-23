@@ -116,6 +116,26 @@ nonisolated enum CLIBinaryLocator {
         return resolvedPath
     }
 
+    /// Where `command` is installed as a link whose target is gone, or nil.
+    ///
+    /// Installers link the command to a versioned file kept elsewhere. When that
+    /// file is deleted, `resolve` finds nothing, yet "not installed" would send
+    /// the user looking for the wrong problem.
+    static func brokenLink(
+        command: String,
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        home: String = ServiceSupport.realHomeDirectory(),
+        fileManager: FileManager = .default
+    ) -> String? {
+        augmentedPATH(environment: environment, home: home)
+            .split(separator: ":")
+            .map { "\($0)/\(command)" }
+            .first {
+                (try? fileManager.destinationOfSymbolicLink(atPath: $0)) != nil
+                    && !fileManager.fileExists(atPath: $0)
+            }
+    }
+
     /// Classifies a resolved executable by exact, normalized parent-directory
     /// equality. Substring matching would incorrectly trust paths such as
     /// `/tmp/opt/homebrew/bin`, while raw comparison would flag harmless `//`

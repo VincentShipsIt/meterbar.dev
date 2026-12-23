@@ -187,6 +187,32 @@ final class CLIBinaryLocatorTests: XCTestCase {
         XCTAssertEqual(resolved, "/Users/tester/.local/bin/agy")
     }
 
+    /// Grok's installer links `~/.grok/bin/grok` to a versioned download. With
+    /// that download deleted, the command is broken rather than missing.
+    func testBrokenLinkNamesACommandWhoseTargetIsGone() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let bin = home.appendingPathComponent(".grok/bin")
+        let downloads = home.appendingPathComponent(".grok/downloads")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
+        let link = bin.appendingPathComponent("grok")
+        func brokenLink() -> String? {
+            CLIBinaryLocator.brokenLink(command: "grok", environment: ["PATH": "/usr/bin"], home: home.path)
+        }
+
+        XCTAssertNil(brokenLink(), "Not installed at all")
+
+        try FileManager.default.createSymbolicLink(
+            atPath: link.path,
+            withDestinationPath: "../downloads/grok-1.0.104"
+        )
+        XCTAssertEqual(brokenLink(), link.path)
+
+        try Data("binary".utf8).write(to: downloads.appendingPathComponent("grok-1.0.104"))
+        XCTAssertNil(brokenLink(), "The link works")
+    }
+
     func testUnexpectedResolutionNoticeIsDeduplicatedByCommandAndPath() {
         let fileManager = StubExecutableFileManager(executablePaths: ["/tmp/evil/claude"])
         let arguments = (
