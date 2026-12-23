@@ -1,0 +1,93 @@
+name: Model pricing check
+
+# Compares the bundled model prices with LiteLLM's public list and opens a pull
+# request when they differ or have not been checked for a while. It never pushes
+# to master and never merges: installed apps fetch the bundled file from there,
+# so a person checks every rate against the provider's own page first.
+on:
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: model-pricing-check
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    name: Compare model prices
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      BASE_BRANCH: master
+      BRANCH_PREFIX: automation/model-pricing-
+      PRICE_FILE: Packages/MeterBarShared/Sources/MeterBarShared/Resources/model-pricing.json
+      PRICE_LIST_URL: https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json
+    steps:
+      - name: Checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          ref: master
+          persist-credentials: false
+
+      - name: Download the public price list
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/price-list"
+          curl -fsSL --proto '=https' --connect-timeout 15 --max-time 120 --retry 3 \
+            --max-filesize 20000000 \
+            -o "$RUNNER_TEMP/price-list/prices.json" "$PRICE_LIST_URL"
+
+      - name: Compare
+        run: |
+          set -euo pipefail
+          python3 -I scripts/compare-model-pricing.py "$RUNNER_TEMP/price-list/prices.json" \
+            --write --report "$RUNNER_TEMP/report.md"
+          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open a pull request for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- "$PRICE_FILE"; then
+            echo "Bundled prices match and were checked recently."
+            exit 0
+          fi
+
+          # One proposal at a time. A person may have edited the open one.
+          open=$(gh pr list --state open --base "$BASE_BRANCH" --limit 200 --json headRefName \
+            --jq "[.[] | select(.headRefName | startswith(\"$BRANCH_PREFIX\"))] | length")
+          if [ "$open" -ne 0 ]; then
+            echo "A pricing pull request is already open."
+            exit 0
+          fi
+
+          branch="${BRANCH_PREFIX}$(date -u +%Y-%m-%d)-${GITHUB_RUN_ID}"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$branch"
+          git add -- "$PRICE_FILE"
+          git commit -m 'chore(pricing): review model price changes'
+          gh auth setup-git
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --base "$BASE_BRANCH" --head "$branch" \
+            --title 'chore(pricing): review model price changes' \
+            --body-file "$RUNNER_TEMP/report.md"
+
+  report:
+    needs: [compare]
+    if: ${{ !cancelled() && github.event_name == 'schedule' }}
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/_report-scheduled-failure.yml
+    with:
+      check_name: Model pricing check
+      outcome: ${{ needs.compare.result }}

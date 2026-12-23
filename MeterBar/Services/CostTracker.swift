@@ -10,7 +10,10 @@ import os
 /// the per-provider log reads, `CostSummaryBuilder` for folding both windows
 /// into a `CostSummary`.
 class CostTracker: ObservableObject {
-    static let shared = CostTracker(demoMode: DemoMode.isActive)
+    static let shared = CostTracker(
+        demoMode: DemoMode.isActive,
+        refreshPrices: { await ModelPriceStore.shared.refreshIfDue(unless: $0) }
+    )
 
     @Published var costSummary: CostSummary?
     @Published var isScanning: Bool = false
@@ -31,9 +34,10 @@ class CostTracker: ObservableObject {
     /// honest place in `costs[]`: Cursor's request counter.
     @Published private(set) var usageLedger = ProviderUsageLedger()
 
-    /// `false` while `costSummary` is a cached one priced by an older table.
-    /// Only a complete scan sets it back.
-    private var pricingIsCurrent = true
+    /// What priced the last completed scan. Differs from `.current` when an
+    /// older table priced a cached summary, or when new prices arrived since.
+    /// Only a complete scan moves it.
+    private(set) var pricedBy = CostPricingStamp.current
     /// The summary from the last scan that ran to the end, which a provider with
     /// unreadable logs falls back to. Not `costSummary`: that also holds the
     /// partial results of a scan still in progress.
@@ -46,13 +50,20 @@ class CostTracker: ObservableObject {
     /// on `DemoMode.isActive`.
     private let demoMode: Bool
 
+    /// Looks for newer model prices before a scan, at most once a day. Starts
+    /// no download while the closure it is given answers `true`.
+    typealias PriceRefresh = (_ isScanning: @escaping @MainActor () -> Bool) async -> Void
+    private let refreshPrices: PriceRefresh
+
     /// True while either a manual scan or a background missing-day backfill runs.
     var isRefreshInProgress: Bool {
         isScanning || isRefreshingMissingDays
     }
 
-    init(demoMode: Bool = false) {
+    /// Without `refreshPrices`, scans use the prices already loaded.
+    init(demoMode: Bool = false, refreshPrices: @escaping PriceRefresh = { _ in }) {
         self.demoMode = demoMode
+        self.refreshPrices = refreshPrices
         guard !demoMode else {
             // Publish the synthetic fixture; never read the real cache or scan
             // real CLI logs. Real cost data on disk is left untouched.
@@ -103,10 +114,13 @@ class CostTracker: ObservableObject {
         }
         guard shouldStart else { return .skipped }
 
+        // This scan has not read a price yet, so it does not count as running.
+        await refreshPrices { false }
+        let pricedBy = CostPricingStamp.current
         let scan = await makeCostSummary(days: days)
 
         return await MainActor.run {
-            apply(scan)
+            apply(scan, pricedBy: pricedBy)
             isScanning = false
             scanProgress = nil
             return scan?.isComplete == true ? .completed : .partial
@@ -146,12 +160,13 @@ class CostTracker: ObservableObject {
     func refreshMissingDaysInBackground(days: Int = CostWindow.scanWindowDays) async {
         guard !demoMode else { return }
 
+        await refreshPrices { self.isRefreshInProgress }
         guard let snapshot = await MainActor.run(body: { () -> BackgroundRefreshSnapshot? in
             guard !isRefreshInProgress else { return nil }
             return BackgroundRefreshSnapshot(
                 summary: costSummary,
                 scanDate: lastScanDate,
-                pricingIsCurrent: pricingIsCurrent,
+                pricingIsCurrent: self.pricedBy == .current,
                 enabledServices: providerVisibilityStore.enabledServices,
                 // Captured here, on the main actor that owns both stores, so the
                 // probe below never reads them from the scan queue. Every
@@ -208,10 +223,11 @@ class CostTracker: ObservableObject {
         }
         guard shouldStart else { return }
 
+        let pricedBy = CostPricingStamp.current
         let scan = await makeCostSummary(days: days)
 
         await MainActor.run {
-            apply(scan)
+            apply(scan, pricedBy: pricedBy)
             isRefreshingMissingDays = false
             scanProgress = nil
         }
@@ -327,14 +343,17 @@ class CostTracker: ObservableObject {
     ///
     /// `nil` means no slice completed at all, so there is nothing to publish and
     /// nothing has been learned.
+    ///
+    /// `pricedBy` is read before the scan starts, so a scan that new prices
+    /// overtook counts as out of date and runs again.
     @MainActor
-    func apply(_ scan: CostSummaryBuilder.CostSummaryScan?) {
+    func apply(_ scan: CostSummaryBuilder.CostSummaryScan?, pricedBy: CostPricingStamp = .current) {
         guard let scan else { return }
         costSummary = scan.summary
         guard scan.isComplete else { return }
         lastCompletedSummary = scan.summary
         lastScanDate = Date()
-        pricingIsCurrent = true
+        self.pricedBy = pricedBy
         saveCachedSummary()
     }
 
@@ -531,7 +550,7 @@ class CostTracker: ObservableObject {
         costSummary = cache.summary
         lastCompletedSummary = cache.summary
         lastScanDate = cache.lastScanDate
-        pricingIsCurrent = cache.pricingIsCurrent
+        pricedBy = cache.pricedBy
     }
 
     private func saveCachedSummary() {
@@ -539,7 +558,11 @@ class CostTracker: ObservableObject {
         guard let costSummary, let lastScanDate else { return }
 
         do {
-            try CostSummaryStore.save(CostSummaryCache(summary: costSummary, lastScanDate: lastScanDate))
+            try CostSummaryStore.save(CostSummaryCache(
+                summary: costSummary,
+                lastScanDate: lastScanDate,
+                pricedBy: pricedBy
+            ))
         } catch {
             AppLog.cost.error(
                 """

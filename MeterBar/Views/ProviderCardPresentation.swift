@@ -56,6 +56,14 @@ enum ProviderCardPresentation {
         snapshot.limits.filter { QuotaDonutContent(limit: $0) == nil }
     }
 
+    /// What an expanded card says in place of its gauges. Only xAI has copy for
+    /// a finished reading without a limit; other providers' empty text asks the
+    /// user to wait or log in.
+    static func noLimitText(for snapshot: ProviderSnapshot) -> String? {
+        guard snapshot.service == .xai, snapshot.hasMetrics, snapshot.limits.isEmpty else { return nil }
+        return snapshot.emptyDetail
+    }
+
     static func statusText(for snapshot: ProviderSnapshot) -> String {
         if let setup = setupStatusText(for: snapshot) { return setup }
         if let notice = snapshot.authNotice { return notice.shortLabel }

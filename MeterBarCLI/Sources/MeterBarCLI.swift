@@ -225,6 +225,7 @@ struct Cost: ParsableCommand {
         // CLI scanner diverged from the app (no event dedup, one scan root,
         // file-mtime-only cutoff, hardcoded Sonnet pricing) so `meterbar cost`
         // and the app's Usage tab showed different numbers for the same logs.
+        ModelPriceCache.applicationSupport?.activate()
         guard let cache = CostSummaryStore.load() else {
             if json {
                 try emitJSON(CLIJSONErrorResponse(

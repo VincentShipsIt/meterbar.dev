@@ -56,6 +56,23 @@ final class CostTrackerTests: XCTestCase {
         XCTAssertFalse(outcome.isAuthoritative)
     }
 
+    /// New prices must not arrive while a scan is pricing usage.
+    @MainActor
+    func testTheBackgroundRefreshSeesAScanThatStartsBeforeTheDownload() async {
+        var answers: [Bool] = []
+        var tracker: CostTracker?
+        let subject = CostTracker(refreshPrices: { isScanning in
+            answers.append(isScanning())
+            tracker?.isScanning = true
+            answers.append(isScanning())
+        })
+        tracker = subject
+
+        await subject.refreshMissingDaysInBackground(days: 30)
+
+        XCTAssertEqual(answers, [false, true])
+    }
+
     // MARK: - Model-id normalization
 
     func testNormalizeClaudeModelStripsDateSuffix() {
@@ -2318,6 +2335,23 @@ final class CostTrackerTests: XCTestCase {
         let tracker = CostTracker(demoMode: true)
         tracker.lastScanDate = lastScan
         return tracker
+    }
+
+    /// Prices that arrive while a scan runs did not price that scan, so it has
+    /// to count as out of date (#735).
+    @MainActor
+    func testAScanOvertakenByNewPricesIsNotCurrent() {
+        let tracker = makeApplyTracker(lastScan: Date())
+        let scan = CostSummaryBuilder.CostSummaryScan(summary: DemoData.costSummary())
+
+        tracker.apply(scan, pricedBy: CostPricingStamp(
+            parserVersion: CostPricingStamp.current.parserVersion,
+            priceRevision: "0000000000000000"
+        ))
+        XCTAssertNotEqual(tracker.pricedBy, .current)
+
+        tracker.apply(scan)
+        XCTAssertEqual(tracker.pricedBy, .current)
     }
 
     /// Listing milestones hop off the scan queue onto the main actor so a

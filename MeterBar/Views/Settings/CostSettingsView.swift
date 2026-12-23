@@ -482,6 +482,7 @@ struct CostSettingsView: View {
         VStack(alignment: .leading, spacing: 14) {
             costTrackingSection
             displayCurrencySection
+            modelPricesSection
         }
     }
 
@@ -490,6 +491,7 @@ struct CostSettingsView: View {
     @StateObject private var costTracker = CostTracker.shared
     @StateObject private var providerVisibility = ProviderVisibilityStore.shared
     @StateObject private var displayCurrencyStore = DisplayCurrencyStore.shared
+    @StateObject private var modelPriceStore = ModelPriceStore.shared
 
     @State private var periodMode: CostPeriodMode = .last30Days
 
@@ -642,6 +644,35 @@ struct CostSettingsView: View {
         }
         .onAppear {
             refreshAutomaticCurrency()
+        }
+    }
+
+    /// The price file carries a calendar day, stored as midnight GMT.
+    private static let priceDateStyle = Date.FormatStyle(date: .abbreviated, time: .omitted, timeZone: .gmt)
+
+    private var modelPricesSection: some View {
+        SettingsPanelSection(title: "Model Prices", systemImage: "tag", color: MeterBarTheme.success) {
+            Text(
+                "Downloads the current price list from MeterBar's public GitHub repository, at most once a day "
+                    + "before a cost scan. Nothing about you or your usage is sent."
+            )
+            .font(.caption)
+            .foregroundColor(.secondary)
+
+            SettingsRowView(title: "Update prices automatically") {
+                Toggle("Update prices automatically", isOn: Binding(
+                    get: { modelPriceStore.isAutomaticUpdateEnabled },
+                    set: { modelPriceStore.setAutomaticUpdateEnabled($0) }
+                ))
+                .labelsHidden()
+                .meterBarSwitch()
+                .accessibilityIdentifier("model-price-updates-toggle")
+            }
+
+            SettingsNotice(
+                text: "Prices last checked \(modelPriceStore.asOfDate.formatted(Self.priceDateStyle)).",
+                color: .secondary
+            )
         }
     }
 

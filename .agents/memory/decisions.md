@@ -223,6 +223,18 @@ Revisit if Claude Code documents `CLAUDE_SECURESTORAGE_CONFIG_DIR` or another wa
 
 Why: features shipped for one provider and were forgotten for the others, and the docs drifted without anyone noticing. A new provider now has to implement each row or record why it cannot. A new provider-dependent feature adds a column. Rejected: generating the table into the README (an unreviewed diff can hide a lost feature, and reasons are prose) and a separate provider registry file (a second source of truth).
 
+## Model prices are data in the repository, refreshed from `master`
+
+**Accepted 2026-12-21 (#735).** Prices, including dated schedules, live in `Packages/MeterBarShared/Sources/MeterBarShared/Resources/model-pricing.json` (schema version, `asOf` day, models). The file is embedded in the app and the CLI and is the offline fallback. Before a cost scan, at most once a day, the app downloads the same file from `raw.githubusercontent.com` on `master`: no identifier, no sign-in, no redirects, 10-second timeout, ETag. The switch in Settings → Costs is on by default; no existing setting turned off background network use. The CLI makes no request and reads the app's cached copy.
+
+- **The path and the schema are a contract with released apps.** Moving the file strands them, and a merge that changes it reaches users within a day, without a release. A breaking format needs a new file, not a new version in this one.
+- **What is accepted:** the known schema version, no older than the bundled `asOf` and at most one day ahead of the clock (`asOf` is a UTC day, and reviewers can be ahead of UTC), every bundled model still present, every rate finite, not negative and within 10× of the bundled one. One bad rate rejects the whole file. The last valid copy stays in use, and a cached copy is validated again on load.
+- **A price change invalidates cost totals.** Scan caches and the stored summary carry the price revision they were computed with.
+- **Review:** `model-pricing-check.yml` compares the file with LiteLLM's list every week and opens a pull request. It never pushes to `master` or merges. A test fails when `asOf` is too old.
+- **Unknown is shown as unknown.** A model without its own price is estimated at the provider default and named in `estimatedModels`. A Cursor request count without a limit has no gauge; the guessed 500-request total is gone.
+
+Why: a hardcoded table is wrong from the day a provider changes a price until the user installs a release. Rejected: a backend of our own (cost, uptime and a server that sees every install, for one static file) and fetching LiteLLM's list at runtime (a third party could change users' cost figures with no review, the file is far larger, and its model names and dated prices do not match ours).
+
 ## Crash and hang diagnostics are local-only MetricKit
 
 **Accepted 2026-12-21 (#736).** The old stance "no crash reporting, intentional until someone asks" is replaced. `CrashDiagnosticsController` subscribes to `MXMetricManager` at launch (behind the `DiagnosticPayloadSource` seam, so tests inject payloads) and `CrashDiagnosticsStore` keeps the latest ten `MXDiagnosticPayload` JSON documents (crashes, hangs, CPU and disk-write exceptions) in `Application Support/MeterBar/Diagnostics`, owner-only, at most 256 KB each (an oversized payload loses its call stacks first, then is skipped), deduplicated by content hash. Settings > About > Diagnostics offers **Copy diagnostics** and **Clear**.

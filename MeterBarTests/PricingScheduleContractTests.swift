@@ -246,8 +246,23 @@ final class PricingScheduleContractTests: XCTestCase {
         XCTAssertEqual(pricing["verifiedFrom"] as? String, "2026-01-05")
         XCTAssertEqual(pricing["verifiedThrough"] as? String, "2026-07-02")
         XCTAssertEqual(pricing["eventsBeforeFirstEntry"] as? Int, 2)
+        XCTAssertNil(pricing["estimatedModels"], "omitted, not null or empty")
         // Version 1 permits additive fields; it must not bump the version.
         XCTAssertEqual(object["schemaVersion"] as? Int, 1)
+    }
+
+    func testCostJSONNamesModelsWithoutAPriceOfTheirOwn() throws {
+        var provenance = PricingProvenance()
+        provenance.record(ModelPricing.resolveCodex(for: "mystery-2", at: referenceDate))
+        provenance.record(ModelPricing.resolveClaude(for: "mystery-1", at: referenceDate))
+        let cache = CostSummaryCache(
+            summary: CostSummary(costs: [], totalCostUSD: 0, totalTokens: 0, periodDays: 30, pricing: provenance),
+            lastScanDate: referenceDate
+        )
+
+        let object = try Self.jsonObject(CostCLIJSONResponse(cache: cache))
+        let pricing = try XCTUnwrap(object["pricing"] as? [String: Any])
+        XCTAssertEqual(pricing["estimatedModels"] as? [String], ["mystery-1", "mystery-2"])
     }
 
     private static func jsonObject(_ document: some CLIJSONDocument) throws -> [String: Any] {

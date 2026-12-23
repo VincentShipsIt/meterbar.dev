@@ -69,7 +69,7 @@ CLI `--json` is a separate version-1 DTO with ISO-8601 dates (`docs/cli-json-sch
 ## Risks that are still true
 
 - **R1** unofficial provider APIs — see [providers.md](providers.md)
-- **R5** hardcoded `ModelPricing` and Cursor’s 500-request default when the API omits totals
+- **R5** model prices are checked by hand: `model-pricing.json` ships in the app and refreshes daily from `master`, but it is only as current as its last reviewed edit — see [decisions.md](decisions.md)
 - **R6** three build systems
 - **R8** remaining 1k-line files: `UsageDataManager`, `CodexCostScanner`, `WidgetSettingsView`, `ProviderSettingsView`
 

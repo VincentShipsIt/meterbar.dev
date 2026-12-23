@@ -194,6 +194,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        // Loads the last downloaded model prices before anything is priced.
+        if !DemoMode.isActive {
+            _ = ModelPriceStore.shared
+        }
+
         // Prime and observe app-wide quota transitions before the notification
         // coordinator performs its launch refresh.
         quotaEvents.start()

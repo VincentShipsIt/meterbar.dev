@@ -67,6 +67,9 @@ jobs:
       - name: Verify signed-release workflow contract
         run: scripts/verify-release-workflow-contract.sh
 
+      - name: Verify model pricing workflow contract
+        run: scripts/verify-pricing-workflow-contract.sh
+
       - name: Test CloudKit provisioning profile validation
         run: scripts/test-cloudkit-provisioning-profile.sh
 

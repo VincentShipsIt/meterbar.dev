@@ -13,7 +13,10 @@ let package = Package(
     targets: [
         .target(
             name: "MeterBarShared",
-            path: "Sources/MeterBarShared"
+            path: "Sources/MeterBarShared",
+            // Compiled into the binary, so the bundled CLI and the widget need
+            // no resource bundle next to them.
+            resources: [.embedInCode("Resources/model-pricing.json")]
         )
     ]
 )

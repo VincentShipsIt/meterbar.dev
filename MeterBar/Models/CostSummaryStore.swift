@@ -1,4 +1,22 @@
 import Foundation
+import MeterBarShared
+
+/// Which parser and which prices a cost was computed with.
+nonisolated struct CostPricingStamp: Equatable, Sendable {
+    /// `CostScanValues.costCacheParserVersion` of the scan. `nil` in files
+    /// written before it was recorded.
+    let parserVersion: Int?
+    /// `ModelPriceTable.revision` of the prices in use. `nil` in files written
+    /// before prices could change without an app update (issue #735).
+    let priceRevision: String?
+
+    static var current: CostPricingStamp {
+        CostPricingStamp(
+            parserVersion: CostScanValues.costCacheParserVersion,
+            priceRevision: ModelPricing.activeTable.revision
+        )
+    }
+}
 
 /// On-disk envelope for the cached cost summary. Written by the app's
 /// CostTracker after each scan; read back by the app on launch and by
@@ -10,30 +28,33 @@ nonisolated public struct CostSummaryCache: Codable, Sendable {
     public let schemaVersion: Int
     public let summary: CostSummary
     public let lastScanDate: Date
-    /// The `CostScanValues.costCacheParserVersion` of the scan that computed
-    /// `summary`. `nil` in files written before it was recorded.
-    private let parserVersion: Int?
+    /// The parser and prices of the scan that computed `summary`.
+    let pricedBy: CostPricingStamp
 
-    /// `false` when an older pricing table or parser computed the costs. They
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion
+        case summary
+        case lastScanDate
+        case parserVersion
+        case priceRevision
+    }
+
+    /// `false` when an older price table or parser computed the costs. They
     /// stay readable, but need a new scan (issue #723).
     var pricingIsCurrent: Bool {
-        parserVersion == CostScanValues.costCacheParserVersion
+        pricedBy == .current
     }
 
-    /// Wraps the result of a scan this build just ran.
+    /// Wraps the result of a scan this build just ran at the prices in use now.
     public init(summary: CostSummary, lastScanDate: Date) {
-        self.init(
-            summary: summary,
-            lastScanDate: lastScanDate,
-            parserVersion: CostScanValues.costCacheParserVersion
-        )
+        self.init(summary: summary, lastScanDate: lastScanDate, pricedBy: .current)
     }
 
-    private init(summary: CostSummary, lastScanDate: Date, parserVersion: Int?) {
+    init(summary: CostSummary, lastScanDate: Date, pricedBy: CostPricingStamp) {
         schemaVersion = Self.currentSchemaVersion
         self.summary = summary
         self.lastScanDate = lastScanDate
-        self.parserVersion = parserVersion
+        self.pricedBy = pricedBy
     }
 
     public init(from decoder: Decoder) throws {
@@ -44,12 +65,24 @@ nonisolated public struct CostSummaryCache: Codable, Sendable {
         schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
         summary = try container.decode(CostSummary.self, forKey: .summary)
         lastScanDate = try container.decode(Date.self, forKey: .lastScanDate)
-        parserVersion = try container.decodeIfPresent(Int.self, forKey: .parserVersion)
+        pricedBy = CostPricingStamp(
+            parserVersion: try container.decodeIfPresent(Int.self, forKey: .parserVersion),
+            priceRevision: try container.decodeIfPresent(String.self, forKey: .priceRevision)
+        )
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(schemaVersion, forKey: .schemaVersion)
+        try container.encode(summary, forKey: .summary)
+        try container.encode(lastScanDate, forKey: .lastScanDate)
+        try container.encodeIfPresent(pricedBy.parserVersion, forKey: .parserVersion)
+        try container.encodeIfPresent(pricedBy.priceRevision, forKey: .priceRevision)
     }
 
     fileprivate var migratedToCurrentVersion: CostSummaryCache {
-        // Migration does not price anything again, so it keeps the version.
-        CostSummaryCache(summary: summary, lastScanDate: lastScanDate, parserVersion: parserVersion)
+        // Migration does not price anything again, so it keeps the stamp.
+        CostSummaryCache(summary: summary, lastScanDate: lastScanDate, pricedBy: pricedBy)
     }
 }
 

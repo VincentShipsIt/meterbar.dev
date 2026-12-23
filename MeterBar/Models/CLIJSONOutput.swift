@@ -256,6 +256,9 @@ nonisolated public struct CostCLIJSONResponse: CLIJSONDocument {
         /// Events older than every entry in the table, priced at the oldest
         /// known rate. Non-zero means those figures are an estimate.
         let eventsBeforeFirstEntry: Int
+        /// Models without a price of their own, priced with the nearest known
+        /// rate. Omitted when there are none.
+        let estimatedModels: [String]?
 
         init?(provenance: PricingProvenance) {
             guard let first = provenance.verificationDates.first,
@@ -263,6 +266,7 @@ nonisolated public struct CostCLIJSONResponse: CLIJSONDocument {
             verifiedFrom = first
             verifiedThrough = last
             eventsBeforeFirstEntry = provenance.eventsBeforeFirstEntry
+            estimatedModels = provenance.estimatedModels.isEmpty ? nil : provenance.estimatedModels
         }
     }
 
