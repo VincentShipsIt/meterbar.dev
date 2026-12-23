@@ -166,6 +166,9 @@ public struct ProviderReadinessExport: Encodable, Sendable, Equatable {
 public struct ProviderReadiness: Codable, Sendable, Equatable, Identifiable {
     public let identity: ReadinessIdentity
     public let checks: [ReadinessCheck]
+    /// Nothing on this Mac shows the user ever chose this source, as opposed to
+    /// one that broke. Only used while gathering, so it is not encoded.
+    public let neverSetUp: Bool
 
     public var provider: ServiceType { identity.provider }
 
@@ -173,9 +176,10 @@ public struct ProviderReadiness: Codable, Sendable, Equatable, Identifiable {
         self.init(identity: .provider(provider), checks: checks)
     }
 
-    public init(identity: ReadinessIdentity, checks: [ReadinessCheck]) {
+    public init(identity: ReadinessIdentity, checks: [ReadinessCheck], neverSetUp: Bool = false) {
         self.identity = identity
         self.checks = checks
+        self.neverSetUp = neverSetUp
     }
 
     public var id: String {
@@ -189,7 +193,7 @@ public struct ProviderReadiness: Codable, Sendable, Equatable, Identifiable {
     }
 
     public func withIdentity(_ identity: ReadinessIdentity) -> ProviderReadiness {
-        ProviderReadiness(identity: identity, checks: checks)
+        ProviderReadiness(identity: identity, checks: checks, neverSetUp: neverSetUp)
     }
 
     /// The worst level across all checks (fail > warn > pass).
@@ -221,6 +225,7 @@ public struct ProviderReadiness: Codable, Sendable, Equatable, Identifiable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         checks = try container.decode([ReadinessCheck].self, forKey: .checks)
+        neverSetUp = false
         if let identity = try container.decodeIfPresent(ReadinessIdentity.self, forKey: .identity) {
             self.identity = identity
         } else {

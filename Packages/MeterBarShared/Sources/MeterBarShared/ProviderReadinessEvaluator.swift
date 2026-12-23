@@ -241,7 +241,8 @@ public enum ProviderReadinessEvaluator {
         // ones under xAI; the name keeps the two apart in titles and ids.
         return ProviderReadiness(
             identity: .cursorSubscription,
-            checks: [installed, auth, data, refreshCheck(input.refreshError)]
+            checks: [installed, auth, data, refreshCheck(input.refreshError)],
+            neverSetUp: input.database == .notFound || input.database == .missingToken
         )
     }
 

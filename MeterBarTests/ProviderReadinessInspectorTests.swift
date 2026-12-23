@@ -323,38 +323,50 @@ final class ProviderReadinessInspectorTests: XCTestCase {
     /// xAI is one subscription read through Grok or Cursor. A source the user
     /// never set up is not a problem while the other one works.
     func testXAILeavesOutASourceThatWasNeverSetUpWhileTheOtherWorks() {
-        func grok(installed: Bool, signedIn: Bool) -> [ProviderReadiness] {
-            ProviderReadinessInspector.grokReports(
-                refreshError: nil, accountRefreshErrors: [:], now: Date(), accounts: [.defaultAccount],
-                accountMetrics: [:], isCLIInstalled: installed, authProbe: { _ in (signedIn, signedIn) }
-            )
+        func grok(installed: Bool, login: (exists: Bool, readable: Bool)) -> [ProviderReadiness] {
+            [ProviderReadinessEvaluator.grok(GrokReadinessInput(
+                isCLIInstalled: installed, authFileExists: login.exists, authFileReadable: login.readable
+            )).withIdentity(.account(.xai, id: GrokAccount.defaultID, name: "Grok"))]
         }
-        func cursor(_ probe: CursorDatabaseProbe, isAppProcess: Bool = true) -> [ProviderReadiness] {
+        func cursor(
+            _ probe: CursorDatabaseProbe, refreshError: String? = nil, isAppProcess: Bool = true
+        ) -> [ProviderReadiness] {
             [ProviderReadinessEvaluator.cursor(CursorReadinessInput(
-                isInstalled: probe != .notFound, database: probe, isAppProcess: isAppProcess
+                isInstalled: probe != .notFound, database: probe, refreshError: refreshError,
+                isAppProcess: isAppProcess
             ))]
         }
         func names(_ grok: [ProviderReadiness], _ cursor: [ProviderReadiness]) -> [String?] {
             ProviderReadinessInspector.xaiReports(grok: grok, cursor: cursor).map(\.identity.accountName)
         }
-        let noGrok = grok(installed: false, signedIn: false)
+        let noGrok = grok(installed: false, login: (false, false))
+        let workingGrok = grok(installed: true, login: (true, true))
         let disabledGrok = ProviderReadinessInspector.grokReports(
             refreshError: nil, accountRefreshErrors: [:], now: Date(), accounts: [],
             accountMetrics: [:], isCLIInstalled: false, authProbe: nil
         )
-        let grokName = GrokAccount.defaultName
+        let brokenLinkGrok = [ProviderReadinessEvaluator.grok(GrokReadinessInput(
+            isCLIInstalled: false, brokenCLILink: "~/.grok/bin/grok", authFileExists: false, authFileReadable: false
+        )).withIdentity(.account(.xai, id: GrokAccount.defaultID, name: "Grok"))]
 
         XCTAssertEqual(names(noGrok, cursor(.tokenPresent)), ["Cursor"])
         XCTAssertEqual(names(disabledGrok, cursor(.tokenPresent)), ["Cursor"], "Every Grok profile is off")
         XCTAssertEqual(names(noGrok, cursor(.needsKeychainAccess, isAppProcess: false)), ["Cursor"])
-        XCTAssertEqual(names(grok(installed: true, signedIn: true), cursor(.notFound)), [grokName])
+        XCTAssertEqual(names(workingGrok, cursor(.notFound)), ["Grok"])
+        XCTAssertEqual(names(workingGrok, cursor(.missingToken)), ["Grok"], "Cursor without a sign-in")
 
-        // Nothing works, or a source that was set up broke: both rows stay.
-        XCTAssertEqual(names(noGrok, cursor(.notFound)), [grokName, "Cursor"])
-        XCTAssertEqual(names(noGrok, cursor(.needsKeychainAccess)), [grokName, "Cursor"])
-        XCTAssertEqual(names(grok(installed: false, signedIn: true), cursor(.tokenPresent)), [grokName, "Cursor"])
-        XCTAssertEqual(names(grok(installed: true, signedIn: false), cursor(.tokenPresent)), [grokName, "Cursor"])
-        XCTAssertEqual(names(grok(installed: true, signedIn: true), cursor(.missingToken)), [grokName, "Cursor"])
+        // Neither source works.
+        XCTAssertEqual(names(noGrok, cursor(.notFound)), ["Grok", "Cursor"])
+        XCTAssertEqual(names(noGrok, cursor(.needsKeychainAccess)), ["Grok", "Cursor"])
+        XCTAssertEqual(names(noGrok, cursor(.tokenPresent, refreshError: "Not authenticated")), ["Grok", "Cursor"])
+
+        // A source that was set up and then broke stays visible.
+        for login in [(true, true), (true, false)] {
+            XCTAssertEqual(names(grok(installed: false, login: login), cursor(.tokenPresent)), ["Grok", "Cursor"])
+        }
+        XCTAssertEqual(names(grok(installed: true, login: (false, false)), cursor(.tokenPresent)), ["Grok", "Cursor"])
+        XCTAssertEqual(names(brokenLinkGrok, cursor(.tokenPresent)), ["Grok", "Cursor"])
+        XCTAssertEqual(names(workingGrok, cursor(.unreadable)), ["Grok", "Cursor"])
     }
 
     func testUnrelatedProvidersAreNotProbedWhenFiltered() {
@@ -615,6 +627,7 @@ final class ProviderReadinessInspectorTests: XCTestCase {
         let reports = ProviderReadinessInspector.reports(
             providers: [.xai],
             now: now,
+            cursorDatabase: .tokenPresent,
             parseHealth: [.xai: record],
             cachedMetrics: [:],
             cachedAccountMetrics: []
@@ -640,6 +653,7 @@ final class ProviderReadinessInspectorTests: XCTestCase {
         let reports = ProviderReadinessInspector.reports(
             providers: [.xai],
             now: now,
+            cursorDatabase: .tokenPresent,
             parseHealth: [.xai: record],
             cachedMetrics: [.xai: metrics],
             cachedAccountMetrics: []
@@ -665,6 +679,7 @@ final class ProviderReadinessInspectorTests: XCTestCase {
         let reports = ProviderReadinessInspector.reports(
             providers: [.xai],
             now: now,
+            cursorDatabase: .tokenPresent,
             parseHealth: [.xai: record],
             cachedMetrics: [.xai: metrics],
             cachedAccountMetrics: []

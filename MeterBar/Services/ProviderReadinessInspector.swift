@@ -56,6 +56,7 @@ nonisolated public enum ProviderReadinessInspector {
         grokAccounts: [GrokAccount]? = nil,
         grokIsCLIInstalled: Bool? = nil,
         grokAuthProbe: ((GrokAccount) -> (exists: Bool, readable: Bool))? = nil,
+        cursorDatabase: CursorDatabaseProbe? = nil,
         openRouterAccounts: [OpenRouterAccount]? = nil,
         parseHealth: [ServiceType: ProviderParseHealthRecord]? = nil,
         cachedMetrics: [ServiceType: UsageMetrics]? = nil,
@@ -109,7 +110,9 @@ nonisolated public enum ProviderReadinessInspector {
                     authProbe: codexAuthProbe
                 )
             },
-            cursorReport: { error, date in [cursorReport(refreshError: error, now: date)] },
+            cursorReport: { error, date in
+                [cursorReport(refreshError: error, database: cursorDatabase, now: date)]
+            },
             openRouterReport: { error, _ in
                 openRouterReports(
                     refreshError: error,
@@ -212,21 +215,12 @@ nonisolated public enum ProviderReadinessInspector {
     /// One provider, two sources: the Grok CLI profiles and the Cursor
     /// subscription each keep their own readiness rows. One working source is
     /// enough, as on the xAI card, so a source that was never set up is left out
-    /// while the other one works. With several Grok profiles the user chose Grok,
-    /// and all of its rows stay.
+    /// while the other one works. A source that broke always stays.
     static func xaiReports(grok: [ProviderReadiness], cursor: [ProviderReadiness]) -> [ProviderReadiness] {
-        func level(_ id: String, _ report: ProviderReadiness) -> ReadinessLevel? { report.check(id)?.level }
-        func works(_ report: ProviderReadiness) -> Bool {
-            level(ReadinessCheckID.installed, report) == .pass
-                && [.pass, .warn].contains(level(ReadinessCheckID.auth, report))
-        }
-        // No enabled profile gives a sign-in failure without an install check.
-        func isUnused(_ report: ProviderReadiness) -> Bool {
-            level(ReadinessCheckID.auth, report) == .fail && level(ReadinessCheckID.installed, report) != .pass
-        }
+        func works(_ report: ProviderReadiness) -> Bool { report.overall != .fail }
 
-        if grok.count == 1, grok.allSatisfy(isUnused), cursor.contains(where: works) { return cursor }
-        if cursor.allSatisfy(isUnused), grok.contains(where: works) { return grok }
+        if grok.allSatisfy(\.neverSetUp), cursor.contains(where: works) { return cursor }
+        if cursor.allSatisfy(\.neverSetUp), grok.contains(where: works) { return grok }
         return grok + cursor
     }
 
@@ -407,8 +401,12 @@ nonisolated public enum ProviderReadinessInspector {
             .withIdentity(.account(.codexCli, id: account.id, name: account.name))
     }
 
-    static func cursorReport(refreshError: ServiceError? = nil, now: Date = Date()) -> ProviderReadiness {
-        let probe = CursorLocalService.shared.probeReadinessDatabase()
+    static func cursorReport(
+        refreshError: ServiceError? = nil,
+        database: CursorDatabaseProbe? = nil,
+        now: Date = Date()
+    ) -> ProviderReadiness {
+        let probe = database ?? CursorLocalService.shared.probeReadinessDatabase()
         let input = CursorReadinessInput(
             isInstalled: probe != .notFound || cursorAppPresent(),
             database: probe,
@@ -647,7 +645,8 @@ nonisolated public enum ProviderReadinessInspector {
                             detail: "No enabled \(provider.displayName) profiles.",
                             recovery: "Enable a profile in MeterBar Settings."
                         ),
-                    ]
+                    ],
+                    neverSetUp: true
                 ),
             ]
         }
