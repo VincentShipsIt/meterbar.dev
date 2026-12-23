@@ -187,6 +187,36 @@ final class CLIBinaryLocatorTests: XCTestCase {
         XCTAssertEqual(resolved, "/Users/tester/.local/bin/agy")
     }
 
+    /// Grok's installer links `~/.grok/bin/grok` to a versioned download. With
+    /// that download deleted, the command is broken rather than missing.
+    func testBrokenLinkNamesACommandWhoseTargetIsGone() {
+        let link = "/Users/tester/.grok/bin/grok"
+        func brokenLink(links: Set<String>, files: Set<String> = []) -> String? {
+            CLIBinaryLocator.brokenLink(
+                command: "grok",
+                environment: ["PATH": "/usr/bin"],
+                home: "/Users/tester",
+                fileManager: StubLinkFileManager(links: links, existingPaths: files)
+            )
+        }
+
+        XCTAssertNil(brokenLink(links: []), "Not installed at all")
+        XCTAssertNil(brokenLink(links: [], files: [link]), "A plain file is not a link")
+        XCTAssertEqual(brokenLink(links: [link]), link)
+        XCTAssertNil(brokenLink(links: [link], files: [link]), "The link works")
+    }
+
+    func testBrokenLinkDescriptionOnlySpellsOutStandardInstallDirectories() {
+        func description(_ link: String) -> String {
+            CLIBinaryLocator.brokenLinkDescription(link, command: "grok", home: "/Users/tester")
+        }
+
+        XCTAssertEqual(description("/Users/tester/.grok/bin/grok"), "~/.grok/bin/grok")
+        XCTAssertEqual(description("/opt/homebrew/bin/grok"), "/opt/homebrew/bin/grok")
+        XCTAssertEqual(description("/Volumes/Secret Client/bin/grok"), "a grok link on your PATH")
+        XCTAssertEqual(description("/Users/tester/secret-client/bin/grok"), "a grok link on your PATH")
+    }
+
     func testUnexpectedResolutionNoticeIsDeduplicatedByCommandAndPath() {
         let fileManager = StubExecutableFileManager(executablePaths: ["/tmp/evil/claude"])
         let arguments = (
@@ -225,5 +255,27 @@ private final class StubExecutableFileManager: FileManager {
 
     override func isExecutableFile(atPath path: String) -> Bool {
         executablePaths.contains(path)
+    }
+}
+
+/// Answers only from its fixtures, so links in this machine's real install
+/// directories cannot change a result.
+private final class StubLinkFileManager: FileManager {
+    private let links: Set<String>
+    private let existingPaths: Set<String>
+
+    init(links: Set<String>, existingPaths: Set<String>) {
+        self.links = links
+        self.existingPaths = existingPaths
+        super.init()
+    }
+
+    override func destinationOfSymbolicLink(atPath path: String) throws -> String {
+        guard links.contains(path) else { throw CocoaError(.fileReadUnknown) }
+        return "../downloads/grok-1.0.104"
+    }
+
+    override func fileExists(atPath path: String) -> Bool {
+        existingPaths.contains(path)
     }
 }

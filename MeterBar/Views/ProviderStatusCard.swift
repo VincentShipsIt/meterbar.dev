@@ -219,6 +219,11 @@ struct ProviderStatusCard: View {
                 } else {
                     limitRows
                 }
+                if let note = ProviderCardPresentation.requestsUsedNote(for: snapshot) {
+                    Text(note)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             let badges = ProviderStatusBadges(snapshot: snapshot, style: badgeStyle)

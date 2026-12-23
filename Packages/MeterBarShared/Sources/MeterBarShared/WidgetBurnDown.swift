@@ -102,7 +102,9 @@ public enum WidgetBurnDownPlanner {
             preferences: selectionPreferences,
             family: family,
             now: now,
-            stalenessThreshold: stalenessThreshold
+            stalenessThreshold: stalenessThreshold,
+            // A count without a quota has nothing to burn down.
+            rowOrdering: { rows in rows.filter { $0.requestsUsed == nil } }
         )
         let capacity = family == .small ? 1 : 2
         let visibleRows = Array(base.rows.prefix(capacity))

@@ -579,7 +579,12 @@ nonisolated public enum ProviderReadinessInspector {
         isCLIInstalled: Bool,
         authProbe: ((GrokAccount) -> (exists: Bool, readable: Bool))?
     ) -> [ProviderReadiness] {
-        accounts.filter(\.isEnabled).map { account in
+        let brokenCLILink = isCLIInstalled
+            ? nil
+            : CLIBinaryLocator.brokenLink(command: "grok").map {
+                CLIBinaryLocator.brokenLinkDescription($0, command: "grok")
+            }
+        return accounts.filter(\.isEnabled).map { account in
             let probe: (exists: Bool, readable: Bool)
             if let authProbe {
                 probe = authProbe(account)
@@ -591,6 +596,7 @@ nonisolated public enum ProviderReadinessInspector {
             return ProviderReadinessEvaluator.grok(
                 GrokReadinessInput(
                     isCLIInstalled: isCLIInstalled,
+                    brokenCLILink: brokenCLILink,
                     authFileExists: probe.exists,
                     authFileReadable: probe.readable,
                     refreshError: sanitize(accountRefreshErrors[account.id])
