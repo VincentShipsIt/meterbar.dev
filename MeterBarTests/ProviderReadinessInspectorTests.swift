@@ -355,6 +355,12 @@ final class ProviderReadinessInspectorTests: XCTestCase {
         XCTAssertEqual(names(workingGrok, cursor(.notFound)), ["Grok"])
         XCTAssertEqual(names(workingGrok, cursor(.missingToken)), ["Grok"], "Cursor without a sign-in")
 
+        let unopenedCursor = ProviderReadinessEvaluator.cursor(
+            CursorReadinessInput(isInstalled: true, database: .notFound)
+        )
+        XCTAssertEqual(unopenedCursor.check(ReadinessCheckID.installed)?.level, .pass)
+        XCTAssertEqual(names(workingGrok, [unopenedCursor]), ["Grok"], "Cursor installed but never opened")
+
         // Neither source works.
         XCTAssertEqual(names(noGrok, cursor(.notFound)), ["Grok", "Cursor"])
         XCTAssertEqual(names(noGrok, cursor(.needsKeychainAccess)), ["Grok", "Cursor"])
