@@ -18,6 +18,8 @@ import time
 MAX_ATTEMPTS = 3
 RETRY_DELAY_SECONDS = 15 * 60
 POLL_SECONDS = 60
+READ_TRIES = 4
+READ_RETRY_SECONDS = 20
 NOT_ACQUIRED = "not acquired by Runner"
 # This ci.yml step only repeats the result of the jobs before it.
 PREREQUISITE_STEP = "Require tests and lint"
@@ -25,11 +27,18 @@ PASSING = {"success", "skipped", "neutral"}
 
 
 def gh(path, *arguments):
-    result = subprocess.run(
-        ["gh", "api", f"repos/{os.environ['REPOSITORY']}/{path}", *arguments],
-        check=True, capture_output=True, text=True,
-    )
-    return json.loads(result.stdout) if result.stdout.strip() else None
+    # Only reads are repeated: a re-run request that seemed to fail may have worked.
+    tries = 1 if "POST" in arguments else READ_TRIES
+    for remaining in reversed(range(tries)):
+        result = subprocess.run(
+            ["gh", "api", f"repos/{os.environ['REPOSITORY']}/{path}", *arguments],
+            capture_output=True, text=True,
+        )
+        if result.returncode == 0:
+            return json.loads(result.stdout) if result.stdout.strip() else None
+        if remaining:
+            time.sleep(READ_RETRY_SECONDS)
+    raise SystemExit(f"::error::GitHub API request for {path} failed: {result.stderr.strip()}")
 
 
 def attempt_jobs(run_id, attempt):
@@ -66,11 +75,17 @@ def is_current(run):
     """
     if run["event"] == "push":
         return True
-    newest = gh(
-        f"actions/workflows/{run['workflow_id']}/runs", "--method", "GET",
-        "-f", f"branch={run['head_branch']}", "-F", "per_page=1",
+    # Every nightly shares one group. Other runs only replace those of their own
+    # branch, and a fork can use the same branch name.
+    scope = [] if run["name"] == "Nightly" else ["-f", f"branch={run['head_branch']}"]
+    recent = gh(
+        f"actions/workflows/{run['workflow_id']}/runs", "--method", "GET", *scope, "-F", "per_page=50",
     )["workflow_runs"]
-    return bool(newest) and newest[0]["id"] == run["id"]
+    newest = max(
+        (other["id"] for other in recent if other["head_repository"]["id"] == run["head_repository"]["id"]),
+        default=None,
+    )
+    return newest == run["id"]
 
 
 def wait_for(run_id, attempt):

@@ -25,8 +25,11 @@ TIMED_OUT = {**BROKEN, "id": 6, "conclusion": "cancelled"}
 class FakeGitHub:
     """One run whose attempts end with the given jobs."""
 
-    def __init__(self, attempts, event="schedule", newest=7):
-        self.attempts, self.event, self.newest = attempts, event, newest
+    def __init__(self, attempts, event="schedule", newest=7, newest_repository=1, name="CI"):
+        self.attempts, self.event, self.name = attempts, event, name
+        self.recent = [{"id": newest, "head_repository": {"id": newest_repository}},
+                       {"id": 7, "head_repository": {"id": 1}}]
+        self.filtered_by_branch = None
         self.attempt, self.reruns = 1, 0
 
     def __call__(self, path, *arguments):
@@ -37,12 +40,14 @@ class FakeGitHub:
             starved = path == "check-runs/2/annotations"
             return [{"message": f"The job was {retry.NOT_ACQUIRED} of type hosted"}] if starved else []
         elif path.startswith("actions/workflows/"):
-            return {"workflow_runs": [{"id": self.newest}]}
+            self.filtered_by_branch = "branch=master" in arguments
+            return {"workflow_runs": self.recent}
         elif "/attempts/" in path:
             return [{"jobs": self.attempts[self.attempt - 1]}]
         elif path == "actions/runs/7":
             passed = all(job["conclusion"] == "success" for job in self.attempts[self.attempt - 1])
-            return {"id": 7, "event": self.event, "workflow_id": 9, "head_branch": "master",
+            return {"id": 7, "event": self.event, "workflow_id": 9, "name": self.name,
+                    "head_repository": {"id": 1}, "head_branch": "master",
                     "status": "completed", "run_attempt": self.attempt,
                     "conclusion": "success" if passed else "failure"}
         return None
@@ -82,6 +87,28 @@ class RerunStarvedJobsTests(unittest.TestCase):
         for event in ("schedule", "pull_request"):
             with self.subTest(event=event):
                 self.assertEqual(self.reruns([[STARVED]], event=event, newest=8), 0)
+
+    def test_the_same_branch_name_in_a_fork_does_not_replace_a_run(self):
+        self.assertEqual(
+            self.reruns([[STARVED], [PASSED]], event="pull_request", newest=8, newest_repository=2), 1
+        )
+
+    def test_nightlies_replace_each_other_across_branches(self):
+        for name, by_branch in (("Nightly", False), ("E2E (daily)", True)):
+            github = FakeGitHub([[STARVED]], name=name)
+            with self.subTest(name=name), patch.object(retry, "gh", github):
+                retry.is_current(github("actions/runs/7"))
+                self.assertEqual(github.filtered_by_branch, by_branch)
+
+    def test_repeats_failed_reads_but_never_a_rerun_request(self):
+        failed = retry.subprocess.CompletedProcess([], 1, "", "HTTP 502")
+        for arguments, calls in (((), retry.READ_TRIES), (("--method", "POST"), 1)):
+            with self.subTest(arguments=arguments), \
+                    patch.dict(retry.os.environ, {"REPOSITORY": "o/r"}), patch.object(retry.time, "sleep"), \
+                    patch.object(retry.subprocess, "run", return_value=failed) as run:
+                with self.assertRaises(SystemExit):
+                    retry.gh("actions/runs/7", *arguments)
+                self.assertEqual(run.call_count, calls)
 
     def test_every_push_counts_even_after_a_newer_one(self):
         self.assertEqual(self.reruns([[STARVED], [PASSED]], event="push", newest=8), 1)

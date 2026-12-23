@@ -59,6 +59,8 @@ jobs:
 
     steps:
       - name: Checkout
+        # Only the wording of a new issue needs the script.
+        continue-on-error: true
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
           persist-credentials: false
@@ -94,14 +96,6 @@ jobs:
             exit 0
           fi
 
-          # No runner is not a failed check. rerun-starved-jobs.yml retries it
-          # twice, so only the third attempt is worth an issue.
-          starved=$(python3 -I scripts/rerun-starved-jobs.py report || true)
-          if [ -n "$starved" ] && [ "$RUN_ATTEMPT" -lt 3 ]; then
-            echo "GitHub had no runner for: $starved. A retry is scheduled."
-            exit 0
-          fi
-
           if [ -n "$existing" ]; then
             echo "$CHECK_NAME is still red; already tracked in #$existing. Staying quiet."
             exit 0
@@ -113,9 +107,12 @@ jobs:
             -f color=B60205 \
             -f description="A scheduled check is failing on master" >/dev/null 2>&1 || true
 
+          # Reported at once even though rerun-starved-jobs.yml may retry it: a
+          # green retry closes the issue, and a retry that never starts is seen.
+          starved=$(python3 -I scripts/rerun-starved-jobs.py report || true)
           cause="\`$CHECK_NAME\` failed on its scheduled run against \`master\`."
           if [ -n "$starved" ]; then
-            cause="\`$CHECK_NAME\` did not finish: GitHub had no runner free in $RUN_ATTEMPT attempts. No test failed."
+            cause="\`$CHECK_NAME\` did not finish: GitHub had no runner free. No test failed."
           fi
 
           body=$(cat <<EOF
