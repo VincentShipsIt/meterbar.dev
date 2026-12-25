@@ -31,7 +31,7 @@ User contracts (not agent memory): `README.md`, `docs/cli-json-schema.md`, `docs
 - Release bundle ids `dev.meterbar.app` / `dev.meterbar.app.Widget`. Debug uses `dev.meterbar.app.debug` so local builds cannot shadow the installed app.
 - The **app is not sandboxed** (must read other tools’ logs/credentials and spawn CLIs). The widget is sandboxed. Hardened runtime on both.
 - One build system: `MeterBar.xcodeproj` builds the app, widget, CLI and tests. There is no root `Package.swift`; `Packages/MeterBarShared` is the only local package. See [architecture.md](architecture.md).
-- Tests need full Xcode. CI on `macos-26-intel` is the merge gate.
+- Tests need full Xcode. Pull requests get quick checks only (lint, scripts, one compile); the full suite runs in the Nightly and in every release.
 - Delivery state lives on **GitHub issues**, not a local TASKS folder.
 - Session logs: `.agents/sessions/YYYY-MM-DD.md` (lowercase), gitignored, never committed. This repo is public.
 - Unofficial provider APIs are the main residual risk. No crash-reporting service; `AppLog` (`os.Logger`) plus local-only MetricKit diagnostics (see `decisions.md`).

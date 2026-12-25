@@ -15,47 +15,56 @@ concurrency:
   group: ci-pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
-# The branch-protection-required `build` context includes the full Xcode app and
-# widget build. This keeps entry-point, project wiring, entitlements, and widget
-# regressions from merging behind a green check that only ran tests.
-
-# Intel runners: GitHub repeatedly could not assign arm64 `macos-26` ones, which
-# left required checks unable to finish. The image carries the same Xcode, and
-# the Nightly and release builds still test on arm64.
+# Pull requests get quick checks only: lint, script checks, and one compile of the
+# app and widget. The test suite, coverage gate, universal build and signing
+# checks run in _build-signed.yml: every day from the Nightly, and again for every
+# release before anything is published.
 jobs:
-  # Required PR gate. Keep this job name stable for branch protection.
-  build:
-    name: build
-    needs: [test, lint]
-    if: ${{ always() }}
-    runs-on: macos-26-intel
-    # Passing runs take 28-39 minutes on Intel, so 40 cancelled healthy builds.
-    timeout-minutes: 60
+  lint:
+    name: SwiftLint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SWIFTLINT_VERSION: 0.65.1
+      SWIFTLINT_SHA256: caeed6f4a679c35539ffaf124f6c4ab4a8416917f7d8796279dc52b74026059d
 
     steps:
-      - name: Require tests and lint
-        env:
-          TEST_RESULT: ${{ needs.test.result }}
-          LINT_RESULT: ${{ needs.lint.result }}
-        run: |
-          set -euo pipefail
-          if [[ "$TEST_RESULT" != "success" || "$LINT_RESULT" != "success" ]]; then
-            if [[ "$TEST_RESULT" != "failure" && "$LINT_RESULT" != "failure" ]]; then
-              echo "::error::Required jobs did not finish (tests=$TEST_RESULT, lint=$LINT_RESULT). No test failed: they were cancelled, or GitHub had no runner free."
-              exit 1
-            fi
-            echo "::error::Required prerequisites failed (tests=$TEST_RESULT, lint=$LINT_RESULT)"
-            exit 1
-          fi
-
       - name: Checkout
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
 
-      - name: Select Xcode
-        uses: ./.github/actions/select-xcode
+      - name: Install SwiftLint (pinned + checksum-verified)
+        run: |
+          set -euo pipefail
+          URL="https://github.com/realm/SwiftLint/releases/download/${SWIFTLINT_VERSION}/swiftlint_linux_amd64.zip"
+          curl --fail --location --silent --show-error \
+            --connect-timeout 15 --max-time 120 --retry 3 \
+            "$URL" -o /tmp/swiftlint.zip
+          echo "${SWIFTLINT_SHA256}  /tmp/swiftlint.zip" | sha256sum --check --strict
+          unzip -o /tmp/swiftlint.zip -d /tmp/swiftlint
+          chmod +x /tmp/swiftlint/swiftlint*
 
-      - name: Verify Debug and Release identities
-        run: scripts/verify-build-identities.sh
+      - name: Lint
+        # --strict: the tree is currently violation-free, so any new warning fails.
+        # The static binary needs no Swift toolchain on the runner.
+        run: |
+          set -euo pipefail
+          SWIFTLINT=/tmp/swiftlint/swiftlint-static
+          [ -x "$SWIFTLINT" ] || SWIFTLINT=/tmp/swiftlint/swiftlint
+          "$SWIFTLINT" lint --strict
+
+  scripts:
+    name: Script checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+
+      - name: Verify agent invariants
+        run: |
+          python3 scripts/test-agent-invariants.py
+          scripts/check-agent-invariants.sh
 
       - name: Test release tag validation
         run: scripts/test-release-tag.sh
@@ -81,138 +90,48 @@ jobs:
       - name: Test CLI JSON smoke validator
         run: scripts/test-cli-json-smoke.sh
 
-      - name: Test app launch smoke validator
-        run: scripts/test-app-launch-smoke.sh
-
       - name: Verify canonical repository URLs
         run: scripts/verify-canonical-repository-urls.sh
 
-      - name: Build Debug app and widget (Xcode)
-        run: |
-          set -euo pipefail
-          xcodebuild -project MeterBar.xcodeproj \
-            -scheme MeterBar \
-            -configuration Debug \
-            -derivedDataPath "$RUNNER_TEMP/MeterBarDebugDerivedData" \
-            -destination 'generic/platform=macOS' \
-            CODE_SIGN_IDENTITY="-" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO \
-            build
-
-      - name: Build universal app and widget (Xcode)
-        run: |
-          set -euo pipefail
-          xcodebuild -project MeterBar.xcodeproj \
-            -scheme MeterBar \
-            -configuration Release \
-            -derivedDataPath "$RUNNER_TEMP/MeterBarDerivedData" \
-            -destination 'generic/platform=macOS' \
-            ARCHS="arm64 x86_64" \
-            ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGN_IDENTITY="-" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO \
-            build
-
-      - name: Build and inject universal CLI
-        run: |
-          set -euo pipefail
-          APP_PATH="$RUNNER_TEMP/MeterBarDerivedData/Build/Products/Release/MeterBar.app"
-          # Same DerivedData as the app: the CLI links the MeterBarCore that step
-          # just compiled instead of compiling it again.
-          scripts/build-universal-cli.sh \
-            "$APP_PATH/Contents/Helpers/meterbar" \
-            "$RUNNER_TEMP/MeterBarDerivedData"
-
-      - name: Verify universal nested bundle
-        run: |
-          set -euo pipefail
-          APP_PATH="$RUNNER_TEMP/MeterBarDerivedData/Build/Products/Release/MeterBar.app"
-          APP_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_PATH/Contents/Info.plist")
-          scripts/sign-and-verify-release.sh "$APP_PATH" "$APP_VERSION"
-
-      - name: Smoke public CLI JSON commands
-        run: |
-          APP_PATH="$RUNNER_TEMP/MeterBarDerivedData/Build/Products/Release/MeterBar.app"
-          scripts/verify-cli-json-smoke.sh "$APP_PATH/Contents/Helpers/meterbar"
-
-  test:
-    name: Tests + coverage gate
+  # Required PR gate. Keep this job name stable for branch protection.
+  build:
+    name: build
+    needs: [lint, scripts]
+    if: ${{ always() }}
+    # Intel: GitHub repeatedly could not assign arm64 `macos-26` runners, which
+    # left required checks unable to finish. The image carries the same Xcode.
     runs-on: macos-26-intel
-    timeout-minutes: 20
-    env:
-      # Coverage floor enforced by scripts/check-coverage.sh. Baseline was 9.0% on
-      # 2026-07-02; the service-layer test pass (#71 Tier 3a, 2026-07-03) raised the
-      # measured line coverage to 19.2% by seaming + fixture-testing KeychainManager,
-      # SharedDataStore, Codex/Cursor mapping + auth, UsageDataManager orchestration,
-      # and the Codex cost scan. Floor sits just under the measured baseline as a
-      # regression gate. Ratchet this up as coverage improves; never lower it to make
-      # a PR pass.
-      # Keep this value in parity with _build-signed.yml; the
-      # signed-release workflow contract check fails CI if they drift.
-      COVERAGE_THRESHOLD: 19
+    timeout-minutes: 30
 
     steps:
+      - name: Require quick checks
+        env:
+          LINT_RESULT: ${{ needs.lint.result }}
+          SCRIPTS_RESULT: ${{ needs.scripts.result }}
+        run: |
+          set -euo pipefail
+          if [[ "$LINT_RESULT" != "success" || "$SCRIPTS_RESULT" != "success" ]]; then
+            echo "::error::Required checks did not pass (lint=$LINT_RESULT, scripts=$SCRIPTS_RESULT)"
+            exit 1
+          fi
+
       - name: Checkout
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
 
       - name: Select Xcode
         uses: ./.github/actions/select-xcode
 
-      - name: Run tests with coverage gate
-        # check-coverage.sh runs `xcodebuild test` with coverage on (a real gate —
-        # any test failure fails this step) and then enforces COVERAGE_THRESHOLD
-        # via llvm-cov. Network-touching tests self-skip without credentials
-        # (XCTSkip in APIIntegrationTests).
-        run: bash scripts/check-coverage.sh
-
-      - name: Reset-clock tests in a distant process zone
-        # The calendar-zone tests only mean something when the process zone
-        # differs from the calendar's (Europe/Paris). Re-run them in their own
-        # process with TZ set far from both UTC and Paris, rather than
-        # changing the zone inside the shared test process. Reuses the build
-        # from the coverage step; xcodebuild strips the TEST_RUNNER_ prefix and
-        # hands TZ to the test process.
-        env:
-          TEST_RUNNER_TZ: Pacific/Kiritimati
+      - name: Build Debug app and widget (Xcode)
+        # This runner's architecture only; the Nightly and releases build both.
         run: |
           set -euo pipefail
-          xcodebuild test-without-building \
-            -project MeterBar.xcodeproj \
+          xcodebuild -project MeterBar.xcodeproj \
             -scheme MeterBar \
+            -configuration Debug \
+            -derivedDataPath "$RUNNER_TEMP/MeterBarDebugDerivedData" \
             -destination "platform=macOS,arch=$(uname -m)" \
-            -derivedDataPath build/DerivedData \
-            -only-testing:MeterBarTests/RunwayContentTests
-
-  lint:
-    name: SwiftLint
-    runs-on: macos-26-intel
-    timeout-minutes: 10
-    env:
-      SWIFTLINT_VERSION: 0.65.1
-      SWIFTLINT_SHA256: c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
-
-      - name: Install SwiftLint (pinned + checksum-verified)
-        run: |
-          set -euo pipefail
-          URL="https://github.com/realm/SwiftLint/releases/download/${SWIFTLINT_VERSION}/portable_swiftlint.zip"
-          curl --fail --location --silent --show-error \
-            --connect-timeout 15 --max-time 120 --retry 3 \
-            "$URL" -o /tmp/swiftlint.zip
-          echo "${SWIFTLINT_SHA256}  /tmp/swiftlint.zip" | shasum -a 256 --check --strict
-          unzip -o /tmp/swiftlint.zip -d /tmp/swiftlint
-          chmod +x /tmp/swiftlint/swiftlint
-
-      - name: Verify agent invariants
-        run: |
-          python3 scripts/test-agent-invariants.py
-          scripts/check-agent-invariants.sh
-
-      - name: Lint
-        # --strict: the tree is currently violation-free, so any new warning fails.
-        run: /tmp/swiftlint/swiftlint lint --strict
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
