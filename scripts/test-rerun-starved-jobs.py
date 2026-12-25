@@ -94,7 +94,7 @@ class RerunStarvedJobsTests(unittest.TestCase):
         )
 
     def test_nightlies_replace_each_other_across_branches(self):
-        for name, by_branch in (("Nightly", False), ("E2E (daily)", True)):
+        for name, by_branch in (("Nightly", False), ("CI", True)):
             github = FakeGitHub([[STARVED]], name=name)
             with self.subTest(name=name), patch.object(retry, "gh", github):
                 retry.is_current(github("actions/runs/7"))

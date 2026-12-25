@@ -13,7 +13,6 @@ from pathlib import Path
 
 repository_root = Path(sys.argv[1])
 ci_path = repository_root / ".github/workflows/ci.yml"
-e2e_path = repository_root / ".github/workflows/e2e.yml"
 nightly_path = repository_root / ".github/workflows/nightly.yml"
 release_path = repository_root / ".github/workflows/release.yml"
 signed_path = repository_root / ".github/workflows/_build-signed.yml"
@@ -147,7 +146,6 @@ def require_single_source_xcode(workflows: dict[Path, str]) -> str:
 
 
 ci = read(ci_path)
-e2e = read(e2e_path)
 nightly = read(nightly_path)
 release = read(release_path)
 signed = read(signed_path)
@@ -262,7 +260,6 @@ if (
 
 thresholds = {
     ci_path: coverage_threshold(ci, ci_path),
-    e2e_path: coverage_threshold(e2e, e2e_path),
     signed_path: coverage_threshold(signed, signed_path),
 }
 if len(set(thresholds.values())) != 1:

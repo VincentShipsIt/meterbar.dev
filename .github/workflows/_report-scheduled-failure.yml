@@ -1,11 +1,10 @@
 name: Report scheduled check
 
 # A scheduled check that goes red quietly is a check nobody is running. Nightly
-# and the daily E2E both failed on the same test for eight consecutive days
-# before anyone looked, because a cron failure notifies nobody: there is no PR
+# failed on the same test for eight consecutive days before anyone looked, because a cron failure notifies nobody: there is no PR
 # to block and no red X on a commit page anyone visits.
 #
-# Both scheduled workflows call this so the outcome lands somewhere a human
+# The scheduled workflows call this so the outcome lands somewhere a human
 # reads. One red run opens exactly one tracking issue; every further red run
 # stays silent against that same issue (no daily comment spam); the next green
 # run closes it. The notifier itself never fails the run it reports on — a
@@ -37,8 +36,8 @@ jobs:
     # and only then creates — two overlapping runs of the same check would both
     # read "nothing tracked" and both file an issue, which is exactly the daily
     # duplicate this is meant to prevent. Nightly is already serialized by its
-    # own `concurrency: nightly`; the daily E2E is not, and these crons have
-    # fired hours behind schedule before, so the overlap is not hypothetical.
+    # own `concurrency: nightly`; other callers may not be, and these crons
+    # have fired hours behind schedule before, so the overlap is not hypothetical.
     # `cancel-in-progress: false` makes the second run wait for the first one's
     # write instead of racing it.
     concurrency:
