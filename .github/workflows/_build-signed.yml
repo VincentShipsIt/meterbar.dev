@@ -59,8 +59,8 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 20
     env:
-      # Keep in parity with ci.yml and e2e.yml. The workflow contract verifier
-      # fails PR CI if any broad validation workflow lowers or drifts this floor.
+      # Keep in parity with ci.yml. The workflow contract verifier fails PR CI
+      # if either workflow lowers or drifts this floor.
       COVERAGE_THRESHOLD: 19
 
     steps:

@@ -14,7 +14,10 @@ plain git where possible. `R=repos/VincentShipsIt/meterbar.dev`.
    - `git fetch origin --prune --tags`
    - Current branch must be `master` and `git status` clean. If not, stop and tell the user.
    - Local `master` must equal `origin/master` (fast-forward if behind; stop if diverged). The release commit must be on `origin/master` (`scripts/verify-release-ancestry.sh` enforces it in CI).
-   - `SHA=$(git rev-parse HEAD)`. CI on that commit must be green: `gh api "$R/actions/workflows/ci.yml/runs?head_sha=$SHA" -q '.workflow_runs[] | [.status, .conclusion] | @tsv'`. Stop if missing, running, or failed.
+   - `SHA=$(git rev-parse HEAD)`. CI runs on pull requests, not on `master`, so check the pull request that produced the commit:
+     - `HEAD_SHA=$(gh api "$R/commits/$SHA/pulls" -q ".[] | select(.merge_commit_sha == \"$SHA\") | .head.sha")`. Stop if empty.
+     - The files must be the ones CI checked: `gh api "$R/git/commits/$SHA" -q .tree.sha` must equal `gh api "$R/git/commits/$HEAD_SHA" -q .tree.sha`. Stop if they differ (it was merged without being up to date); the next up-to-date pull request gives `master` a checked commit again.
+     - The newest CI run must be green: `gh api "$R/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$HEAD_SHA&per_page=1" -q '.workflow_runs[] | [.status, .conclusion] | @tsv'`. Stop if missing, running, or failed.
    - The latest Nightly must be green **for this commit**: `gh api "$R/actions/workflows/nightly.yml/runs?per_page=1" -q '.workflow_runs[0] | [.head_sha, .status, .conclusion, .html_url] | @tsv'`. Require `head_sha` equal to `$SHA` and `conclusion` `success`. If the latest green Nightly is for another commit, dispatch one on master (`gh api -X POST "$R/actions/workflows/nightly.yml/dispatches" -f ref=master`) and wait for it to pass. The nightly does a full signed and notarized build, so it is the dry run for this release. It failed for two weeks in November 2026 when the Apple Developer agreement had expired: a red "Import signing assets" step means fix the Apple account first, do not tag.
 
 2. **Pick the version from the latest tag, not the project file.**
