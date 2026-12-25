@@ -25,32 +25,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      SWIFTLINT_VERSION: 0.65.1
-      SWIFTLINT_SHA256: caeed6f4a679c35539ffaf124f6c4ab4a8416917f7d8796279dc52b74026059d
+      # 0.65.1, pinned by digest. The image carries SourceKit; the standalone Linux
+      # binary does not, and skips every rule that needs it.
+      SWIFTLINT_IMAGE: ghcr.io/realm/swiftlint@sha256:f47e083201e47a136cda5ae847595bfe00226c444ca226fa74fa5dc648a9b057
 
     steps:
       - name: Checkout
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
 
-      - name: Install SwiftLint (pinned + checksum-verified)
-        run: |
-          set -euo pipefail
-          URL="https://github.com/realm/SwiftLint/releases/download/${SWIFTLINT_VERSION}/swiftlint_linux_amd64.zip"
-          curl --fail --location --silent --show-error \
-            --connect-timeout 15 --max-time 120 --retry 3 \
-            "$URL" -o /tmp/swiftlint.zip
-          echo "${SWIFTLINT_SHA256}  /tmp/swiftlint.zip" | sha256sum --check --strict
-          unzip -o /tmp/swiftlint.zip -d /tmp/swiftlint
-          chmod +x /tmp/swiftlint/swiftlint*
-
       - name: Lint
         # --strict: the tree is currently violation-free, so any new warning fails.
-        # The static binary needs no Swift toolchain on the runner.
         run: |
           set -euo pipefail
-          SWIFTLINT=/tmp/swiftlint/swiftlint-static
-          [ -x "$SWIFTLINT" ] || SWIFTLINT=/tmp/swiftlint/swiftlint
-          "$SWIFTLINT" lint --strict
+          docker run --rm -v "$PWD:/repo:ro" -w /repo "$SWIFTLINT_IMAGE" \
+            swiftlint lint --strict --no-cache 2>&1 | tee /tmp/swiftlint.log
+          if grep -q 'requires SourceKit' /tmp/swiftlint.log; then
+            echo "::error::SwiftLint skipped rules because SourceKit was not available."
+            exit 1
+          fi
 
   scripts:
     name: Script checks
@@ -80,9 +72,6 @@ jobs:
 
       - name: Verify model pricing workflow contract
         run: scripts/verify-pricing-workflow-contract.sh
-
-      - name: Test CloudKit provisioning profile validation
-        run: scripts/test-cloudkit-provisioning-profile.sh
 
       - name: Test Homebrew cask update
         run: scripts/test-update-homebrew-cask.sh
@@ -120,6 +109,10 @@ jobs:
 
       - name: Select Xcode
         uses: ./.github/actions/select-xcode
+
+      # Needs plutil, so it cannot run with the other script checks.
+      - name: Test CloudKit provisioning profile validation
+        run: scripts/test-cloudkit-provisioning-profile.sh
 
       - name: Build Debug app and widget (Xcode)
         # This runner's architecture only; the Nightly and releases build both.
