@@ -38,7 +38,7 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm -v "$PWD:/repo:ro" -w /repo "$SWIFTLINT_IMAGE" \
-            swiftlint lint --strict --no-cache 2>&1 | tee /tmp/swiftlint.log
+            lint --strict --no-cache 2>&1 | tee /tmp/swiftlint.log
           if grep -q 'requires SourceKit' /tmp/swiftlint.log; then
             echo "::error::SwiftLint skipped rules because SourceKit was not available."
             exit 1
