@@ -57,10 +57,11 @@ jobs:
   test:
     name: Tests + coverage gate
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
-      # Keep in parity with ci.yml. The workflow contract verifier fails PR CI
-      # if either workflow lowers or drifts this floor.
+      # Coverage floor enforced by scripts/check-coverage.sh. Ratchet it up as
+      # coverage improves; never lower it to get a build out. Pull requests do not
+      # run the suite, so this job is the only test gate before a release.
       COVERAGE_THRESHOLD: 19
 
     steps:
@@ -75,6 +76,30 @@ jobs:
 
       - name: Run tests with coverage gate
         run: bash scripts/check-coverage.sh
+
+      - name: Reset-clock tests in a distant process zone
+        # The calendar-zone tests only mean something when the process zone
+        # differs from the calendar's (Europe/Paris). Re-run them in their own
+        # process with TZ set far from both UTC and Paris, rather than
+        # changing the zone inside the shared test process. Reuses the build
+        # from the coverage step; xcodebuild strips the TEST_RUNNER_ prefix and
+        # hands TZ to the test process.
+        env:
+          TEST_RUNNER_TZ: Pacific/Kiritimati
+        run: |
+          set -euo pipefail
+          xcodebuild test-without-building \
+            -project MeterBar.xcodeproj \
+            -scheme MeterBar \
+            -destination "platform=macOS,arch=$(uname -m)" \
+            -derivedDataPath build/DerivedData \
+            -only-testing:MeterBarTests/RunwayContentTests
+
+      - name: Verify Debug and Release identities
+        run: scripts/verify-build-identities.sh
+
+      - name: Test app launch smoke validator
+        run: scripts/test-app-launch-smoke.sh
 
   build:
     needs: test

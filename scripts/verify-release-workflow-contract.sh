@@ -160,9 +160,9 @@ test_job = job_block(signed, "test", signed_path)
 build_job = job_block(signed, "build", signed_path)
 
 # The required `build` check must never be able to pass without every other
-# required macOS job having passed, and must never be skippable. A skipped
+# required CI job having passed, and must never be skippable. A skipped
 # required check counts as passing, so `if: always()` is what turns a cancelled
-# or runner-starved `test`/`lint` into a failing `build` instead of a skipped
+# or runner-starved `lint`/`scripts` into a failing `build` instead of a skipped
 # one, and the first `build` step is what turns `always()` into a failure. A job
 # that never acquires a runner ends cancelled, which is non-passing, so the gate
 # must not gain a path filter, a continue-on-error, or any conditional.
@@ -217,7 +217,7 @@ for location in find_key(ci_workflow, "continue-on-error"):
     )
 
 ci_jobs = ci_workflow.get("jobs", {})
-for gate_job in ("build", "test", "lint"):
+for gate_job in ("build", "lint", "scripts"):
     if not isinstance(ci_jobs.get(gate_job), dict):
         raise SystemExit(f"{ci_path}: missing required jobs.{gate_job}")
     # A skipped step passes; a skipped job passes too. Neither may be conditional,
@@ -235,8 +235,8 @@ if ci_build.get("name") != "build":
 build_needs = ci_build.get("needs")
 if isinstance(build_needs, str):
     build_needs = [build_needs]
-if sorted(build_needs or []) != ["lint", "test"]:
-    raise SystemExit(f"{ci_path}: jobs.build must need both test and lint")
+if sorted(build_needs or []) != ["lint", "scripts"]:
+    raise SystemExit(f"{ci_path}: jobs.build must need both lint and scripts")
 if str(ci_build.get("if", "")).strip() != "${{ always() }}":
     raise SystemExit(
         f"{ci_path}: jobs.build must run `if: ${{{{ always() }}}}` so a failed or cancelled "
@@ -248,23 +248,23 @@ prerequisite_env = prerequisite_guard.get("env") or {}
 prerequisite_script = str(prerequisite_guard.get("run", ""))
 prerequisite_results = {str(value).strip() for value in prerequisite_env.values()}
 if (
-    not {"${{ needs.test.result }}", "${{ needs.lint.result }}"} <= prerequisite_results
-    or not re.search(r'"\$TEST_RESULT"\s*!=\s*"success"', prerequisite_script)
+    not {"${{ needs.lint.result }}", "${{ needs.scripts.result }}"} <= prerequisite_results
+    or not re.search(r'"\$SCRIPTS_RESULT"\s*!=\s*"success"', prerequisite_script)
     or not re.search(r'"\$LINT_RESULT"\s*!=\s*"success"', prerequisite_script)
     or not re.search(r"^\s*exit 1\s*$", prerequisite_script, re.MULTILINE)
 ):
     raise SystemExit(
-        f"{ci_path}: the first jobs.build step must fail unless needs.test.result and "
-        "needs.lint.result are both `success`; `always()` alone only schedules the job"
+        f"{ci_path}: the first jobs.build step must fail unless needs.lint.result and "
+        "needs.scripts.result are both `success`; `always()` alone only schedules the job"
     )
 
-thresholds = {
-    ci_path: coverage_threshold(ci, ci_path),
-    signed_path: coverage_threshold(signed, signed_path),
-}
-if len(set(thresholds.values())) != 1:
-    details = ", ".join(f"{path.name}={value}" for path, value in thresholds.items())
-    raise SystemExit(f"Coverage thresholds must match across broad validation workflows: {details}")
+# The signed build is the only place the suite runs, so its floor must not drop.
+MINIMUM_COVERAGE_THRESHOLD = 19
+threshold = coverage_threshold(signed, signed_path)
+if float(threshold) < MINIMUM_COVERAGE_THRESHOLD:
+    raise SystemExit(
+        f"{signed_path}: COVERAGE_THRESHOLD {threshold} is below {MINIMUM_COVERAGE_THRESHOLD}"
+    )
 
 # Every workflow, not just the release path: a new macOS job that skips the
 # action would silently build on the runner image default.
@@ -397,6 +397,6 @@ require(
 
 print(
     "Signed-release workflow contract verified at coverage threshold "
-    f"{next(iter(thresholds.values()))}% on Xcode {xcode_version}."
+    f"{threshold}% on Xcode {xcode_version}."
 )
 PYTHON

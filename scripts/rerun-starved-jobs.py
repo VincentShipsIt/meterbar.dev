@@ -22,7 +22,7 @@ READ_TRIES = 4
 READ_RETRY_SECONDS = 20
 NOT_ACQUIRED = "not acquired by Runner"
 # This ci.yml step only repeats the result of the jobs before it.
-PREREQUISITE_STEP = "Require tests and lint"
+PREREQUISITE_STEP = "Require quick checks"
 PASSING = {"success", "skipped", "neutral"}
 
 
