@@ -96,6 +96,19 @@ final class ClaudeCodeCLIUsageServiceTests: XCTestCase {
         XCTAssertTrue(message.contains("usage unavailable"), "message=\(message)")
     }
 
+    /// Without `--no-session-persistence` every poll leaves a "/usage" session
+    /// in the user's Claude history. The flag only works in print mode.
+    func testUsagePollDoesNotSaveAClaudeSession() async throws {
+        let binary = try makeFakeCLI(named: "args.sh", body: #"printf '%s\n' "$@""#)
+
+        let output = try await runBlocking(binaryPath: binary).get()
+
+        XCTAssertEqual(
+            output.split(separator: "\n").map(String.init),
+            ["-p", "/usage", "--no-session-persistence"]
+        )
+    }
+
     func testTimeoutIsReportedWithoutWaitingOutTheChild() async throws {
         let binary = try makeFakeCLI(named: "hang.sh", body: "sleep 30")
 
