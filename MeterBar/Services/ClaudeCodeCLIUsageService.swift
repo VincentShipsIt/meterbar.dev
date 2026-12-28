@@ -93,7 +93,10 @@ nonisolated final class ClaudeCodeCLIUsageService: Sendable {
     ) throws -> String {
         let result = ManagedProcess.run(
             executable: binaryPath,
-            arguments: ["/usage"],
+            // Print mode is what a non-TTY spawn gets anyway; the flag needs it.
+            // Without the flag every poll is saved as a session in the user's
+            // Claude history.
+            arguments: ["-p", "/usage", "--no-session-persistence"],
             environment: processEnvironment(account: account),
             workingDirectory: ServiceSupport.realHomeDirectory(),
             timeout: timeout,
