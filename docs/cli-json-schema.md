@@ -16,7 +16,7 @@ same versioned usage/cost documents over a local HTTP endpoint instead of standa
 - Optional values are omitted when the provider or cached source did not supply them.
 - JSON is the only content written to standard output for these commands.
 
-Provider identifiers are stable tokens: `claude`, `codex`, `xai`, `openrouter`, `kimi`, `zai`, `copilot`, `muse-code`, `claude-platform`, and `antigravity`. A token selects exactly that provider (`claude` never also matches `claude-platform`); `grok` and `cursor` are retired tokens that still parse as aliases of `xai` (Grok and Cursor are one provider; output always says `xai`); any other `--provider` value is a case-insensitive substring of a provider name. `displayName` is a label and can change: on 2026-12-29 "OpenAI Codex", "Google Antigravity" and "Z.ai GLM Coding Plan" became "Codex", "Antigravity" and "GLM Coding Plan". The old names still work as `--provider` filters.
+Provider identifiers are stable tokens: `claude`, `codex`, `xai`, `openrouter`, `kimi`, `zai`, `copilot`, `muse-code`, `claude-platform`, and `antigravity`. A token selects exactly that provider (`claude` never also matches `claude-platform`); `grok` and `cursor` are retired tokens that still parse as aliases of `xai` (Grok and Cursor are one provider; output always says `xai`); any other `--provider` value is a case-insensitive substring of a provider name. `displayName` is a label and can change: on 2026-12-29 "OpenAI Codex", "Google Antigravity" and "Z.ai GLM Coding Plan" became "Codex", "Antigravity" and "GLM Coding Plan". The old names still work as filters in `usage`, `doctor` and `GET /usage`; `guard` accepts only the tokens above.
 
 ## Usage
 
