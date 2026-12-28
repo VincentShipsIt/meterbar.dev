@@ -83,7 +83,7 @@ DELETE /api/profile/<slug>   Authorization: Bearer <publishKey>
   currency budgets are omitted, including Copilot's monthly dollar budget.
   A currency-only provider does not acquire an invented quota window.
 - `name` is the provider's display name, with an ordinal for a second account
-  of the same provider (`OpenAI Codex 2`). It is never an account name.
+  of the same provider (`Codex 2`). It is never an account name.
 - `plan`, `pace` and `resetsAt` may be `null` or absent. `resetsAt` is rounded
   to the minute. `plan` is included only when its account ownership is
   unambiguous across the full snapshot input, before window sanitization or

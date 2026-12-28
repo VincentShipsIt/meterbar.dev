@@ -200,6 +200,7 @@ class CursorLocalService: ObservableObject {
         hasAccess = result.probe == .tokenPresent
         credentialProbe = result.probe
         if !hasAccess { subscriptionType = nil }
+        if result.probe == .expiredToken { lastError = Self.credentialError(for: .expiredToken) }
     }
 
     // MARK: - Usage Fetching
@@ -251,7 +252,7 @@ class CursorLocalService: ObservableObject {
 
     nonisolated static func credentialError(for probe: CursorDatabaseProbe) -> ServiceError {
         switch probe {
-        case .notFound, .missingToken, .invalidToken, .tokenPresent:
+        case .notFound, .missingToken, .invalidToken, .expiredToken, .tokenPresent:
             return .notAuthenticated
         case .unreadable:
             return .apiError("Cursor's local database could not be read. Check file access and rescan.")

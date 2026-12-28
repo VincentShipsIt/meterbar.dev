@@ -42,7 +42,7 @@ Screenshot generation and the separate website-asset publishing step are documen
 
 - **Menu Bar App**: Quick access to usage data from your menu bar
 - **Per-Account Menu Bar Items**: Give up to 4 Claude Code, Codex, xAI or OpenRouter accounts their own status item, or use one merged item with an in-menu account switcher (Settings → General → Menu Bar Accounts)
-- **Multi-Service Support**: Track Claude Code, Codex CLI, xAI (Grok and Cursor in one card), OpenRouter, Kimi Code, Z.ai GLM Coding Plan, GitHub Copilot, Muse Code, Antigravity, and Claude Platform (Console API credit)
+- **Multi-Service Support**: Track Claude Code, Codex CLI, xAI (Grok and Cursor in one card), OpenRouter, Kimi Code, GLM Coding Plan, GitHub Copilot, Muse Code, Antigravity, and Claude Platform (Console API credit)
 - **Provider Status**: Service-health monitoring for every provider that publishes a status page, so you can tell a provider outage apart from your own exhausted quota
 - **Widget Support**: macOS widget for at-a-glance monitoring
 - **Zero Configuration for CLI Providers**: Reuses local CLI sign-ins without password entry
@@ -82,7 +82,7 @@ Screenshot generation and the separate website-asset publishing step are documen
 | **OpenRouter** | User-provided API key stored in Keychain | Account credits, spend, per-key limits |
 | **xAI** | Cached `grok login` session (official CLI) plus Cursor's local database. One card, one weekly gauge | Shared weekly pool, reset time, extra credits; legacy Cursor accounts add their monthly pools and on-demand spend as extra rows |
 | **Kimi Code** | Kimi Code's own sign-in file (read-only), or an API key stored in Keychain. Off until you enable it in Settings → Providers | 5-hour and weekly windows, monthly windows when the plan reports them, booster-wallet balance |
-| **Z.ai GLM Coding Plan** | Coding Plan API key stored in Keychain; you choose the international (`api.z.ai`) or mainland (`open.bigmodel.cn`) region. Off until you enable it in Settings → Providers | 5-hour and weekly credit windows, monthly MCP tool allowance, and a peak / off-peak indicator |
+| **GLM Coding Plan** | Coding Plan API key stored in Keychain; you choose the international (`api.z.ai`) or mainland (`open.bigmodel.cn`) region. Off until you enable it in Settings → Providers | 5-hour and weekly credit windows, monthly MCP tool allowance, and a peak / off-peak indicator |
 | **GitHub Copilot** | Fine-grained token stored in Keychain, read through GitHub's documented billing API. Off until you enable it in Settings → Providers | A monthly budget bar **only** for organization-managed licences with a user-level budget (needs the billing role). Personal and legacy plans show their usage state — GitHub documents no allowance for them, so MeterBar does not guess one |
 | **Muse Code** | Read-only Muse CLI sign-in (`muse login`). Off until you enable it in Settings → Providers. The first Connect may ask for Keychain access — choose Always Allow | Session and weekly windows when the account reports them. An idle 5-hour window is not shown as 0% |
 | **Antigravity** | The installed `agy` CLI (Antigravity 1.1.11 or later). MeterBar checks `agy --version` first and sends nothing else to an older one, then runs `agy -p /usage --output-format json` at most every two minutes (a failure you can fix, such as not being signed in, is not held back, so the next refresh sees the fix); `agy` keeps its own sign-in and MeterBar never reads an Antigravity credential or calls a Google endpoint. Off until you enable it in Settings → Providers. If `agy` is missing, the **Install** button there opens Terminal with Google's installer (`~/.local/bin`, no sudo), which runs only after you press Return | The Gemini group's 5-hour and weekly windows, plus the Claude and GPT group's windows as labelled rows. The output is not a published schema: when no group can be read at all, the card shows a read failure rather than a guess. A group or window MeterBar cannot identify is left out, never guessed, while the readable ones still show |
@@ -100,45 +100,45 @@ What MeterBar supports for each provider. Numbers in brackets point to the notes
 | Provider | Quota gauge | Extra usage | Usage history | Cost figure | Status page |
 |---|---|---|---|---|---|
 | **Claude Code** | Windows | Yes | Local logs | Price table | Yes |
-| **OpenAI Codex** | Windows | No (1) | Local logs | Price table | Yes |
+| **Codex** | Windows | No (1) | Local logs | Price table | Yes |
 | **xAI** | Windows | Yes | Local logs | Provider-reported | Yes |
 | **OpenRouter** | Dollars | No (1) | Spend ledger (2) | Provider-reported | Yes |
 | **Kimi Code** | Windows | Yes | No (3) | No (3) | No (4) |
-| **Z.ai GLM Coding Plan** | Windows | No (1) | No (5) | No (5) | No (4) |
+| **GLM Coding Plan** | Windows | No (1) | No (5) | No (5) | No (4) |
 | **GitHub Copilot** | Dollars | No (1) | Spend ledger (6) | Provider-reported | Yes |
 | **Muse Code** | Windows | No (1) | Local logs | Price table (7) | No (4) |
 | **Claude Platform** | Dollars | No (1) | Spend ledger (8) | Provider-reported | No (9) |
-| **Google Antigravity** | Windows | No (1) | Local logs | Price table (7) | No (4) |
+| **Antigravity** | Windows | No (1) | Local logs | Price table (7) | No (4) |
 
 #### Accounts and automation
 
 | Provider | Multi-account | Account fallback | Routing | Reset redemption | Session Wake | Guard profile | Alerts | Event integrations |
 |---|---|---|---|---|---|---|---|---|
 | **Claude Code** | Yes | Yes | Yes | No (10) | Yes | Yes | Per account | Per account |
-| **OpenAI Codex** | Yes | Yes | Yes | Yes | Yes | Yes | Per account | Per account |
+| **Codex** | Yes | Yes | Yes | Yes | Yes | Yes | Per account | Per account |
 | **xAI** | Yes | No (11) | Yes | Yes | No (12) | Yes | Per account | Per account |
 | **OpenRouter** | Yes | No (11) | Yes (13) | No (14) | No (12) | No (15) | Per account | Per account |
 | **Kimi Code** | No (16) | No (11) | Yes | No (14) | No (12) | No (15) | Provider-wide | Provider-wide |
-| **Z.ai GLM Coding Plan** | No (16) | No (11) | Yes | No (14) | No (12) | No (15) | Provider-wide | Provider-wide |
+| **GLM Coding Plan** | No (16) | No (11) | Yes | No (14) | No (12) | No (15) | Provider-wide | Provider-wide |
 | **GitHub Copilot** | No (16) | No (11) | Yes (13) | No (14) | No (12) | No (15) | Provider-wide | Provider-wide |
 | **Muse Code** | No (16) | No (11) | Yes | No (14) | No (12) | No (15) | Provider-wide | Provider-wide |
 | **Claude Platform** | No (16) | No (11) | Yes (13) | No (14) | No (12) | No (15) | Provider-wide | Provider-wide |
-| **Google Antigravity** | No (16) | No (11) | Yes (17) | No (14) | No (12) | No (15) | Provider-wide | Provider-wide |
+| **Antigravity** | No (16) | No (11) | Yes (17) | No (14) | No (12) | No (15) | Provider-wide | Provider-wide |
 
 #### Surfaces and sharing
 
 | Provider | App and menu bar | Widget | `usage`, `doctor`, `serve /usage` | `cost`, `serve /cost` | Token receipt | Limits card | Public profile | iCloud sync |
 |---|---|---|---|---|---|---|---|---|
 | **Claude Code** | Yes | Yes | Yes | Yes | Yes | Yes | Windows and tokens | Usage and quota |
-| **OpenAI Codex** | Yes | Yes | Yes | Yes | Yes | Yes | Windows and tokens | Usage and quota |
+| **Codex** | Yes | Yes | Yes | Yes | Yes | Yes | Windows and tokens | Usage and quota |
 | **xAI** | Yes | Yes | Yes | Yes | Yes | Yes | Windows and tokens | Usage and quota (18) |
 | **OpenRouter** | Yes | Yes | Yes | Yes | No (19) | Yes | No (20) | Usage (21) |
 | **Kimi Code** | Yes | Yes | Yes | No (22) | No (22) | Yes | Windows | No (23) |
-| **Z.ai GLM Coding Plan** | Yes | Yes | Yes | No (22) | No (22) | Yes | Windows | No (23) |
+| **GLM Coding Plan** | Yes | Yes | Yes | No (22) | No (22) | Yes | Windows | No (23) |
 | **GitHub Copilot** | Yes | Yes | Yes | Yes | No (19) | Yes | No (20) | Usage (21) |
 | **Muse Code** | Yes | Yes | Yes | Yes | Yes | Yes | Windows and tokens | Usage (21) |
 | **Claude Platform** | Yes | Yes | Yes | Yes | No (19) | Yes | No (20) | Usage (21) |
-| **Google Antigravity** | Yes | Yes | Yes | Yes | Yes | Yes | Windows and tokens | Usage (21) |
+| **Antigravity** | Yes | Yes | Yes | Yes | Yes | Yes | Windows and tokens | Usage (21) |
 
 #### Notes
 

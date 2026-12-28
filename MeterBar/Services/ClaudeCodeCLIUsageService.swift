@@ -312,12 +312,19 @@ nonisolated enum ClaudeCodeCLIUsageParser {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = statedZone ?? regionCalendar.timeZone
 
-        let year = calendar.component(.year, from: now)
-        let dateText = "\(year) \(cleaned)"
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = calendar.timeZone
 
+        // The CLI adds the year when the reset falls in another one, e.g.
+        // "Jan 1, 2027 at 9pm". That date is exact, so no year is guessed.
+        for format in ["MMM d, yyyy 'at' h:mma", "MMM d, yyyy 'at' ha"] {
+            formatter.dateFormat = format
+            if let parsed = formatter.date(from: cleaned) { return parsed }
+        }
+
+        let year = calendar.component(.year, from: now)
+        let dateText = "\(year) \(cleaned)"
         for format in ["yyyy MMM d 'at' h:mma", "yyyy MMM d 'at' ha"] {
             formatter.dateFormat = format
             if let parsed = formatter.date(from: dateText) {

@@ -58,6 +58,12 @@ final class XAIProviderSnapshotTests: XCTestCase {
         XCTAssertEqual(card.emptyDetail, "Run grok login")
     }
 
+    func testEmptyCardNamesAnExpiredCursorSignIn() throws {
+        var request = input(withMetrics: false, cursorHasAccess: false)
+        request.cursorSignInExpired = true
+        XCTAssertEqual(try onlyCard(request).emptyDetail, "Sign in to Cursor again")
+    }
+
     func testEmptyCardWaitsForRefreshOnceGrokIsConnected() throws {
         let card = try onlyCard(input(withMetrics: false, grokHasAccess: true))
         XCTAssertEqual(card.emptyDetail, "Waiting for refresh")

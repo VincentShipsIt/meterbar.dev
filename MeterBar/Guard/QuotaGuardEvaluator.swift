@@ -340,7 +340,7 @@ nonisolated enum QuotaGuardAccountResolver {
                 outcome: .usageError,
                 code: "unsupported_config_dir",
                 message: "--config-dir is not supported for \(target.service.displayName). "
-                    + "Only Claude Code, OpenAI Codex, and Grok have per-account config directories.",
+                    + "Only Claude Code, Codex, and Grok have per-account config directories.",
                 flag: "--config-dir",
                 value: requestedDirectory
             ))

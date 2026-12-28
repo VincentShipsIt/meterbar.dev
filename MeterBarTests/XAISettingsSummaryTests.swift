@@ -1,4 +1,5 @@
 @testable import MeterBar
+import MeterBarShared
 import XCTest
 
 /// xAI is one subscription with two data sources (Grok CLI billing and Cursor),
@@ -36,6 +37,35 @@ final class XAISettingsSummaryTests: XCTestCase {
         XCTAssertEqual(summary(grok: true).sourcesText, "Grok CLI")
         XCTAssertEqual(summary(cursor: true).sourcesText, "Cursor")
         XCTAssertEqual(summary().sourcesText, "No source connected")
+    }
+
+    func testExpiredCursorSignInIsNamedAheadOfAGrokThatWasNeverSetUp() {
+        let text = XAISettingsSummary.errorText(
+            grokError: .notAuthenticated, cursorError: .notAuthenticated, cursorProbe: .expiredToken
+        )
+        XCTAssertEqual(text, "Cursor sign-in expired. Sign in to Cursor again.")
+    }
+
+    func testErrorTextNeverSendsACursorProblemToACLI() throws {
+        let text = try XCTUnwrap(XAISettingsSummary.errorText(
+            grokError: nil, cursorError: .notAuthenticated, cursorProbe: .tokenPresent
+        ))
+        XCTAssertTrue(text.contains("Cursor"))
+        XCTAssertFalse(text.contains("CLI"))
+    }
+
+    func testErrorTextKeepsGrokAndOtherErrors() {
+        XCTAssertEqual(
+            XAISettingsSummary.errorText(
+                grokError: .apiError("grok down"), cursorError: .notAuthenticated, cursorProbe: .missingToken
+            ),
+            "grok down"
+        )
+        XCTAssertEqual(
+            XAISettingsSummary.errorText(grokError: nil, cursorError: .apiError("HTTP 500"), cursorProbe: .tokenPresent),
+            "HTTP 500"
+        )
+        XCTAssertNil(XAISettingsSummary.errorText(grokError: nil, cursorError: nil, cursorProbe: nil))
     }
 
     func testPlanPrefersGrokTierOverCursorTier() {

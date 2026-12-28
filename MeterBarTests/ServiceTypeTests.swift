@@ -12,7 +12,7 @@ final class ServiceTypeTests: XCTestCase {
 
     func testDisplayNames() {
         XCTAssertEqual(ServiceType.claudeCode.displayName, "Claude Code")
-        XCTAssertEqual(ServiceType.codexCli.displayName, "OpenAI Codex")
+        XCTAssertEqual(ServiceType.codexCli.displayName, "Codex")
         XCTAssertEqual(ServiceType.xai.displayName, "xAI")
         XCTAssertEqual(ServiceType.openRouter.displayName, "OpenRouter")
     }
@@ -43,10 +43,13 @@ final class ServiceTypeTests: XCTestCase {
         XCTAssertEqual(ServiceType.openRouter.shortName, "OpenRouter")
         XCTAssertEqual(ServiceType.kimiCode.displayName, "Kimi Code")
         XCTAssertEqual(ServiceType.kimiCode.shortName, "Kimi")
-        XCTAssertEqual(ServiceType.zaiCodingPlan.displayName, "Z.ai GLM Coding Plan")
-        XCTAssertEqual(ServiceType.zaiCodingPlan.shortName, "Z.ai")
+        XCTAssertEqual(ServiceType.zaiCodingPlan.displayName, "GLM Coding Plan")
+        XCTAssertEqual(ServiceType.zaiCodingPlan.shortName, "GLM")
         XCTAssertEqual(ServiceType.githubCopilot.displayName, "GitHub Copilot")
         XCTAssertEqual(ServiceType.githubCopilot.shortName, "Copilot")
+        XCTAssertEqual(ServiceType.antigravity.displayName, "Antigravity")
+        XCTAssertEqual(ServiceType.claudePlatform.displayName, "Claude Platform")
+        XCTAssertEqual(ServiceType.claudePlatform.shortName, "Claude Platform")
     }
 
     /// Both names must exist and be usable for every case, including any added
@@ -59,6 +62,15 @@ final class ServiceTypeTests: XCTestCase {
                 service.shortName.count > service.displayName.count,
                 "\(service): the short name must not be longer than the full one"
             )
+        }
+    }
+
+    /// Product names stand alone; the company is not put in front of them.
+    func testDisplayNamesLeaveOutTheCompany() {
+        for service in ServiceType.allCases {
+            for company in ["OpenAI ", "Google ", "Anthropic ", "Meta ", "Z.ai "] {
+                XCTAssertFalse(service.displayName.hasPrefix(company), service.displayName)
+            }
         }
     }
 

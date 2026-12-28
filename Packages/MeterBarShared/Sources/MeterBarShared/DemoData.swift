@@ -10,7 +10,7 @@ import Foundation
 ///
 /// Design rules the fixture upholds (each is asserted by `DemoDataTests`):
 ///  - **Generic labels only.** The map is keyed by `ServiceType`, whose display
-///    names ("Claude Code", "OpenAI Codex", "Cursor", "OpenRouter", "Grok")
+///    names ("Claude Code", "Codex", "Cursor", "OpenRouter", "Grok")
 ///    are product names, never the owner's custom account/profile names. The
 ///    app's demo wiring pairs this with default-only account stores so
 ///    provider cards title as "Claude" / "Codex" / "Cursor" / "OpenRouter" /

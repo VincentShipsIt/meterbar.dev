@@ -13,7 +13,9 @@ nonisolated enum CursorCredentialReader {
 
         var probe: CursorDatabaseProbe {
             switch self {
-            case .credentials: .tokenPresent
+            // An unreadable expiry counts as not expired; the server decides then.
+            case let .credentials(_, token):
+                OAuthTokenExpiry.isExpired(jwt: token, graceInterval: 0) ? .expiredToken : .tokenPresent
             case let .failure(probe): probe
             }
         }

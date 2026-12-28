@@ -106,7 +106,7 @@ final class PublicProfileDocumentTests: XCTestCase {
             Self.snapshot(id: "c", title: "me", service: .xai),
         ])
 
-        XCTAssertEqual(doc.providers.map(\.name), ["OpenAI Codex 1", "OpenAI Codex 2", "xAI"])
+        XCTAssertEqual(doc.providers.map(\.name), ["Codex 1", "Codex 2", "xAI"])
         XCTAssertFalse(doc.jsonString.contains("work"))
         XCTAssertFalse(doc.jsonString.contains("personal"))
     }

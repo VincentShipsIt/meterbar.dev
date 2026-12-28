@@ -14,7 +14,8 @@ PBKDF2-HMAC-SHA1 with salt `saltysalt`, 1003 iterations, a 16-byte key,
 AES-128-CBC with a 16-space IV and PKCS#7 padding. It reads only the existing
 Keychain generic password with service `Cursor Safe Storage`, account `Cursor Key`.
 Unknown envelopes and failed decryption are rejected. The resolved value must
-have a JWT subject before any dashboard request is sent.
+have a JWT subject before any dashboard request is sent. A session past its own
+`exp` is reported as expired, and the user is told to sign in to Cursor again.
 
 The underlying contracts are documented in [Electron safeStorage](https://www.electronjs.org/docs/latest/api/safe-storage)
 and [Chromium's macOS OSCrypt implementation](https://github.com/chromium/chromium/blob/140.0.7339.0/components/os_crypt/sync/os_crypt_mac.mm).

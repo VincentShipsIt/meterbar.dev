@@ -324,7 +324,7 @@ final class MenuBarStatusItemPlannerTests: XCTestCase {
             key: "codex",
             service: .codexCli,
             percentUsed: 100,
-            displayName: "Personal (OpenAI Codex)",
+            displayName: "Personal (Codex)",
             pinKey: "Codex CLI:personal:session"
         )
 
@@ -335,7 +335,7 @@ final class MenuBarStatusItemPlannerTests: XCTestCase {
             [
                 StatusItemPinOption(id: "Claude Code:gen:session", title: "genfeedai (Claude Code) · Session"),
                 StatusItemPinOption(id: "Claude Code:gen:weekly", title: "genfeedai (Claude Code) · Weekly"),
-                StatusItemPinOption(id: "Codex CLI:personal:session", title: "Personal (OpenAI Codex) · Session")
+                StatusItemPinOption(id: "Codex CLI:personal:session", title: "Personal (Codex) · Session")
             ]
         )
     }

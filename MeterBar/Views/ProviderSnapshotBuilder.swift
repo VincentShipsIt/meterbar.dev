@@ -30,6 +30,8 @@ enum ProviderSnapshotBuilder {
         var codexCliHasAccess: Bool = false
         /// Last Cursor probe. `nil` is unprobed; `false` is confirmed signed-out.
         var cursorHasAccess: Bool?
+        /// The saved Cursor sign-in is past its own expiry.
+        var cursorSignInExpired = false
         /// Per-key Keychain probes and refresh errors for the OpenRouter cards.
         var openRouterAccounts: [OpenRouterAccount] = []
         var openRouterAccountMetrics: [UUID: UsageMetrics] = [:]
@@ -133,6 +135,7 @@ enum ProviderSnapshotBuilder {
                 claudeCodeHasAccess: stores.claudeCodeService.hasAccess,
                 codexCliHasAccess: stores.codexCliService.hasAccess,
                 cursorHasAccess: stores.cursorService.hasAccess,
+                cursorSignInExpired: stores.cursorService.credentialProbe == .expiredToken,
                 openRouterAccounts: stores.openRouterAccounts,
                 openRouterAccountMetrics: stores.dataManager.openRouterAccountMetrics,
                 openRouterAccountAccess: openRouterAccountAccess,
@@ -564,6 +567,7 @@ enum ProviderSnapshotBuilder {
         if isDefault, input.grokHasAccess || input.cursorHasAccess == true {
             return "Waiting for refresh"
         }
+        if isDefault, input.cursorSignInExpired { return "Sign in to Cursor again" }
         return "Run grok login"
     }
 

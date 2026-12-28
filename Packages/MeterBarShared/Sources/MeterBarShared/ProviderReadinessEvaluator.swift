@@ -303,6 +303,14 @@ public enum ProviderReadinessEvaluator {
                 detail: "Cursor's encrypted sign-in could not be decrypted.",
                 recovery: "Open Cursor and sign in again, then choose Connect Cursor in xAI settings."
             )
+        case .expiredToken:
+            return ReadinessCheck(
+                id: ReadinessCheckID.auth,
+                title: title,
+                level: .fail,
+                detail: "Cursor's sign-in expired.",
+                recovery: "Open Cursor and sign in again, then choose Connect Cursor in xAI settings."
+            )
         case .invalidToken:
             return ReadinessCheck(
                 id: ReadinessCheckID.auth,

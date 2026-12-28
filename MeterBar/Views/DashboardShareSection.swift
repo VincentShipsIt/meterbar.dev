@@ -66,7 +66,7 @@ struct DashboardShareSection: View {
         case .xai: return "Grok JSONL, Cursor local state"
         case .openRouter: return "OpenRouter logs"
         case .kimiCode: return "Kimi Code usage polls"
-        case .zaiCodingPlan: return "Z.ai Coding Plan usage polls"
+        case .zaiCodingPlan: return "GLM Coding Plan usage polls"
         case .githubCopilot: return "GitHub billing polls"
         case .museCode: return "Muse Code logs"
         case .claudePlatform: return "Claude Console credit polls"

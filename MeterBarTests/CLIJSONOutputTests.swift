@@ -568,7 +568,7 @@ final class CLIJSONOutputTests: XCTestCase {
             {
               "cacheCreationTokens" : 50,
               "cacheReadTokens" : 500,
-              "displayName" : "OpenAI Codex",
+              "displayName" : "Codex",
               "estimatedCostUSD" : 1.25,
               "inputTokens" : 1000,
               "outputTokens" : 250,

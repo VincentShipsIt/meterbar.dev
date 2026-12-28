@@ -300,7 +300,7 @@ final class RouteCLITests: XCTestCase {
         )
         XCTAssertEqual(route["rank"] as? Int, 1)
         XCTAssertEqual(route["provider"] as? String, "codex")
-        XCTAssertEqual(route["providerName"] as? String, "OpenAI Codex")
+        XCTAssertEqual(route["providerName"] as? String, "Codex")
         XCTAssertEqual(route["account"] as? [String: String], ["id": work.uuidString, "label": "Work"])
         XCTAssertEqual(route["model"] as? [String: String], ["tier": "standard"])
 

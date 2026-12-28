@@ -205,7 +205,9 @@ extension ProviderSettingsView {
                 )
             }
 
-            if !summary.isConnected {
+            // The notice above already says what to do about an expired Cursor sign-in.
+            let cursorExpired = cursorService.credentialProbe == .expiredToken
+            if !summary.isConnected, !cursorExpired {
                 SettingsNotice(
                     text: "Install the Grok CLI and run `grok login`, or sign in to Cursor IDE, then Check Again. "
                         + "No password or API key is entered in MeterBar.",
@@ -214,7 +216,7 @@ extension ProviderSettingsView {
             }
 
             let grokError = grokService.firstError(for: grokAccountStore.enabledAccounts)
-            if !summary.isConnected, let grokError {
+            if !summary.isConnected, !cursorExpired, let grokError {
                 SettingsNotice(text: grokError.localizedDescription, color: MeterBarTheme.warning)
             }
 

@@ -232,9 +232,10 @@ final class ServeRouterTests: XCTestCase {
         try assertUsageEndpoint(provider: "CODEX", selects: [.codexCli])
     }
 
-    /// Codex's identifier is "Codex CLI" but it is displayed as "OpenAI
-    /// Codex", so "openai" can only match through the display name.
+    /// "glm" is in the display name "GLM Coding Plan" but not in the stored
+    /// "Z.ai Coding Plan". "openai" matches Codex's former display name.
     func testUsageEndpointProviderQueryMatchesTheDisplayName() throws {
+        XCTAssertEqual(CLIProviderFilter.select("glm"), [.zaiCodingPlan])
         try assertUsageEndpoint(provider: "openai", selects: [.codexCli])
     }
 

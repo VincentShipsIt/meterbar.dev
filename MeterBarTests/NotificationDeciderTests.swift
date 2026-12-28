@@ -350,8 +350,8 @@ final class NotificationDeciderTests: XCTestCase {
         XCTAssertEqual(fired.key, "Codex CLI-codeReview-critical")
         XCTAssertEqual(fired.quotaDisplayName, "Code Review")
         XCTAssertFalse(fired.blocksProvider)
-        XCTAssertEqual(fired.title, "OpenAI Codex Code Review Quota Exhausted")
-        XCTAssertTrue(fired.body.contains("does not block all OpenAI Codex usage"))
+        XCTAssertEqual(fired.title, "Codex Code Review Quota Exhausted")
+        XCTAssertTrue(fired.body.contains("does not block all Codex usage"))
     }
 
     func testExtraUsageKeepsExhaustedPrimaryQuotaNonblocking() {
@@ -369,8 +369,8 @@ final class NotificationDeciderTests: XCTestCase {
         let fired = result.notifications[0]
         XCTAssertEqual(fired.key, "Codex CLI-session-critical")
         XCTAssertFalse(fired.blocksProvider)
-        XCTAssertEqual(fired.title, "OpenAI Codex Session Quota Exhausted")
-        XCTAssertTrue(fired.body.contains("does not block all OpenAI Codex usage"))
+        XCTAssertEqual(fired.title, "Codex Session Quota Exhausted")
+        XCTAssertTrue(fired.body.contains("does not block all Codex usage"))
     }
 
     func testDataAtStalenessBoundaryStillNotifies() {
@@ -428,12 +428,12 @@ final class NotificationDeciderTests: XCTestCase {
             providerEnabled: true,
             alreadyNotified: [],
             accountKey: "work-account",
-            serviceDisplayName: "Work (OpenAI Codex)",
+            serviceDisplayName: "Work (Codex)",
             now: now
         )
 
         XCTAssertEqual(result.notifications.first?.key, "Codex CLI-work-account-session-critical")
-        XCTAssertEqual(result.notifications.first?.title, "Work (OpenAI Codex) Session Limit Reached")
+        XCTAssertEqual(result.notifications.first?.title, "Work (Codex) Session Limit Reached")
     }
 
     func testXAIMonthlyWeeklySlotNotificationIsTitledMonthly() {

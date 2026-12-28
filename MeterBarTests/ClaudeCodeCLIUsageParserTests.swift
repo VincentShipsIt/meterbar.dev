@@ -251,6 +251,32 @@ final class ClaudeCodeCLIUsageParserTests: XCTestCase {
         XCTAssertEqual(metrics.weeklyLimit?.resetTime, Self.utcDate("2026-10-30T10:00:00Z"))
     }
 
+    /// Claude Code adds the year when the reset falls in another one. Captured
+    /// 2026-12-29 from Claude Code 2.1.358.
+    func testParsesResetThatStatesItsYear() throws {
+        let metrics = try ClaudeCodeCLIUsageParser.parseMetrics(
+            from: """
+            Current session: 10% used · resets Jan 1, 2027 at 12:30am (Europe/Malta)
+            Current week (all models): 45% used · day 4 of 7 · resets Jan 1, 2027 at 9pm (Europe/Malta)
+            Current week (Fable): 0% used · resets Jan 1, 2027 at 9pm (Europe/Malta)
+            """,
+            now: Self.utcDate("2026-12-28T23:16:00Z"))
+
+        XCTAssertEqual(metrics.sessionLimit?.resetTime, Self.utcDate("2026-12-31T23:30:00Z"))
+        XCTAssertEqual(metrics.weeklyLimit?.resetTime, Self.utcDate("2027-01-01T20:00:00Z"))
+        XCTAssertEqual(metrics.codeReviewLimit?.resetTime, Self.utcDate("2027-01-01T20:00:00Z"))
+    }
+
+    /// A stated year is exact: a reset read shortly after it passed is not
+    /// pushed a year ahead, unlike a guessed year.
+    func testStatedYearIsNeverRolledForward() throws {
+        let metrics = try ClaudeCodeCLIUsageParser.parseMetrics(
+            from: "Current week (all models): 45% used · resets Dec 30, 2026 at 9pm (Europe/Malta)",
+            now: Self.utcDate("2027-01-02T12:00:00Z"))
+
+        XCTAssertEqual(metrics.weeklyLimit?.resetTime, Self.utcDate("2026-12-30T20:00:00Z"))
+    }
+
     func testUnknownZoneFallsBackToRegionZone() throws {
         var regionCalendar = Calendar(identifier: .gregorian)
         regionCalendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Paris"))
