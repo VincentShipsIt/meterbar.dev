@@ -200,6 +200,7 @@ class CursorLocalService: ObservableObject {
         hasAccess = result.probe == .tokenPresent
         credentialProbe = result.probe
         if !hasAccess { subscriptionType = nil }
+        if result.probe == .expiredToken { lastError = Self.credentialError(for: .expiredToken) }
     }
 
     // MARK: - Usage Fetching
@@ -213,7 +214,9 @@ class CursorLocalService: ObservableObject {
             readCredentials(forceRescan: true)
         }.value
         await MainActor.run { self.credentialProbe = credentials.probe }
-        guard case let .credentials(userId, token) = credentials else {
+        // An expired session is refused here, not by the server: a timeout or a
+        // server error would otherwise leave Cursor looking connected.
+        guard case let .credentials(userId, token) = credentials, credentials.probe != .expiredToken else {
             let error = Self.credentialError(for: credentials.probe)
             await MainActor.run {
                 self.lastError = error
@@ -251,7 +254,7 @@ class CursorLocalService: ObservableObject {
 
     nonisolated static func credentialError(for probe: CursorDatabaseProbe) -> ServiceError {
         switch probe {
-        case .notFound, .missingToken, .invalidToken, .tokenPresent:
+        case .notFound, .missingToken, .invalidToken, .expiredToken, .tokenPresent:
             return .notAuthenticated
         case .unreadable:
             return .apiError("Cursor's local database could not be read. Check file access and rescan.")

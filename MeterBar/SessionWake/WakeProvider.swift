@@ -14,14 +14,10 @@ nonisolated enum WakeProvider: String, Codable, Equatable, Sendable, CaseIterabl
     /// User-facing name for menus, notifications, and status copy, sourced from
     /// `ServiceType` so a provider rename is a single edit there rather than a
     /// hunt through every enum that names the same five products.
-    ///
-    /// The two cases deliberately pick different name concepts: this string
-    /// lands mid-sentence ("Resumed 2 of 3 … sessions"), where Codex's full
-    /// product name ("OpenAI Codex") reads as boilerplate.
     var displayName: String {
         switch self {
         case .claude: return ServiceType.claudeCode.displayName
-        case .codex: return ServiceType.codexCli.shortName
+        case .codex: return ServiceType.codexCli.displayName
         }
     }
 

@@ -141,7 +141,7 @@ final class PowerAssertionManagerTests: XCTestCase {
     func testAssertionNameIdentifiesMeterBarAndProvider() {
         XCTAssertEqual(
             IOKitPowerAssertionController.assertionName(for: .codexCli),
-            "MeterBar Stay Awake — OpenAI Codex"
+            "MeterBar Stay Awake — Codex"
         )
     }
 

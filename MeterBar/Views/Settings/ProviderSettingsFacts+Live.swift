@@ -133,7 +133,11 @@ extension ProviderSettingsFacts {
         // flagged for a Cursor login they never had.
         let error = hasAccess
             ? nil
-            : (grok.firstError(for: accounts) ?? cursor.lastError)?.localizedDescription
+            : XAISettingsSummary.errorText(
+                grokError: grok.firstError(for: accounts),
+                cursorError: cursor.lastError,
+                cursorProbe: cursor.credentialProbe
+            )
         return (hasAccess, summary.planLabel, nil, error)
     }
 

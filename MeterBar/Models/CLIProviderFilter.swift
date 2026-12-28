@@ -57,5 +57,14 @@ nonisolated public enum CLIProviderFilter {
         }
         return service.rawValue.lowercased().contains(needle)
             || service.displayName.lowercased().contains(needle)
+            || retiredNames[service]?.contains(needle) == true
     }
+
+    /// Display names from before 2026-12-29, which put the company in front.
+    /// Scripts may filter on them, so they still match. They are never shown.
+    private static let retiredNames: [ServiceType: String] = [
+        .codexCli: "openai codex",
+        .zaiCodingPlan: "z.ai glm coding plan",
+        .antigravity: "google antigravity"
+    ]
 }

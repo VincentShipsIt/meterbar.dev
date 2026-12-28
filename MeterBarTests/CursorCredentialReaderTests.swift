@@ -40,6 +40,54 @@ final class CursorCredentialReaderTests: XCTestCase {
         XCTAssertEqual(CursorCredentialReader.decode(token + "\n").probe, .invalidToken)
     }
 
+    /// The expired sign-in keeps its user, so the iCloud account identity holds,
+    /// but the probe no longer calls it signed in.
+    func testExpiredSessionIsReportedAsExpired() {
+        let expired = token(expiry: 1_000)
+        let result = CursorCredentialReader.decode(expired)
+        XCTAssertEqual(result, .credentials(userID: "synthetic-user", token: expired))
+        XCTAssertEqual(result.probe, .expiredToken)
+        XCTAssertEqual(CursorCredentialReader.decode(token(expiry: 32_503_680_000)).probe, .tokenPresent)
+        XCTAssertEqual(CursorCredentialReader.decode(token).probe, .tokenPresent, "No expiry is not expired")
+    }
+
+    @MainActor
+    func testExpiredSessionLeavesTheServiceSignedOutWithAnError() async {
+        let expired = token(expiry: 1_000)
+        let service = CursorLocalService(
+            fetchData: { _ in throw ServiceError.notAuthenticated },
+            credentialReader: { _, _ in .credentials(userID: "synthetic-user", token: expired) }
+        )
+        await service.prepareAccess()
+        XCTAssertFalse(service.hasAccess)
+        XCTAssertEqual(service.credentialProbe, .expiredToken)
+        guard case .notAuthenticated = service.lastError else {
+            return XCTFail("Expected a sign-in error, got \(String(describing: service.lastError))")
+        }
+        XCTAssertEqual(service.externalAccountIdentity(), "synthetic-user")
+    }
+
+    /// A timeout or server error must not leave an expired sign-in looking connected.
+    @MainActor
+    func testExpiredSessionIsNotPolled() async {
+        let expired = token(expiry: 1_000)
+        let service = CursorLocalService(
+            fetchData: { _ in throw ServiceError.apiError("HTTP 500") },
+            credentialReader: { _, _ in .credentials(userID: "synthetic-user", token: expired) }
+        )
+        await service.prepareAccess()
+        do {
+            _ = try await service.fetchUsageMetrics()
+            XCTFail("An expired sign-in must not produce usage")
+        } catch {
+            guard case ServiceError.notAuthenticated = error else {
+                return XCTFail("Expected a sign-in error, got \(error)")
+            }
+        }
+        XCTAssertFalse(service.hasAccess)
+        XCTAssertEqual(service.credentialProbe, .expiredToken)
+    }
+
     func testUnsupportedAndMalformedEncryptedValuesNeverReachKeychain() {
         let values = [
             "cursor-safe-storage:v2:unknown", "cursor-safe-storage:v1:not base64",
@@ -138,6 +186,11 @@ final class CursorCredentialReaderTests: XCTestCase {
 
     // Independent fixture: OpenSSL AES-128-CBC / Python hashlib.pbkdf2_hmac.
     // Every value here is synthetic; no real credentials or Keychain reads.
+    private func token(expiry: Int) -> String {
+        [#"{"alg":"none"}"#, #"{"sub":"auth0|synthetic-user","exp":\#(expiry)}"#]
+            .map { Data($0.utf8).base64EncodedString().replacingOccurrences(of: "=", with: "") }
+            .joined(separator: ".") + ".sig"
+    }
     private var token: String {
         let header = Data(#"{"alg":"none"}"#.utf8).base64EncodedString()
         let payload = Data(#"{"sub":"auth0|synthetic-user"}"#.utf8).base64EncodedString()

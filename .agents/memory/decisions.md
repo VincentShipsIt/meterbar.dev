@@ -7,6 +7,10 @@ status: active
 
 Live ADRs only.
 
+## Provider names are product names
+
+**Accepted 2026-12-29.** A provider is shown by its product's own name, without the company in front: "Codex", "Antigravity", "GLM Coding Plan". The company stays only when it is part of the product's name (GitHub Copilot) or when one entry covers several products (xAI: Grok and Cursor). `ServiceType.displayName` and `shortName` are the only source. Claude Platform has no shorter form, because "Claude" is Claude Code. Raw values, CLI tokens and public-profile wire identities did not change; only labels did, including `displayName` in CLI JSON.
+
 ## Antigravity reads `agy` print mode, not Google's backend
 
 **Accepted 2026-11-30.** Antigravity was on hold (no machine-readable quota API) and Gemini CLI is out (Google forbids third-party reuse of its OAuth). Google still documents only the interactive `/usage` panel, but the CLI has a headless print mode (`agy -p /usage --output-format json`, agy 1.1.11+), so MeterBar runs the user's own CLI and reads that output. No credential is read, no Google endpoint is called. Rejected: the app or `agy` local language server (agy 1.2.2+ needs a CSRF token third parties cannot get) and Antigravity's OAuth client against `cloudcode-pa.googleapis.com` (reported to risk account suspension). The output has no published schema, so any other shape is parse drift. The shape was captured live on 2026-12-03 with agy 1.5.23 (`command.data.groups`, snake_case buckets); see `providers.md`.

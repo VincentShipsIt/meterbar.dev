@@ -48,18 +48,22 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
     /// The full product name. Use it wherever a provider is being *named*:
     /// settings section headers, sidebar rows, notification titles, CLI JSON,
     /// share cards.
+    ///
+    /// This is the product's own name, without the company in front. The company
+    /// stays only when it is part of the product's name (GitHub Copilot) or when
+    /// one entry covers several products (xAI: Grok and Cursor).
     public var displayName: String {
         switch self {
         case .claudeCode: return "Claude Code"
-        case .codexCli: return "OpenAI Codex"
+        case .codexCli: return "Codex"
         case .xai: return "xAI"
         case .openRouter: return "OpenRouter"
         case .kimiCode: return "Kimi Code"
-        case .zaiCodingPlan: return "Z.ai GLM Coding Plan"
+        case .zaiCodingPlan: return "GLM Coding Plan"
         case .githubCopilot: return "GitHub Copilot"
         case .museCode: return "Muse Code"
         case .claudePlatform: return "Claude Platform"
-        case .antigravity: return "Google Antigravity"
+        case .antigravity: return "Antigravity"
         }
     }
 
@@ -80,10 +84,10 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
         case .xai: return "xAI"
         case .openRouter: return "OpenRouter"
         case .kimiCode: return "Kimi"
-        case .zaiCodingPlan: return "Z.ai"
+        case .zaiCodingPlan: return "GLM"
         case .githubCopilot: return "Copilot"
         case .museCode: return "Muse"
-        case .claudePlatform: return "Console"
+        case .claudePlatform: return "Claude Platform"
         case .antigravity: return "Antigravity"
         }
     }

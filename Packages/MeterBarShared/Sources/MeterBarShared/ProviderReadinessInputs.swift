@@ -19,6 +19,8 @@ public enum CursorDatabaseProbe: String, Codable, Sendable, Equatable {
     case encryptedCredentialUnavailable
     /// Readable, but the token is not a usable JWT.
     case invalidToken
+    /// Readable, but the session JWT is past its own expiry. Cursor must sign in again.
+    case expiredToken
     /// Readable and a usable session JWT was resolved.
     case tokenPresent
 }
@@ -206,7 +208,7 @@ public struct KimiCodeReadinessInput: Sendable {
     }
 }
 
-/// Fixture-able facts for the Z.ai GLM Coding Plan provider (API key only).
+/// Fixture-able facts for the GLM Coding Plan provider (API key only).
 public struct ZaiCodingPlanReadinessInput: Sendable {
     public var hasAPIKey: Bool
     public var region: ZaiCodingPlanRegion

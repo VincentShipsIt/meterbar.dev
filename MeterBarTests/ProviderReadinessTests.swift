@@ -506,7 +506,9 @@ final class ProviderReadinessTests: XCTestCase {
     }
 
     func testCursorCredentialFailuresKeepDatabaseReadableAndExplainRecovery() {
-        for probe in [CursorDatabaseProbe.needsKeychainAccess, .encryptedCredentialUnavailable, .invalidToken] {
+        for probe in [
+            CursorDatabaseProbe.needsKeychainAccess, .encryptedCredentialUnavailable, .invalidToken, .expiredToken
+        ] {
             let report = ProviderReadinessEvaluator.cursor(CursorReadinessInput(
                 isInstalled: true, database: probe, now: now
             ))

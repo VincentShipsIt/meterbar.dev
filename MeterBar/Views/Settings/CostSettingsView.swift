@@ -541,7 +541,7 @@ struct CostSettingsView: View {
                 EmptyStateCard(
                     systemImage: "exclamationmark.triangle.fill",
                     title: "Nothing to scan",
-                    message: "Enable Claude Code or OpenAI Codex to scan local token logs.",
+                    message: "Enable Claude Code or Codex to scan local token logs.",
                     tone: .warning
                 )
             }

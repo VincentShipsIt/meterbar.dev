@@ -92,6 +92,13 @@ final class CLIProviderFilterTests: XCTestCase {
         }
     }
 
+    /// Labels lost the company name, but scripts that filter on the old ones keep working.
+    func testRetiredDisplayNamesStillSelectTheirProvider() {
+        XCTAssertEqual(CLIProviderFilter.select("OpenAI Codex"), [.codexCli])
+        XCTAssertEqual(CLIProviderFilter.select("Z.ai GLM Coding Plan"), [.zaiCodingPlan])
+        XCTAssertEqual(CLIProviderFilter.select("Google Antigravity"), [.antigravity])
+    }
+
     func testSelectionFiltersACachedMetricsSnapshot() {
         let metrics: [ServiceType: UsageMetrics] = [
             .claudeCode: metric(.claudeCode),

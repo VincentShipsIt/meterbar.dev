@@ -189,13 +189,16 @@ final class ProviderSnapshotTests: ProviderSnapshotTestCase {
         XCTAssertEqual(
             snapshots.map(\.service),
             [
-                .antigravity, .claudeCode, .codexCli, .claudePlatform, .githubCopilot, .kimiCode,
-                .museCode, .openRouter, .xai, .zaiCodingPlan
+                .antigravity, .claudeCode, .claudePlatform, .codexCli, .githubCopilot, .zaiCodingPlan,
+                .kimiCode, .museCode, .openRouter, .xai
             ]
         )
         XCTAssertEqual(
             snapshots.map(\.title),
-            ["Antigravity", "Claude", "Codex", "Console", "Copilot", "Kimi", "Muse", "OpenRouter", "xAI", "Z.ai"]
+            [
+                "Antigravity", "Claude", "Claude Platform", "Codex", "Copilot", "GLM",
+                "Kimi", "Muse", "OpenRouter", "xAI"
+            ]
         )
     }
 

@@ -59,7 +59,7 @@ final class SocialShareCardContentTests: XCTestCase {
         let content = SocialShareCardContent(
             tokenTotal: 1_234_567,
             sessionCount: 42,
-            providerNames: ["OpenAI Codex", "Claude Code"],
+            providerNames: ["Codex", "Claude Code"],
             topProviderName: "Claude Code",
             dailyBurn: Self.burn([1, 2, 3]),
             generatedAt: Date(timeIntervalSince1970: 0)

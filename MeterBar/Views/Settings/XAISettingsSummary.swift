@@ -1,4 +1,5 @@
 import Foundation
+import MeterBarShared
 
 /// What the xAI settings pane says about its two data sources as one provider.
 ///
@@ -27,6 +28,25 @@ nonisolated struct XAISettingsSummary: Equatable, Sendable {
         case (false, true): "Cursor"
         case (false, false): "No source connected"
         }
+    }
+
+    /// The Overview error while neither source is connected. An expired Cursor
+    /// sign-in was working before, so it is named ahead of a Grok CLI that may
+    /// never have been set up. The generic "sign in to the provider's CLI" text
+    /// is wrong for Cursor, which has no CLI step.
+    static func errorText(
+        grokError: ServiceError?,
+        cursorError: ServiceError?,
+        cursorProbe: CursorDatabaseProbe?
+    ) -> String? {
+        if cursorProbe == .expiredToken {
+            return "Cursor sign-in expired. Sign in to Cursor again."
+        }
+        if let grokError { return grokError.localizedDescription }
+        if case .notAuthenticated = cursorError {
+            return "Cursor needs you to sign in. Open Cursor and sign in again."
+        }
+        return cursorError?.localizedDescription
     }
 
     /// One label for both sources. Grok's billing tier (already mapped to its
