@@ -90,7 +90,7 @@ struct WidgetSettingsPreviewData {
         now: Date
     ) -> UsageMetrics {
         let used = [28.0, 54.0, 76.0, 41.0, 63.0][index % 5]
-        if service == .claudePlatform {
+        if service == .claudePlatform || service == .museApp {
             return UsageMetrics(
                 service: service,
                 weeklyLimit: UsageLimit(used: used, total: 100, resetTime: nil),

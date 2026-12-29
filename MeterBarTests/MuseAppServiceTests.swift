@@ -212,6 +212,11 @@ final class MuseAppServiceTests: XCTestCase {
         XCTAssertEqual(harness.pageLoads, 1)
         XCTAssertTrue(harness.service.hasAccess, "a changed site is not a credential problem")
 
+        // Every `meterbar refresh` is a new process.
+        let nextProcess = makeHarness()
+        _ = await failure(nextProcess.service)
+        XCTAssertEqual(nextProcess.pageLoads, 0)
+
         harness.site.update { $0.exposesAction = true }
         harness.clock.update { $0 += MuseAppService.failedSearchCooldown }
         let metrics = try await harness.service.fetchUsageMetrics()
@@ -267,6 +272,23 @@ final class MuseAppServiceTests: XCTestCase {
         let metrics = try await harness.service.fetchUsageMetrics()
         XCTAssertFalse(metrics.hasData)
         XCTAssertEqual(harness.service.statusNote, MuseAppAccountSupport.unlimited.message)
+    }
+
+    func testAnExpiredSessionForgetsThePlanAndIsRemembered() async throws {
+        let harness = makeHarness()
+        harness.site.update {
+            $0.answer = #"1:{"success":true,"subscription":{"usage":{"state":"UNLIMITED","percentUsed":0}}}"#
+        }
+        _ = try await harness.service.fetchUsageMetrics()
+        XCTAssertNotNil(harness.service.statusNote)
+
+        harness.site.update { $0.actionStatus = 401 }
+        _ = await failure(harness.service)
+        XCTAssertNil(harness.service.statusNote, "the card must ask for a fresh cookie")
+        XCTAssertTrue(MuseAppSharedSetting.loadIsRejected(directory: settingsDirectory))
+
+        XCTAssertTrue(harness.service.saveCookie("hatch_sess=second"))
+        XCTAssertFalse(MuseAppSharedSetting.loadIsRejected(directory: settingsDirectory))
     }
 
     func testTheLiveTransportKeepsNothingAndRefusesRedirects() {

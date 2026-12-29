@@ -254,7 +254,11 @@ struct ProviderSettingsView: View {
             if snapshots.isEmpty {
                 if providerVisibility.isEnabled(service) {
                     if let idle = providerSnapshots(for: service).first(where: { $0.emptyStatusLabel != nil }) {
-                        EmptyStateCard(systemImage: "clock", title: "Window idle", message: idle.emptyDetail)
+                        EmptyStateCard(
+                            systemImage: "clock",
+                            title: idle.service == .museCode ? "Window idle" : idle.emptyStatusLabel ?? "No data",
+                            message: idle.emptyDetail
+                        )
                     } else {
                         EmptyStateCard(
                             systemImage: "chart.bar",
@@ -353,7 +357,7 @@ struct ProviderSettingsView: View {
             }
         case .museApp:
             MuseAppSettingsSection {
-                Task { await dataManager.refresh(service: .museApp) }
+                Task { await dataManager.sessionChanged(for: .museApp) }
             }
         case .claudePlatform:
             ClaudePlatformSettingsSection {

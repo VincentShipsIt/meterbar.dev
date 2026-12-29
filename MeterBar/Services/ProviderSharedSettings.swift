@@ -139,6 +139,8 @@ nonisolated enum ClaudePlatformSupportSetting {
 nonisolated enum MuseAppSharedSetting {
     private static let supportKey = "museAppSupport"
     private static let actionKey = "museAppActionID"
+    private static let rejectedKey = "museAppSessionRejected"
+    private static let searchBlockedKey = "museAppSearchBlockedUntil"
 
     static func loadSupport(directory: URL? = SharedMetricsStore.containerURL) -> MuseAppAccountSupport? {
         ProviderSharedSettings.value(for: supportKey, directory: directory)
@@ -147,6 +149,31 @@ nonisolated enum MuseAppSharedSetting {
 
     static func saveSupport(_ support: MuseAppAccountSupport?, directory: URL? = SharedMetricsStore.containerURL) {
         ProviderSharedSettings.set(support?.rawValue, for: supportKey, directory: directory)
+    }
+
+    /// muse.ai refused the stored session, and it has not been replaced since.
+    static func loadIsRejected(directory: URL? = SharedMetricsStore.containerURL) -> Bool {
+        ProviderSharedSettings.value(for: rejectedKey, directory: directory) == "true"
+    }
+
+    static func saveIsRejected(_ isRejected: Bool, directory: URL? = SharedMetricsStore.containerURL) {
+        guard isRejected != loadIsRejected(directory: directory) else { return }
+        ProviderSharedSettings.set(isRejected ? "true" : nil, for: rejectedKey, directory: directory)
+    }
+
+    /// Nil when it has passed, or lies further ahead than MeterBar ever sets it
+    /// (the clock was moved).
+    static func loadSearchBlockedUntil(now: Date, directory: URL? = SharedMetricsStore.containerURL) -> Date? {
+        let stored = ProviderSharedSettings.value(for: searchBlockedKey, directory: directory)
+        guard let seconds = stored.flatMap(Double.init) else { return nil }
+        let date = Date(timeIntervalSince1970: seconds)
+        return date > now && date <= now.addingTimeInterval(MuseAppService.failedSearchCooldown) ? date : nil
+    }
+
+    static func saveSearchBlockedUntil(_ date: Date?, directory: URL? = SharedMetricsStore.containerURL) {
+        let value = date.map { String($0.timeIntervalSince1970) }
+        guard value != ProviderSharedSettings.value(for: searchBlockedKey, directory: directory) else { return }
+        ProviderSharedSettings.set(value, for: searchBlockedKey, directory: directory)
     }
 
     /// The value becomes a request header, so anything but a plain id is ignored.

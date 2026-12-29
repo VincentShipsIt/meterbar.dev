@@ -386,17 +386,25 @@ enum ProviderSnapshotBuilder {
                 authNotice: notice(for: service, accountID: nil, metrics: metrics, input: input),
                 freshnessNote: metrics == nil ? nil : input.simpleProviderFreshness[service]
             )
-            if service == .museCode, metrics == nil,
-               input.simpleProviderAccess[service] == true,
-               input.simpleProviderNotes[service] == MuseCodeCopy.idle,
-               input.lastErrors.simpleProviders[service] == nil,
-               input.parseHealth[service]?.isSustainedOrParseFailure != true {
-                card.emptyStatusLabel = "Idle"
-            }
+            if metrics == nil { card.emptyStatusLabel = emptyStatusLabel(for: service, input: input) }
             result.append(card)
         }
 
         return orderedForDisplay(applyingPlanLabels(to: result, input: input))
+    }
+
+    /// The provider answered, and the answer has no quota to draw. Nil while it
+    /// is signed out or failing: those states speak for themselves.
+    private static func emptyStatusLabel(for service: ServiceType, input: Input) -> String? {
+        guard input.simpleProviderAccess[service] == true,
+              input.lastErrors.simpleProviders[service] == nil,
+              input.parseHealth[service]?.isSustainedOrParseFailure != true else { return nil }
+        switch (service, input.simpleProviderNotes[service]) {
+        case (.museCode, MuseCodeCopy.idle): return "Idle"
+        case (.museApp, MuseAppAccountSupport.unlimited.message): return "No limit"
+        case (.museApp, MuseAppAccountSupport.notReported.message): return "Not reported"
+        default: return nil
+        }
     }
 
     /// Stamps each provider's plan onto the card that owns the live credentials:
@@ -476,7 +484,7 @@ enum ProviderSnapshotBuilder {
              .antigravity:
             lastError = input.lastErrors.simpleProviders[service]
             probed = input.simpleProviderAccess[service]
-            usesAPIKey = service != .kimiCode && service != .museCode && service != .antigravity
+            usesAPIKey = ![.kimiCode, .museCode, .museApp, .antigravity].contains(service)
         }
 
         let parseHealth = input.parseHealth[service]

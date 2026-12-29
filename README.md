@@ -108,7 +108,7 @@ What MeterBar supports for each provider. Numbers in brackets point to the notes
 | **GLM Coding Plan** | Windows | No (1) | No (5) | No (5) | No (4) |
 | **GitHub Copilot** | Dollars | No (1) | Spend ledger (6) | Provider-reported | Yes |
 | **Muse Code** | Windows | No (1) | Local logs | Price table (7) | No (4) |
-| **Muse** | Windows | No (1) | No (24) | No (24) | No (4) |
+| **Muse** | Windows | No (25) | No (24) | No (24) | No (4) |
 | **Claude Platform** | Dollars | No (1) | Spend ledger (8) | Provider-reported | No (9) |
 | **Antigravity** | Windows | No (1) | Local logs | Price table (7) | No (4) |
 
@@ -170,6 +170,7 @@ What MeterBar supports for each provider. Numbers in brackets point to the notes
 22. No usage history, so there are no tokens or costs to show.
 23. No usage history to sync, and MeterBar reads no account identity that two Macs could match for the quota windows.
 24. muse.ai reports only the current week's percentage, not past usage or a price, and the Muse app keeps no local token log MeterBar can read.
+25. Purchased additional tokens are shown as their own row. muse.ai reports no pay-as-you-go extra usage.
 
 <!-- provider-feature-matrix:end -->
 

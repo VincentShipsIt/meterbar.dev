@@ -450,9 +450,10 @@ nonisolated public enum ProviderReadinessInspector {
     static func museAppReport(
         refreshError: ServiceError? = nil,
         hasCookie: () -> Bool = { MuseAppService.shared.hasCookie },
-        support: () -> MuseAppAccountSupport? = { MuseAppSharedSetting.loadSupport() }
+        support: () -> MuseAppAccountSupport? = { MuseAppSharedSetting.loadSupport() },
+        wasRejected: () -> Bool = { MuseAppSharedSetting.loadIsRejected() }
     ) -> ProviderReadiness {
-        var isRejected = false
+        var isRejected = wasRejected()
         if case .notAuthenticated? = refreshError { isRejected = true }
         return ProviderReadinessEvaluator.museApp(
             MuseAppReadinessInput(

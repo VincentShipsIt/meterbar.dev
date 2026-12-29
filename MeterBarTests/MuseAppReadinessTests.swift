@@ -27,7 +27,8 @@ final class MuseAppReadinessTests: XCTestCase {
             let report = ProviderReadinessInspector.museAppReport(
                 refreshError: nil,
                 hasCookie: { true },
-                support: { support }
+                support: { support },
+                wasRejected: { false }
             )
             let data = check(report, ReadinessCheckID.data)
             XCTAssertEqual(data?.level, support == .readable ? .pass : .warn, support.rawValue)
@@ -39,11 +40,23 @@ final class MuseAppReadinessTests: XCTestCase {
         let report = ProviderReadinessInspector.museAppReport(
             refreshError: .notAuthenticated,
             hasCookie: { true },
-            support: { .readable }
+            support: { .readable },
+            wasRejected: { false }
         )
         XCTAssertEqual(check(report, ReadinessCheckID.auth)?.level, .fail)
         XCTAssertEqual(check(report, ReadinessCheckID.auth)?.detail, "The muse.ai session has expired.")
         XCTAssertEqual(check(report, ReadinessCheckID.data)?.level, .warn)
+    }
+
+    /// `meterbar doctor` runs without the app's refresh errors.
+    func testAnEarlierRejectionStillAsksForAFreshCookie() {
+        let report = ProviderReadinessInspector.museAppReport(
+            hasCookie: { true },
+            support: { nil },
+            wasRejected: { true }
+        )
+        XCTAssertEqual(check(report, ReadinessCheckID.auth)?.level, .fail)
+        XCTAssertEqual(check(report, ReadinessCheckID.auth)?.detail, "The muse.ai session has expired.")
     }
 
     func testSupportTokensAreStable() {

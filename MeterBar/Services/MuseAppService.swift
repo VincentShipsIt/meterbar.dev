@@ -73,7 +73,12 @@ final class MuseAppService: ObservableObject, SimpleUsageProviding {
     private let cookieStore: ProviderAPIKeyStore
     private let dependencies: MuseAppServiceDependencies
     private let accessCache = BriefAccessCache()
-    private var searchBlockedUntil: Date?
+    /// Shared with the CLI, whose every run is a new process.
+    private var searchBlockedUntil: Date? {
+        didSet {
+            MuseAppSharedSetting.saveSearchBlockedUntil(searchBlockedUntil, directory: dependencies.settingsDirectory)
+        }
+    }
     private var inFlight: Task<UsageMetrics, Error>?
     private var permit: MuseAppPollPermit?
     /// Counts credential changes, so a poll in flight across one can tell that
@@ -84,6 +89,10 @@ final class MuseAppService: ObservableObject, SimpleUsageProviding {
         self.cookieStore = ProviderAPIKeyStore(keychainKey: Self.keychainKey, keychain: keychain)
         self.dependencies = dependencies
         self.support = MuseAppSharedSetting.loadSupport(directory: dependencies.settingsDirectory)
+        self.searchBlockedUntil = MuseAppSharedSetting.loadSearchBlockedUntil(
+            now: dependencies.now(),
+            directory: dependencies.settingsDirectory
+        )
     }
 
     /// Attribute-only Keychain probe: never decrypts, never prompts.
@@ -198,6 +207,7 @@ final class MuseAppService: ObservableObject, SimpleUsageProviding {
         planName = answer.reading.planName
         usageNote = answer.reading.tokensLeft
         MuseAppSharedSetting.saveSupport(answer.reading.support, directory: dependencies.settingsDirectory)
+        MuseAppSharedSetting.saveIsRejected(false, directory: dependencies.settingsDirectory)
         // Kept only after it produced a reading.
         MuseAppSharedSetting.saveActionID(answer.actionID, directory: dependencies.settingsDirectory)
     }
@@ -211,8 +221,10 @@ final class MuseAppService: ObservableObject, SimpleUsageProviding {
             serviceError = ServiceSupport.serviceError(from: error)
         }
         if case .notAuthenticated = serviceError {
-            // `doctor` must not call an expired session readable.
-            MuseAppSharedSetting.saveSupport(nil, directory: dependencies.settingsDirectory)
+            // Neither the card nor `doctor` may describe the plan of an expired
+            // session: both ask for a fresh cookie instead.
+            forgetAccount()
+            MuseAppSharedSetting.saveIsRejected(true, directory: dependencies.settingsDirectory)
         }
         lastError = serviceError
         return serviceError
@@ -225,6 +237,11 @@ final class MuseAppService: ObservableObject, SimpleUsageProviding {
         objectWillChange.send()
         lastError = nil
         searchBlockedUntil = nil
+        forgetAccount()
+        MuseAppSharedSetting.saveIsRejected(false, directory: dependencies.settingsDirectory)
+    }
+
+    private func forgetAccount() {
         support = nil
         planName = nil
         usageNote = nil
