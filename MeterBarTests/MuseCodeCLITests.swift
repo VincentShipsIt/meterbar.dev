@@ -76,9 +76,16 @@ final class MuseCodeCLITests: XCTestCase {
         XCTAssertEqual(sent.all, [["--version"]])
 
         // Switched off while the version was checked.
-        let disabled = await MuseCodeCLI.ask(binary: "/bin/muse", isEnabled: { false }) { _, arguments, _ in
+        let switchedOff = await MuseCodeCLI.ask(binary: "/bin/muse", isEnabled: { sent.all.count < 2 }) { _, arguments, _ in
             sent.append(arguments)
             return Data("Muse Code 1.5.5".utf8)
+        }
+        XCTAssertEqual(switchedOff, .unavailable)
+        XCTAssertEqual(sent.all, [["--version"], ["--version"]])
+
+        let disabled = await MuseCodeCLI.ask(binary: "/bin/muse", isEnabled: { false }) { _, arguments, _ in
+            sent.append(arguments)
+            return nil
         }
         XCTAssertEqual(disabled, .unavailable)
         XCTAssertEqual(sent.all.count, 2)
@@ -94,6 +101,10 @@ final class MuseCodeCLITests: XCTestCase {
             arguments == ["--version"] ? Data("Muse Code 1.5.5".utf8) : nil
         }
         XCTAssertEqual(silent, .failed)
+
+        // A timed-out version check must not count as "no CLI".
+        let slow = await MuseCodeCLI.ask(binary: "/bin/muse", isEnabled: { true }) { _, _, _ in nil }
+        XCTAssertEqual(slow, .failed)
     }
 
     func testOnlyACleanExitIsRead() async {

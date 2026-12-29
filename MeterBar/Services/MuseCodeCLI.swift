@@ -25,7 +25,7 @@ nonisolated enum MuseCodeCLI {
 
     enum Outcome: Equatable, Sendable {
         case answered(MuseCodeUsageReading)
-        /// `muse usage` ran without an answer MeterBar can read.
+        /// The CLI ran without an answer MeterBar can read.
         case failed
         /// No CLI that can be asked, or one that runs on an API key and so
         /// knows nothing about the subscription.
@@ -43,12 +43,11 @@ nonisolated enum MuseCodeCLI {
     }
 
     static func ask(binary: String?, isEnabled: @Sendable () -> Bool, run: Run) async -> Outcome {
-        guard let binary,
-              let version = await run(binary, versionArguments, versionTimeout), isSupported(version: version),
-              // Switched off while the version was checked.
-              isEnabled() else {
-            return .unavailable
-        }
+        guard let binary, isEnabled() else { return .unavailable }
+        // A slow or failed check says nothing about which version is installed.
+        guard let version = await run(binary, versionArguments, versionTimeout) else { return .failed }
+        // It may have been switched off while the version was checked.
+        guard isSupported(version: version), isEnabled() else { return .unavailable }
         guard let answer = await run(binary, usageArguments, usageTimeout) else { return .failed }
         return parse(answer)
     }
@@ -151,9 +150,8 @@ nonisolated enum MuseCodeCLI {
 }
 
 /// Whether the Muse CLI is the working source: set when it answers, cleared when
-/// it cannot be asked. Not secret; shared so the settings
-/// panel and `meterbar doctor` do not ask for Keychain access that the
-/// CLI makes unnecessary.
+/// it cannot be asked. Not secret; shared so the settings panel and
+/// `meterbar doctor` do not ask for Keychain access the CLI makes unnecessary.
 nonisolated enum MuseCodeSharedSetting {
     private static let key = "museCodeCLIAnswers"
 

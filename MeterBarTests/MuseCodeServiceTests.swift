@@ -444,6 +444,8 @@ private nonisolated final class ServiceHarness: @unchecked Sendable {
         box.harness = self
     }
 
+    deinit { try? FileManager.default.removeItem(at: settingsDirectory) }
+
     var now: Date {
         get { locked { instant } }
         set { locked { instant = newValue } }
