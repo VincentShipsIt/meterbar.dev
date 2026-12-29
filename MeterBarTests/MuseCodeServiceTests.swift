@@ -59,6 +59,15 @@ final class MuseCodeServiceTests: XCTestCase {
             }
         }
         XCTAssertEqual(harness.cliReads, 2, "a command that failed waits out the interval")
+
+        // Reconnect with the prompt denied is no reason to blank the bars either.
+        harness.denyPrompt = true
+        do {
+            _ = try await harness.service.connect()
+            XCTFail("expected a failure")
+        } catch {
+            assertAPIError(error, "Request failed")
+        }
         XCTAssertEqual(harness.service.credentialProbe(), .ready)
 
         harness.cliOutcome = .unavailable
@@ -419,6 +428,7 @@ private nonisolated final class ServiceHarness: @unchecked Sendable {
     let gate = MuseCodeSuspendGate()
     var suspend = false
     var blockBackground = false
+    var denyPrompt = false
 
     private let lock = NSLock()
     private var instant: Date
@@ -536,7 +546,7 @@ private nonisolated final class ServiceHarness: @unchecked Sendable {
             reads += 1
             modes.append(mode)
         }
-        if blockBackground, mode == .background {
+        if mode == .background ? blockBackground : denyPrompt {
             return .interactionRequired
         }
         let secret = #"{"access_token":"\#(Self.token)","api_key":"\#(Self.inferenceKey)"}"#

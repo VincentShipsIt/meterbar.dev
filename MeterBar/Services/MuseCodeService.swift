@@ -223,7 +223,7 @@ final class MuseCodeService: ObservableObject, SimpleUsageProviding {
             throw ServiceError.notAuthenticated
         }
         switch credential {
-        case .needsConnect where !interactive && cliAnswers, .needsKeychainAccess where !interactive && cliAnswers:
+        case .needsConnect where cliAnswers, .needsKeychainAccess where cliAnswers:
             // The CLI is the working source and only failed this time. An empty
             // answer here would replace the last good reading.
             let error = ServiceError.apiError("Request failed")
