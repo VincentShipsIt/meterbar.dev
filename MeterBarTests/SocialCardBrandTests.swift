@@ -61,6 +61,7 @@ final class SocialCardBrandTests: XCTestCase {
             .zaiCodingPlan: MeterBarTheme.BrandAccentDark.zaiCodingPlan,
             .githubCopilot: MeterBarTheme.BrandAccentDark.githubCopilot,
             .museCode: MeterBarTheme.BrandAccentDark.museCode,
+            .museApp: MeterBarTheme.BrandAccentDark.museApp,
             .claudePlatform: MeterBarTheme.BrandAccentDark.claudePlatform,
             .antigravity: MeterBarTheme.BrandAccentDark.antigravity,
         ]

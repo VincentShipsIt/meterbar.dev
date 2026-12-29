@@ -27,7 +27,7 @@ nonisolated struct PublicProfileDocument: Codable, Equatable, Sendable {
     /// until the contract and the site list it.
     static let contractServices: Set<ServiceType> = [
         .claudeCode, .codexCli, .xai, .openRouter, .kimiCode,
-        .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform, .antigravity
+        .zaiCodingPlan, .githubCopilot, .museCode, .museApp, .claudePlatform, .antigravity
     ]
     static let maxWindowsPerProvider = 6
     static let maxModels = 3

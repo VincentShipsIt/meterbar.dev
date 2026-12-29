@@ -59,6 +59,8 @@ final class ProviderVisibilityStore: ObservableObject {
             userDefaults.set(enabled, forKey: StorageKeys.githubCopilotProviderEnabled)
         case .museCode:
             userDefaults.set(enabled, forKey: StorageKeys.museCodeProviderEnabled)
+        case .museApp:
+            userDefaults.set(enabled, forKey: StorageKeys.museAppProviderEnabled)
         case .claudePlatform:
             userDefaults.set(enabled, forKey: StorageKeys.claudePlatformProviderEnabled)
         case .antigravity:
@@ -90,6 +92,9 @@ final class ProviderVisibilityStore: ObservableObject {
         }
         if !userDefaults.bool(forKey: StorageKeys.museCodeProviderEnabled) {
             hiddenServices.insert(.museCode)
+        }
+        if !userDefaults.bool(forKey: StorageKeys.museAppProviderEnabled) {
+            hiddenServices.insert(.museApp)
         }
         if !userDefaults.bool(forKey: StorageKeys.claudePlatformProviderEnabled) {
             hiddenServices.insert(.claudePlatform)

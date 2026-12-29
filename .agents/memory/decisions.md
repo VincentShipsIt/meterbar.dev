@@ -7,6 +7,10 @@ status: active
 
 Live ADRs only.
 
+## Muse and Muse Code are two providers
+
+**Accepted 2026-12-29 (#768).** Meta sells the Muse app plan and Muse Code separately, so `.museApp` ("Muse") sits next to `.museCode` ("Muse Code", whose short name was "Muse" until now). The CLI token is `muse-app`; `muse` stays a substring filter that matches both. Muse has no public usage API and its app's sign-in is unreadable, so the user pastes the muse.ai `Cookie` header, as for Claude Platform; browser cookie stores are not read. Accepted cost: the site's request id changes with its deploys, so this provider will need occasional repairs. Rejected: folding it into Muse Code (different limits) and guessing a percentage when the site gives none.
+
 ## Provider names are product names
 
 **Accepted 2026-12-29.** A provider is shown by its product's own name, without the company in front: "Codex", "Antigravity", "GLM Coding Plan". The company stays only when it is part of the product's name (GitHub Copilot) or when one entry covers several products (xAI: Grok and Cursor). `ServiceType.displayName` and `shortName` are the only source. Claude Platform has no shorter form, because "Claude" is Claude Code. Raw values, CLI tokens and public-profile wire identities did not change; only labels did, including `displayName` in CLI JSON.

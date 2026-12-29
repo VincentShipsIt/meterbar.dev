@@ -12,6 +12,8 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
     case zaiCodingPlan = "Z.ai Coding Plan"
     case githubCopilot = "GitHub Copilot"
     case museCode = "Muse Code"
+    /// The Muse app and muse.ai. A different subscription from Muse Code.
+    case museApp = "Muse"
     case claudePlatform = "Claude Platform"
     case antigravity = "Antigravity"
 
@@ -39,6 +41,7 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
         case "Z.ai Coding Plan": self = .zaiCodingPlan
         case "GitHub Copilot": self = .githubCopilot
         case "Muse Code": self = .museCode
+        case "Muse": self = .museApp
         case "Claude Platform": self = .claudePlatform
         case "Antigravity": self = .antigravity
         default: return nil
@@ -62,6 +65,7 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
         case .zaiCodingPlan: return "GLM Coding Plan"
         case .githubCopilot: return "GitHub Copilot"
         case .museCode: return "Muse Code"
+        case .museApp: return "Muse"
         case .claudePlatform: return "Claude Platform"
         case .antigravity: return "Antigravity"
         }
@@ -86,7 +90,8 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
         case .kimiCode: return "Kimi"
         case .zaiCodingPlan: return "GLM"
         case .githubCopilot: return "Copilot"
-        case .museCode: return "Muse"
+        case .museCode: return "Muse Code"
+        case .museApp: return "Muse"
         case .claudePlatform: return "Claude Platform"
         case .antigravity: return "Antigravity"
         }
@@ -103,6 +108,7 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
         case .zaiCodingPlan: return "z.circle.fill"
         case .githubCopilot: return "sparkles"
         case .museCode: return "circle.grid.cross.fill"
+        case .museApp: return "infinity"
         case .claudePlatform: return "creditcard.fill"
         case .antigravity: return "arrow.up.circle.fill"
         }
@@ -120,6 +126,7 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
         case .zaiCodingPlan: return "ZaiCodingPlanIcon"
         case .githubCopilot: return "GitHubCopilotIcon"
         case .museCode: return "MuseCodeIcon"
+        case .museApp: return "MuseAppIcon"
         case .claudePlatform: return "ClaudePlatformIcon"
         case .antigravity: return "AntigravityIcon"
         }
@@ -136,8 +143,9 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
         case .zaiCodingPlan: return 6
         case .githubCopilot: return 7
         case .museCode: return 8
-        case .claudePlatform: return 9
-        case .antigravity: return 10
+        case .museApp: return 9
+        case .claudePlatform: return 10
+        case .antigravity: return 11
         }
     }
 
@@ -147,12 +155,13 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
     public var usesCurrencyValueStyle: Bool {
         switch self {
         case .openRouter, .githubCopilot, .claudePlatform: return true
-        case .claudeCode, .codexCli, .xai, .kimiCode, .zaiCodingPlan, .museCode, .antigravity: return false
+        case .claudeCode, .codexCli, .xai, .kimiCode, .zaiCodingPlan, .museCode, .museApp,
+             .antigravity: return false
         }
     }
 
     /// Whether MeterBar can poll a verified first-party status page for this
-    /// provider. Kimi Code, Z.ai, Muse Code, Claude Platform and Antigravity
+    /// provider. Kimi Code, Z.ai, Muse Code, Muse, Claude Platform and Antigravity
     /// have none MeterBar has verified, so they are left out of the status
     /// surfaces rather than pointed at a neighbouring product's page: Z.ai's
     /// old `zai.statuspage.io` has been stale since March 2026 and is not
@@ -161,7 +170,7 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
     public var hasStatusPage: Bool {
         switch self {
         case .claudeCode, .codexCli, .xai, .openRouter, .githubCopilot: return true
-        case .kimiCode, .zaiCodingPlan, .museCode, .claudePlatform, .antigravity: return false
+        case .kimiCode, .zaiCodingPlan, .museCode, .museApp, .claudePlatform, .antigravity: return false
         }
     }
 
@@ -183,6 +192,7 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
+             .museApp,
              .claudePlatform,
              .antigravity: true
         }
@@ -201,7 +211,7 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
     /// page is where they are switched on.
     public var isOptInByDefault: Bool {
         switch self {
-        case .openRouter, .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform,
+        case .openRouter, .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .museApp, .claudePlatform,
              .antigravity: return true
         case .claudeCode, .codexCli, .xai: return false
         }
@@ -231,7 +241,7 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .claudeCode, .codexCli, .xai, .museCode, .antigravity: return .localLogs
         case .openRouter, .githubCopilot, .claudePlatform: return .polledLedger
-        case .kimiCode, .zaiCodingPlan: return .unavailable
+        case .kimiCode, .zaiCodingPlan, .museApp: return .unavailable
         }
     }
 
@@ -258,7 +268,7 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .claudeCode, .codexCli, .museCode, .antigravity: return .priceTable
         case .xai, .openRouter, .githubCopilot, .claudePlatform: return .providerReported
-        case .kimiCode, .zaiCodingPlan: return .unavailable
+        case .kimiCode, .zaiCodingPlan, .museApp: return .unavailable
         }
     }
 
@@ -269,7 +279,7 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
     public var syncsQuotaToICloud: Bool {
         switch self {
         case .claudeCode, .codexCli, .xai: return true
-        case .openRouter, .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform,
+        case .openRouter, .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .museApp, .claudePlatform,
              .antigravity: return false
         }
     }
@@ -342,7 +352,7 @@ public enum ServiceType: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .claudeCode: return .model(label: modelLimitLabel)
         case .xai: return .onDemand
-        case .codexCli, .openRouter, .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform,
+        case .codexCli, .openRouter, .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .museApp, .claudePlatform,
              .antigravity:
             return .codeReview
         }

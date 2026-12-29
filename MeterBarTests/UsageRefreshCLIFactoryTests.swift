@@ -241,7 +241,7 @@ final class UsageRefreshCLIFactoryTests: XCTestCase {
     }
 
     func testFactoryHonorsInjectedSimpleProviderMembershipIncludingEmptyDictionary() async throws {
-        for service in [ServiceType.kimiCode, .zaiCodingPlan, .githubCopilot, .museCode] {
+        for service in [ServiceType.kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .museApp] {
             let provider = SimpleProvider(service: service)
             let injected = try makeFixture(
                 accounts: [],
@@ -438,6 +438,7 @@ final class UsageRefreshCLIFactoryTests: XCTestCase {
                 .zaiCodingPlan: unused,
                 .githubCopilot: unused,
                 .museCode: unused,
+                .museApp: unused,
                 .claudePlatform: unused,
                 .antigravity: unused,
             ],

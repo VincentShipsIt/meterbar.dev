@@ -40,6 +40,9 @@ public enum WidgetPlaceholderMetrics {
         case .museCode:
             used = 22
             resetDelay = 3 * 24 * 60 * 60
+        case .museApp:
+            used = 34
+            resetDelay = 5 * 24 * 60 * 60
         case .claudePlatform:
             used = 38
             resetDelay = nil

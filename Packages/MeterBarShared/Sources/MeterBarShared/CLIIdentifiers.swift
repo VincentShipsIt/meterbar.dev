@@ -17,6 +17,8 @@ public extension ServiceType {
         case .zaiCodingPlan: "zai"
         case .githubCopilot: "copilot"
         case .museCode: "muse-code"
+        // Not "muse": scripts already use that to filter for Muse Code.
+        case .museApp: "muse-app"
         case .claudePlatform: "claude-platform"
         case .antigravity: "antigravity"
         }

@@ -254,7 +254,11 @@ struct ProviderSettingsView: View {
             if snapshots.isEmpty {
                 if providerVisibility.isEnabled(service) {
                     if let idle = providerSnapshots(for: service).first(where: { $0.emptyStatusLabel != nil }) {
-                        EmptyStateCard(systemImage: "clock", title: "Window idle", message: idle.emptyDetail)
+                        EmptyStateCard(
+                            systemImage: "clock",
+                            title: idle.service == .museCode ? "Window idle" : idle.emptyStatusLabel ?? "No data",
+                            message: idle.emptyDetail
+                        )
                     } else {
                         EmptyStateCard(
                             systemImage: "chart.bar",
@@ -351,6 +355,10 @@ struct ProviderSettingsView: View {
             MuseCodeSettingsSection {
                 Task { await dataManager.refresh(service: .museCode) }
             }
+        case .museApp:
+            MuseAppSettingsSection {
+                Task { await dataManager.sessionChanged(for: .museApp) }
+            }
         case .claudePlatform:
             ClaudePlatformSettingsSection {
                 Task { await dataManager.refresh(service: .claudePlatform) }
@@ -397,6 +405,7 @@ struct ProviderSettingsView: View {
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
+             .museApp,
              .claudePlatform,
              .antigravity:
             // Kimi's booster wallet is shown inside its own panel; the Z.ai plan has none.
@@ -452,6 +461,7 @@ struct ProviderSettingsView: View {
                      .zaiCodingPlan,
                      .githubCopilot,
                      .museCode,
+                     .museApp,
                      .claudePlatform,
                      .antigravity:
                     break

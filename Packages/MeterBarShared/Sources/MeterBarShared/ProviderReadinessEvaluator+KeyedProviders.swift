@@ -137,6 +137,58 @@ extension ProviderReadinessEvaluator {
         )
     }
 
+    // MARK: Muse
+
+    public static func museApp(_ input: MuseAppReadinessInput) -> ProviderReadiness {
+        let installed = ReadinessCheck(
+            id: ReadinessCheckID.installed,
+            title: "App required",
+            level: .pass,
+            detail: "The Muse app is not read; only muse.ai is used."
+        )
+        let hasSession = input.hasCookie && !input.isRejected
+        let auth = ReadinessCheck(
+            id: ReadinessCheckID.auth,
+            title: "muse.ai session",
+            level: hasSession ? .pass : .fail,
+            detail: hasSession
+                ? "A muse.ai session cookie is configured."
+                : input.hasCookie ? "The muse.ai session has expired." : "The muse.ai session cookie is missing.",
+            recovery: hasSession
+                ? nil
+                : "Paste the Cookie header from a signed-in muse.ai request in MeterBar Settings."
+        )
+        let data: ReadinessCheck
+        switch (hasSession, input.support) {
+        case (false, _):
+            data = ReadinessCheck(
+                id: ReadinessCheckID.data,
+                title: "Usage readable",
+                level: .warn,
+                detail: "Weekly usage becomes readable once a muse.ai session is configured."
+            )
+        case (true, nil):
+            data = ReadinessCheck(
+                id: ReadinessCheckID.data,
+                title: "Usage readable",
+                level: .warn,
+                detail: "The account has not been checked yet.",
+                recovery: "Run `meterbar refresh`, or refresh in the app."
+            )
+        case let (true, support?):
+            data = ReadinessCheck(
+                id: ReadinessCheckID.data,
+                title: "Usage readable",
+                level: support.isReadable ? .pass : .warn,
+                detail: support.message
+            )
+        }
+        return ProviderReadiness(
+            provider: .museApp,
+            checks: [installed, auth, data, refreshCheck(input.refreshError)]
+        )
+    }
+
     // MARK: Z.ai Coding Plan
 
     public static func zaiCodingPlan(_ input: ZaiCodingPlanReadinessInput) -> ProviderReadiness {

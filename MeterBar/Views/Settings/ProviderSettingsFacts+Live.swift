@@ -58,6 +58,13 @@ extension ProviderSettingsFacts {
                     nil,
                     MuseCodeService.shared.lastError?.localizedDescription
                 )
+            case .museApp:
+                (
+                    MuseAppService.shared.cachedHasAccess,
+                    MuseAppService.shared.planName,
+                    nil,
+                    MuseAppService.shared.lastError?.localizedDescription
+                )
             case .claudePlatform:
                 (
                     ClaudePlatformService.shared.cachedHasAccess,

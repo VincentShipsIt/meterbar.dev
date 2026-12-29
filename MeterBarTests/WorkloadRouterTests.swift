@@ -12,7 +12,7 @@ final class WorkloadRouterTests: XCTestCase {
     /// The providers that have no per-account identity: one provider-wide
     /// snapshot each, enabled by visibility alone.
     private static let accountlessProviders: [ServiceType] = [
-        .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform, .antigravity,
+        .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .museApp, .claudePlatform, .antigravity,
     ]
 
     /// A balance with no depleting quota behind it: the shape a Claude Platform
@@ -22,7 +22,7 @@ final class WorkloadRouterTests: XCTestCase {
     }
 
     func testWorkloadRoutingCapabilityIsExplicitForEveryTrackedProvider() {
-        XCTAssertEqual(ServiceType.allCases.count, 10)
+        XCTAssertEqual(ServiceType.allCases.count, 11)
         for service in ServiceType.allCases {
             XCTAssertTrue(service.supportsWorkloadRouting, service.rawValue)
         }

@@ -453,7 +453,7 @@ nonisolated extension ServiceType {
         switch self {
         case .openRouter,
              .githubCopilot: return .utc
-        case .claudeCode, .codexCli, .xai, .kimiCode, .zaiCodingPlan, .museCode,
+        case .claudeCode, .codexCli, .xai, .kimiCode, .zaiCodingPlan, .museCode, .museApp,
              .claudePlatform, .antigravity: return .local
         }
     }

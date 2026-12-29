@@ -192,6 +192,16 @@ extension DemoData {
             costUSD: 5.50,
             sessionCount: 14
         ),
+        // muse.ai reports a percentage and no tokens.
+        DemoProviderCost(
+            provider: .museApp,
+            inputTokens: 0,
+            outputTokens: 0,
+            cacheCreationTokens: 0,
+            cacheReadTokens: 0,
+            costUSD: 0,
+            sessionCount: 0
+        ),
         // Claude Platform is a credit balance read from the Console, not a token log.
         DemoProviderCost(
             provider: .claudePlatform,

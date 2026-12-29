@@ -492,7 +492,8 @@ final class PublicProfileDocumentTests: XCTestCase {
             Set(PublicProfileDocument.contractServices.map(\.rawValue)),
             [
                 "Claude Code", "Codex CLI", "xAI", "OpenRouter", "Kimi Code",
-                "Z.ai Coding Plan", "GitHub Copilot", "Muse Code", "Claude Platform", "Antigravity"
+                "Z.ai Coding Plan", "GitHub Copilot", "Muse Code", "Muse", "Claude Platform",
+                "Antigravity"
             ]
         )
     }

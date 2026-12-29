@@ -95,6 +95,30 @@ final class ProviderSnapshotTests: ProviderSnapshotTestCase {
         XCTAssertNotEqual(ProviderCardPresentation.statusText(for: snapshot), "Idle")
     }
 
+    @MainActor
+    func testAMuseAnswerWithoutAPercentageIsNotOffline() throws {
+        for (support, label) in [(MuseAppAccountSupport.unlimited, "No limit"), (.notReported, "Not reported")] {
+            var input = makeInput(metrics: [.museApp: UsageMetrics(service: .museApp)], enabledServices: [.museApp])
+            input.simpleProviderAccess[.museApp] = true
+            input.simpleProviderNotes[.museApp] = support.message
+            let answered = try XCTUnwrap(ProviderSnapshotBuilder.snapshots(input).first)
+            XCTAssertEqual(ProviderCardPresentation.statusText(for: answered), label)
+            XCTAssertEqual(ProviderCardHeader.Content(snapshot: answered).subtitle, support.message)
+
+            input.lastErrors.simpleProviders[.museApp] = .apiError("HTTP 503")
+            XCTAssertNil(try XCTUnwrap(ProviderSnapshotBuilder.snapshots(input).first).emptyStatusLabel)
+        }
+    }
+
+    @MainActor
+    func testARejectedMuseSessionAsksForALogin() throws {
+        let cached = UsageMetrics(service: .museApp, weeklyLimit: UsageLimit(used: 3, total: 100, resetTime: nil))
+        var input = makeInput(metrics: [.museApp: cached], enabledServices: [.museApp])
+        input.simpleProviderAccess[.museApp] = false
+        input.lastErrors.simpleProviders[.museApp] = .notAuthenticated
+        XCTAssertEqual(try XCTUnwrap(ProviderSnapshotBuilder.snapshots(input).first).authNotice, .loginRequired)
+    }
+
     /// Cursor answered without a quota (#735). "Waiting for refresh" would
     /// promise a number that is not coming.
     func testXAIReadingWithoutAnyLimitSaysSoInsteadOfWaiting() {
@@ -182,6 +206,7 @@ final class ProviderSnapshotTests: ProviderSnapshotTestCase {
                 .zaiCodingPlan: makeMetrics(service: .zaiCodingPlan, weekly: 70),
                 .githubCopilot: makeMetrics(service: .githubCopilot, weekly: 80),
                 .museCode: makeMetrics(service: .museCode, weekly: 85),
+                .museApp: makeMetrics(service: .museApp, weekly: 3),
                 .claudePlatform: makeMetrics(service: .claudePlatform, weekly: 15)
             ]
         ))
@@ -190,14 +215,14 @@ final class ProviderSnapshotTests: ProviderSnapshotTestCase {
             snapshots.map(\.service),
             [
                 .antigravity, .claudeCode, .claudePlatform, .codexCli, .githubCopilot, .zaiCodingPlan,
-                .kimiCode, .museCode, .openRouter, .xai
+                .kimiCode, .museApp, .museCode, .openRouter, .xai
             ]
         )
         XCTAssertEqual(
             snapshots.map(\.title),
             [
                 "Antigravity", "Claude", "Claude Platform", "Codex", "Copilot", "GLM",
-                "Kimi", "Muse", "OpenRouter", "xAI"
+                "Kimi", "Muse", "Muse Code", "OpenRouter", "xAI"
             ]
         )
     }
@@ -274,7 +299,7 @@ final class ProviderSnapshotTests: ProviderSnapshotTestCase {
         ))
 
         // Popover shows every enabled provider, including empty-state cards.
-        XCTAssertEqual(snapshots.count, 10)
+        XCTAssertEqual(snapshots.count, 11)
         XCTAssertFalse(snapshots[0].hasMetrics)
         // …the dashboard filters to providers with data.
         XCTAssertEqual(snapshots.filter(\.hasMetrics).map(\.service), [.xai])

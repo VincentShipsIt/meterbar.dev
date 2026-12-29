@@ -30,6 +30,7 @@ enum DiagnosticsRunner {
         zaiCodingPlanError: ServiceError? = nil,
         githubCopilotError: ServiceError? = nil,
         museCodeError: ServiceError? = nil,
+        museAppError: ServiceError? = nil,
         claudePlatformError: ServiceError? = nil,
         antigravityError: ServiceError? = nil
     ) -> [ServiceType: ServiceError] {
@@ -59,6 +60,9 @@ enum DiagnosticsRunner {
         }
         if let museCodeError {
             result[.museCode] = museCodeError
+        }
+        if let museAppError {
+            result[.museApp] = museAppError
         }
         if let claudePlatformError {
             result[.claudePlatform] = claudePlatformError

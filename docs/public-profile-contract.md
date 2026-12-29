@@ -74,7 +74,7 @@ DELETE /api/profile/<slug>   Authorization: Bearer <publishKey>
 
 - `provider` is the app's exact `ServiceType.rawValue`: `Claude Code`,
   `Codex CLI`, `xAI`, `OpenRouter`, `Kimi Code`, `Z.ai Coding Plan`,
-  `GitHub Copilot`, `Muse Code`, `Claude Platform`, or `Antigravity`. The
+  `GitHub Copilot`, `Muse Code`, `Muse`, `Claude Platform`, or `Antigravity`. The
   site validates these wire identities; older `Cursor` and `Grok` uploads remain accepted.
   Providers without a dedicated color render with a neutral mark. Unknown
   wire identities are rejected rather than stored, so the app only publishes

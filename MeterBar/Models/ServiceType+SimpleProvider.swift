@@ -8,7 +8,7 @@ extension ServiceType {
     /// In display order. Adding a provider here is what makes the popover and
     /// dashboard build a card for it (`ProviderSnapshotBuilder`).
     static let simpleProviderCases: [ServiceType] = [
-        .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform, .antigravity
+        .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .museApp, .claudePlatform, .antigravity
     ]
 
     /// What the empty card asks for when no credential is readable.
@@ -31,6 +31,11 @@ extension ServiceType {
             )
         case .museCode:
             return MuseCodeCopy.setupPrompt
+        case .museApp:
+            return String(
+                localized: "provider.muse_app.setup_prompt",
+                defaultValue: "Add your muse.ai session to see your weekly limit"
+            )
         case .claudePlatform:
             return String(
                 localized: "provider.claude_platform.setup_prompt",

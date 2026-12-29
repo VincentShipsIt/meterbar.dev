@@ -42,6 +42,11 @@ nonisolated enum ServiceSupport {
             referer: "https://chatgpt.com/"
         )
 
+        static let muse = BrowserSite(
+            origin: "https://muse.ai",
+            referer: "https://muse.ai/"
+        )
+
         static let claudePlatform = BrowserSite(
             origin: "https://platform.claude.com",
             referer: "https://platform.claude.com/settings/billing"
@@ -77,7 +82,8 @@ nonisolated enum ServiceSupport {
     /// It keeps credentials in their provider-managed stores and prevents
     /// responses from persisting cookies, cached data, or credential state.
     static func makeUsageSession(
-        configuration: URLSessionConfiguration = .ephemeral
+        configuration: URLSessionConfiguration = .ephemeral,
+        delegate: URLSessionDelegate? = nil
     ) -> URLSession {
         let safeConfiguration = (configuration.copy() as? URLSessionConfiguration) ?? .ephemeral
         safeConfiguration.urlCache = nil
@@ -88,7 +94,7 @@ nonisolated enum ServiceSupport {
         safeConfiguration.timeoutIntervalForRequest = 30
         safeConfiguration.timeoutIntervalForResource = 60
         safeConfiguration.waitsForConnectivity = true
-        return URLSession(configuration: safeConfiguration)
+        return URLSession(configuration: safeConfiguration, delegate: delegate, delegateQueue: nil)
     }
 
     /// Byte-transport that does **not** use `URLSession.data(for:)`.

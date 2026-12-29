@@ -131,6 +131,7 @@ nonisolated enum RoutingCandidateAssembler {
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
+             .museApp,
              .claudePlatform,
              .antigravity:
             false
@@ -185,6 +186,7 @@ nonisolated enum RoutingCandidateAssembler {
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
+             .museApp,
              .claudePlatform,
              .antigravity:
             return []

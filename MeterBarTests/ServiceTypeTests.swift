@@ -47,6 +47,10 @@ final class ServiceTypeTests: XCTestCase {
         XCTAssertEqual(ServiceType.zaiCodingPlan.shortName, "GLM")
         XCTAssertEqual(ServiceType.githubCopilot.displayName, "GitHub Copilot")
         XCTAssertEqual(ServiceType.githubCopilot.shortName, "Copilot")
+        XCTAssertEqual(ServiceType.museCode.displayName, "Muse Code")
+        XCTAssertEqual(ServiceType.museCode.shortName, "Muse Code")
+        XCTAssertEqual(ServiceType.museApp.displayName, "Muse")
+        XCTAssertEqual(ServiceType.museApp.shortName, "Muse")
         XCTAssertEqual(ServiceType.antigravity.displayName, "Antigravity")
         XCTAssertEqual(ServiceType.claudePlatform.displayName, "Claude Platform")
         XCTAssertEqual(ServiceType.claudePlatform.shortName, "Claude Platform")
@@ -75,7 +79,7 @@ final class ServiceTypeTests: XCTestCase {
     }
 
     func testAllCasesCount() {
-        XCTAssertEqual(ServiceType.allCases.count, 10)
+        XCTAssertEqual(ServiceType.allCases.count, 11)
     }
 
     func testCodable() throws {

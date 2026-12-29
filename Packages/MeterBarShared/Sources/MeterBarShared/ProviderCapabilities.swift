@@ -121,6 +121,18 @@ public struct ProviderCapabilities: Equatable, Sendable {
                 hasAccountScopedNotifications: false,
                 hasAccountScopedQuotaEvents: false
             )
+        case .museApp:
+            // One pasted muse.ai session and one account. Purchased tokens are a
+            // balance beside the weekly window, not an overage switch.
+            return ProviderCapabilities(
+                isMultiAccount: false,
+                supportsExtraUsage: false,
+                supportsResetRedemption: false,
+                supportsGuardConfigDirectory: false,
+                supportsSessionWake: false,
+                hasAccountScopedNotifications: false,
+                hasAccountScopedQuotaEvents: false
+            )
         case .claudePlatform:
             // One Console session and one API organization. Credit grants
             // expire instead of resetting and the Console exposes no banked

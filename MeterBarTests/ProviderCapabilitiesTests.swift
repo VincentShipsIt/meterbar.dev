@@ -157,6 +157,29 @@ final class ProviderCapabilitiesTests: XCTestCase {
         XCTAssertTrue(QuotaEventSnapshotCatalog.flatProviders.contains(.museCode))
     }
 
+    func testMuseIsASingleAccountOptInProviderApartFromMuseCode() {
+        XCTAssertEqual(
+            ServiceType.museApp.capabilities,
+            ProviderCapabilities(
+                isMultiAccount: false,
+                supportsExtraUsage: false,
+                supportsResetRedemption: false,
+                supportsGuardConfigDirectory: false,
+                supportsSessionWake: false,
+                hasAccountScopedNotifications: false,
+                hasAccountScopedQuotaEvents: false
+            )
+        )
+        XCTAssertFalse(ServiceType.museApp.writesLocalTokenLogs)
+        XCTAssertTrue(ServiceType.museApp.isOptInByDefault)
+        XCTAssertFalse(ServiceType.museApp.hasStatusPage)
+        XCTAssertNil(ServiceType.museApp.statusPageURL)
+        XCTAssertTrue(ServiceType.museApp.supportsWorkloadRouting)
+        XCTAssertNotEqual(ServiceType.museApp.assetName, ServiceType.museCode.assetName)
+        XCTAssertTrue(UsageNotificationCoordinator.flatNotificationServices.contains(.museApp))
+        XCTAssertTrue(QuotaEventSnapshotCatalog.flatProviders.contains(.museApp))
+    }
+
     func testClaudePlatformIsASingleAccountOptInCreditProviderWithoutAStatusPage() {
         XCTAssertEqual(
             ServiceType.claudePlatform.capabilities,
@@ -490,6 +513,7 @@ final class ProviderCapabilitiesTests: XCTestCase {
             zaiCodingPlanError: .apiError("zai"),
             githubCopilotError: .apiError("copilot"),
             museCodeError: .apiError("muse"),
+            museAppError: .apiError("muse-app"),
             claudePlatformError: .apiError("claude-platform"),
             antigravityError: .apiError("antigravity")
         )

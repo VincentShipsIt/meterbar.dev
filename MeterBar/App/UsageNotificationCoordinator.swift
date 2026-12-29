@@ -219,6 +219,7 @@ final class UsageNotificationCoordinator {
                  .zaiCodingPlan,
                  .githubCopilot,
                  .museCode,
+                 .museApp,
                  .claudePlatform,
                  .antigravity:
                 assertionFailure(

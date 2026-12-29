@@ -69,6 +69,7 @@ struct DashboardShareSection: View {
         case .zaiCodingPlan: return "GLM Coding Plan usage polls"
         case .githubCopilot: return "GitHub billing polls"
         case .museCode: return "Muse Code logs"
+        case .museApp: return "Muse usage polls"
         case .claudePlatform: return "Claude Console credit polls"
         case .antigravity: return "Antigravity logs"
         }

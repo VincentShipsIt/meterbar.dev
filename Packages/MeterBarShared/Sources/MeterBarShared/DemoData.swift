@@ -50,6 +50,7 @@ public enum DemoData {
             .zaiCodingPlan: zaiCodingPlan(now: now),
             .githubCopilot: githubCopilot(now: now),
             .museCode: museCode(now: now),
+            .museApp: museApp(now: now),
             .claudePlatform: claudePlatform(now: now),
             .antigravity: antigravity(now: now)
         ]
@@ -205,6 +206,24 @@ public enum DemoData {
                 windowSeconds: weeklyWindowSeconds,
                 periodKind: .weekly
             ),
+            lastUpdated: now
+        )
+    }
+
+    /// Muse (the app): one weekly window plus purchased tokens.
+    private static func museApp(now: Date) -> UsageMetrics {
+        UsageMetrics(
+            service: .museApp,
+            weeklyLimit: UsageLimit(
+                used: 31,
+                total: 100,
+                resetTime: now.addingTimeInterval(4 * 24 * 3_600),
+                windowSeconds: weeklyWindowSeconds,
+                periodKind: .weekly
+            ),
+            additionalLimits: [
+                UsageLimit(used: 25, total: 100, resetTime: nil, label: "Additional tokens")
+            ],
             lastUpdated: now
         )
     }

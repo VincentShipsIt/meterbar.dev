@@ -59,6 +59,7 @@ enum WidgetSettingsAccountProjection {
                  .zaiCodingPlan,
                  .githubCopilot,
                  .museCode,
+                 .museApp,
                  .claudePlatform,
                  .antigravity:
                 return [

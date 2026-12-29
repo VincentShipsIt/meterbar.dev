@@ -24,6 +24,8 @@ nonisolated enum StorageKeys {
     static let githubCopilotProviderEnabled = "GitHubCopilotProviderEnabled"
     /// Muse Code is off until the user turns it on in Providers settings.
     static let museCodeProviderEnabled = "MuseCodeProviderEnabled"
+    /// Muse (the app plan) is off until the user turns it on in Providers settings.
+    static let museAppProviderEnabled = "MuseAppProviderEnabled"
     /// Claude Platform (Console API credit) is off until the user turns it on in Providers settings.
     static let claudePlatformProviderEnabled = "ClaudePlatformProviderEnabled"
     /// Antigravity is off until the user turns it on in Providers settings.

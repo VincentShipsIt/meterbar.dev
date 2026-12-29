@@ -1273,6 +1273,17 @@
         }
       }
     },
+    "provider.muse_app.setup_prompt": {
+      "comment": "Empty-state prompt on the Muse provider card when no muse.ai session is saved.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add your muse.ai session to see your weekly limit"
+          }
+        }
+      }
+    },
     "provider.claude_platform.setup_prompt": {
       "comment": "Empty-state prompt on the Claude Platform provider card when no Console session is saved.",
       "localizations": {
@@ -1280,6 +1291,61 @@
           "stringUnit": {
             "state": "translated",
             "value": "Add your Claude Console session to see API credit"
+          }
+        }
+      }
+    },
+    "settings.muse_app.notice": {
+      "comment": "Explanatory note at the top of the Muse settings panel. Muse, Muse Code and muse.ai are product and host names.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reads the weekly limit of your Muse plan, the one the Muse app and muse.ai share. Muse Code is a separate plan with its own provider. Meta has no usage API for Muse, so sign in at muse.ai in your browser, copy the Cookie header from any request there, and paste it below. MeterBar keeps it in macOS Keychain and sends it to muse.ai only. Paste a fresh one when the session expires. This can stop working when Meta changes the site."
+          }
+        }
+      }
+    },
+    "settings.muse_app.key_placeholder": {
+      "comment": "Placeholder in the secure field where the user pastes the Cookie header copied from muse.ai.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cookie header from muse.ai"
+          }
+        }
+      }
+    },
+    "settings.muse_app.open_site": {
+      "comment": "Button that opens muse.ai in the browser.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open muse.ai"
+          }
+        }
+      }
+    },
+    "settings.muse_app.unauthenticated": {
+      "comment": "Error card shown when muse.ai rejects the saved session.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The muse.ai session is missing or has expired. Sign in at muse.ai and paste a fresh Cookie header."
+          }
+        }
+      }
+    },
+    "settings.muse_app.usage": {
+      "comment": "Row label for the Muse weekly usage summary.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weekly limit"
           }
         }
       }

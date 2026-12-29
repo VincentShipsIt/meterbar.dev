@@ -45,7 +45,12 @@ class UsageDataManager: ObservableObject {
         get { usageCache.accounts(for: .openRouter) }
         set { usageCache.replaceAccounts(newValue, for: .openRouter) }
     }
-    @Published var isLoading: Bool = false
+    @Published var isLoading: Bool = false {
+        didSet { refreshChangedSessions() }
+    }
+    /// Providers whose stored session changed while a refresh was running. That
+    /// refresh may still carry the previous session's result.
+    private var sessionsChangedMidRefresh: Set<ServiceType> = []
     @Published private(set) var refreshFailures: [ProviderAccount: Error] = [:]
     /// Human-readable explanation for the interval currently installed. The
     /// Diagnostics page reads this value; no activity timestamps are exposed.
@@ -160,6 +165,7 @@ class UsageDataManager: ObservableObject {
             .zaiCodingPlan: ZaiCodingPlanService.shared,
             .githubCopilot: GitHubCopilotService.shared,
             .museCode: MuseCodeService.shared,
+            .museApp: MuseAppService.shared,
             .claudePlatform: ClaudePlatformService.shared,
             .antigravity: AntigravityService.shared,
         ]
@@ -305,7 +311,8 @@ class UsageDataManager: ObservableObject {
         installAccountFailures(grokResult, for: .xai, into: &nextFailures)
         installAccountFailures(openRouterResult, for: .openRouter, into: &nextFailures)
         for service in simpleServices {
-            nextFailures[ProviderAccount(service: service, scope: .providerWide)] = simpleResults.failures[service]
+            nextFailures[ProviderAccount(service: service, scope: .providerWide)] =
+                acceptsSimpleResult(for: service) ? simpleResults.failures[service] : nil
         }
         refreshFailures = nextFailures
 
@@ -383,8 +390,13 @@ class UsageDataManager: ObservableObject {
         // Simple (single-account) providers. On failure the final merge loop
         // below preserves any cached metrics (graceful degradation).
         foldCursorSource(simpleResults, newMetrics: &newMetrics, states: &states)
-        newMetrics.merge(simpleResults.metrics.filter { $0.key != .xai }) { _, refreshed in refreshed }
+        newMetrics.merge(
+            simpleResults.metrics.filter { $0.key != .xai && acceptsSimpleResult(for: $0.key) }
+        ) { _, refreshed in refreshed }
         states.merge(simpleResults.states.filter { $0.key != .xai }) { _, refreshed in refreshed }
+        for service in simpleResults.metrics.keys where service != .xai && !acceptsSimpleResult(for: service) {
+            states[service] = (.skipped, "Its settings changed during the refresh.")
+        }
 
         // Merge new metrics with existing cached metrics for services that failed to fetch
         for service in ServiceType.allCases where providerVisibilityStore.isEnabled(service) {
@@ -519,6 +531,7 @@ class UsageDataManager: ObservableObject {
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
+             .museApp,
              .claudePlatform,
              .antigravity:
             break
@@ -544,9 +557,39 @@ class UsageDataManager: ObservableObject {
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
+             .museApp,
              .claudePlatform,
              .antigravity:
             return nil
+        }
+    }
+
+    /// Drops the reading of a session that was replaced or removed, then reads
+    /// the new one. A refresh already running finishes first.
+    func sessionChanged(for service: ServiceType) async {
+        guard !demoMode else { return }
+        metrics.removeValue(forKey: service)
+        clearFailures(for: service)
+        publishMetrics()
+        guard !isLoading else {
+            sessionsChangedMidRefresh.insert(service)
+            return
+        }
+        await refresh(service: service)
+    }
+
+    /// False when the provider was switched off, or its session changed, after
+    /// the running refresh asked it.
+    private func acceptsSimpleResult(for service: ServiceType) -> Bool {
+        providerVisibilityStore.isEnabled(service) && !sessionsChangedMidRefresh.contains(service)
+    }
+
+    private func refreshChangedSessions() {
+        guard !isLoading, !sessionsChangedMidRefresh.isEmpty else { return }
+        let services = sessionsChangedMidRefresh
+        sessionsChangedMidRefresh = []
+        Task {
+            for service in services { await refresh(service: service) }
         }
     }
 
@@ -696,6 +739,7 @@ class UsageDataManager: ObservableObject {
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
+             .museApp,
              .claudePlatform,
              .antigravity:
             return try await refreshedSimpleMetrics(for: service)
@@ -798,6 +842,7 @@ class UsageDataManager: ObservableObject {
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
+             .museApp,
              .claudePlatform,
              .antigravity:
             preconditionFailure("Single-account providers use refreshedSimpleMetrics")

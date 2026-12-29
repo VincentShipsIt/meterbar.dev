@@ -80,6 +80,21 @@ final class ProviderVisibilityStoreTests: XCTestCase {
         }
     }
 
+    func testMuseStaysOffWhenTheHiddenSetPredatesItAndIsApartFromMuseCode() {
+        withIsolatedDefaults { defaults in
+            defaults.set(["Claude Code", "Codex CLI"], forKey: StorageKeys.hiddenProviderServices)
+            let loaded = ProviderVisibilityStore(userDefaults: defaults)
+            XCTAssertFalse(loaded.isEnabled(.museApp))
+            XCTAssertFalse(defaults.bool(forKey: StorageKeys.museAppProviderEnabled))
+
+            loaded.set(.museApp, isEnabled: true)
+            let reloaded = ProviderVisibilityStore(userDefaults: defaults)
+            XCTAssertTrue(reloaded.isEnabled(.museApp))
+            XCTAssertTrue(defaults.bool(forKey: StorageKeys.museAppProviderEnabled))
+            XCTAssertFalse(reloaded.isEnabled(.museCode), "Muse and Muse Code are separate choices")
+        }
+    }
+
     func testAntigravityStaysOffWhenTheHiddenSetPredatesIt() {
         withIsolatedDefaults { defaults in
             defaults.set(["Claude Code", "Codex CLI"], forKey: StorageKeys.hiddenProviderServices)

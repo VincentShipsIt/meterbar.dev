@@ -25,6 +25,7 @@ final class ProviderSnapshotLimitTests: ProviderSnapshotTestCase {
                  .zaiCodingPlan,
                  .githubCopilot,
                  .museCode,
+                 .museApp,
                  .claudePlatform,
                  .antigravity: return .session
             }
@@ -38,6 +39,7 @@ final class ProviderSnapshotLimitTests: ProviderSnapshotTestCase {
                  .zaiCodingPlan,
                  .githubCopilot,
                  .museCode,
+                 .museApp,
                  .antigravity: return .weekly
             }
         case .codeReview:
@@ -50,6 +52,7 @@ final class ProviderSnapshotLimitTests: ProviderSnapshotTestCase {
                  .zaiCodingPlan,
                  .githubCopilot,
                  .museCode,
+                 .museApp,
                  .claudePlatform,
                  .antigravity: return .codeReview
             }
