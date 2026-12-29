@@ -40,25 +40,34 @@ final class MuseAppServiceTests: XCTestCase {
         var actionStatus = 200
         var staleStatus = 404
         var exposesAction = true
+        var inSettingsModule = false
+        var answer: String?
+        var scriptStatus = 200
 
         func respond(_ request: URLRequest) -> MuseAppService.Response {
-            func answer(_ text: String, _ status: Int = 200) -> MuseAppService.Response {
+            func reply(_ text: String, _ status: Int = 200) -> MuseAppService.Response {
                 MuseAppService.Response(data: Data(text.utf8), statusCode: status)
             }
             if let id = request.value(forHTTPHeaderField: "Next-Action") {
-                guard id == MuseAppServiceTests.currentID else { return answer("Server action not found", staleStatus) }
-                guard actionStatus == 200 else { return answer("body must not leak", actionStatus) }
-                return answer(
+                guard id == MuseAppServiceTests.currentID else { return reply("Server action not found", staleStatus) }
+                guard actionStatus == 200 else { return reply("body must not leak", actionStatus) }
+                return reply(answer ??
                     #"1:{"success":true,"subscription":{"tier":{"name":"Maximum"},"#
                         + #""usage":{"state":"METERED","percentUsed":3,"resetsAt":1790500000},"#
                         + #""usageRowValueLabel":"3% used (2.8B tokens left)"}}"#
                 )
             }
+            let actionPath = inSettingsModule ? "/_next/static/chunks/lazy.js" : "/_next/static/chunks/two.js"
             switch request.url?.path {
-            case "/": return answer(page, pageStatus)
-            case "/_next/static/chunks/two.js" where exposesAction:
-                return answer(#"r("\#(MuseAppServiceTests.currentID)",a.b,void 0,a.c,"fetchSubscriptionAction")"#)
-            default: return answer("console.log(1)")
+            case "/": return reply(page, pageStatus)
+            case _ where scriptStatus != 200: return reply("", scriptStatus)
+            case "/_next/static/chunks/one.js" where inSettingsModule:
+                return reply(#"e.A(42).then(({SettingsDialog:t})=>t)"#)
+            case "/_next/static/chunks/two.js" where inSettingsModule:
+                return reply(#"{42,e=>{e.v(t=>Promise.all(["static/chunks/lazy.js"].map(t=>e.l(t))))}"#)
+            case actionPath where exposesAction:
+                return reply(#"r("\#(MuseAppServiceTests.currentID)",a.b,void 0,a.c,"fetchSubscriptionAction")"#)
+            default: return reply("console.log(1)")
             }
         }
     }
@@ -209,6 +218,64 @@ final class MuseAppServiceTests: XCTestCase {
         XCTAssertEqual(metrics.weeklyLimit?.used, 3)
     }
 
+    func testTheActionIsFoundInALazySettingsModule() async throws {
+        let harness = makeHarness()
+        harness.site.update { $0.inSettingsModule = true }
+        let metrics = try await harness.service.fetchUsageMetrics()
+        XCTAssertEqual(metrics.weeklyLimit?.used, 3)
+    }
+
+    func testScriptsThatFailToLoadAreNotAChangedSite() async throws {
+        let harness = makeHarness()
+        harness.site.update { $0.scriptStatus = 503 }
+        let error = await failure(harness.service)
+        XCTAssertNotNil(error)
+        XCTAssertFalse(isDrift(error))
+
+        harness.site.update { $0.scriptStatus = 200 }
+        let metrics = try await harness.service.fetchUsageMetrics()
+        XCTAssertEqual(metrics.weeklyLimit?.used, 3, "no cooldown after a network failure")
+    }
+
+    func testAnUnreadableAnswerIsASignOutOnlyWhenThePageAgrees() async {
+        MuseAppSharedSetting.saveActionID(Self.currentID, directory: settingsDirectory)
+        let harness = makeHarness()
+        harness.site.update { $0.answer = #"1:{"success":false}"# }
+        let unreadable = await failure(harness.service)
+        XCTAssertTrue(isDrift(unreadable))
+        XCTAssertTrue(harness.service.hasAccess)
+
+        harness.site.update { $0.page = #"{"user":{"kind":"loggedOut"}}"# }
+        let signedOut = await failure(harness.service)
+        XCTAssertTrue(isAuthFailure(signedOut))
+        XCTAssertNil(MuseAppSharedSetting.loadSupport(directory: settingsDirectory))
+    }
+
+    func testARefusedPageDoesNotStopPolling() async {
+        let harness = makeHarness()
+        harness.site.update { $0.pageStatus = 403 }
+        let error = await failure(harness.service)
+        XCTAssertNotNil(error)
+        XCTAssertTrue(harness.service.hasAccess)
+    }
+
+    func testAPlanWithoutAWeeklyLimitExplainsItself() async throws {
+        let harness = makeHarness()
+        harness.site.update {
+            $0.answer = #"1:{"success":true,"subscription":{"usage":{"state":"UNLIMITED","percentUsed":0}}}"#
+        }
+        let metrics = try await harness.service.fetchUsageMetrics()
+        XCTAssertFalse(metrics.hasData)
+        XCTAssertEqual(harness.service.statusNote, MuseAppAccountSupport.unlimited.message)
+    }
+
+    func testTheLiveTransportKeepsNothingAndRefusesRedirects() {
+        let session = MuseAppLiveTransport.session
+        XCTAssertTrue(session.delegate is PublicProfileRedirectBlocker)
+        XCTAssertNil(session.configuration.urlCache)
+        XCTAssertNil(session.configuration.httpCookieStorage)
+    }
+
     func testASignedOutPageAsksForAFreshCookie() async {
         let harness = makeHarness()
         harness.site.update { $0.page = #"{"user":{"kind":"loggedOut"}}"# }
@@ -263,6 +330,39 @@ final class MuseAppServiceTests: XCTestCase {
 
         harness.enabled.value = true
         XCTAssertTrue(harness.service.hasAccess)
+    }
+
+    /// The first request is the page; whatever happens during it must stop the
+    /// script downloads and the request that carries the cookie.
+    func testSwitchingOffOrRemovingTheCookieMidSearchSendsNothingMore() async {
+        for removes in [false, true] {
+            let onPage = Box<(@Sendable () async -> Void)?>(nil)
+            let harness = makeHarness(onRequest: { _ in await onPage.value?() })
+            let service = harness.service
+            let enabled = harness.enabled
+            onPage.value = {
+                if removes {
+                    await MainActor.run { _ = service.removeCookie() }
+                } else {
+                    enabled.value = false
+                }
+            }
+
+            let error = await failure(service)
+
+            XCTAssertNotNil(error)
+            XCTAssertEqual(harness.requests.value.count, 1, "removes: \(removes)")
+            XCTAssertNil(service.lastError, "removes: \(removes)")
+        }
+    }
+
+    func testConcurrentRefreshesShareOnePoll() async throws {
+        let harness = makeHarness()
+        async let first = harness.service.fetchUsageMetrics()
+        async let second = harness.service.fetchUsageMetrics()
+        let used = try await [first, second].map { $0.weeklyLimit?.used }
+        XCTAssertEqual(used, [3, 3])
+        XCTAssertEqual(harness.pageLoads, 1)
     }
 
     func testNoCookieMeansNoRequest() async {

@@ -35,6 +35,17 @@ final class MuseAppReadinessTests: XCTestCase {
         }
     }
 
+    func testARejectedSessionIsNotCalledReadable() {
+        let report = ProviderReadinessInspector.museAppReport(
+            refreshError: .notAuthenticated,
+            hasCookie: { true },
+            support: { .readable }
+        )
+        XCTAssertEqual(check(report, ReadinessCheckID.auth)?.level, .fail)
+        XCTAssertEqual(check(report, ReadinessCheckID.auth)?.detail, "The muse.ai session has expired.")
+        XCTAssertEqual(check(report, ReadinessCheckID.data)?.level, .warn)
+    }
+
     func testSupportTokensAreStable() {
         XCTAssertEqual(MuseAppAccountSupport.readable.rawValue, "readable")
         XCTAssertEqual(MuseAppAccountSupport.unlimited.rawValue, "unlimited")

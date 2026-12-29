@@ -23,14 +23,7 @@ struct MuseAppServiceDependencies: Sendable {
 /// hand-written `Cookie` header onto the redirected request, which would send
 /// the session to another host.
 nonisolated enum MuseAppLiveTransport {
-    private static let session: URLSession = {
-        let configuration = ServiceSupport.makeUsageSession().configuration
-        return URLSession(
-            configuration: configuration,
-            delegate: PublicProfileRedirectBlocker(),
-            delegateQueue: nil
-        )
-    }()
+    static let session = ServiceSupport.makeUsageSession(delegate: PublicProfileRedirectBlocker())
 
     static func send(_ request: URLRequest) async throws -> MuseAppService.Response {
         let (data, response) = try await ServiceSupport.data(for: request, session: session)
@@ -60,7 +53,7 @@ final class MuseAppService: ObservableObject, SimpleUsageProviding {
     nonisolated static let maximumPageChunks = 192
     nonisolated static let maximumSettingsChunks = 32
     nonisolated static let chunkBatchSize = 8
-    nonisolated static let maximumScriptCharacters = 12 * 1_024 * 1_024
+    nonisolated static let maximumScriptBytes = 32 * 1_024 * 1_024
     /// A search can download several megabytes, so a failed one is not repeated
     /// on every refresh.
     nonisolated static let failedSearchCooldown: TimeInterval = 30 * 60
@@ -81,6 +74,8 @@ final class MuseAppService: ObservableObject, SimpleUsageProviding {
     private let dependencies: MuseAppServiceDependencies
     private let accessCache = BriefAccessCache()
     private var searchBlockedUntil: Date?
+    private var inFlight: Task<UsageMetrics, Error>?
+    private var permit: MuseAppPollPermit?
     /// Counts credential changes, so a poll in flight across one can tell that
     /// its result belongs to the previous session.
     private var credentialGeneration = 0
@@ -131,59 +126,101 @@ final class MuseAppService: ObservableObject, SimpleUsageProviding {
 
     @discardableResult
     func removeCookie() -> Bool {
-        let removed = cookieStore.remove()
+        guard cookieStore.remove() else { return false }
         credentialChanged()
-        return removed
+        return true
     }
 
+    /// Concurrent refreshes share one poll: a search downloads megabytes.
     func fetchUsageMetrics() async throws -> UsageMetrics {
         // A disabled provider reads no credential and records no failure.
+        guard dependencies.isEnabled() else { throw ServiceError.notAuthenticated }
+        if let inFlight { return try await inFlight.value }
+        let task = Task { try await self.poll() }
+        inFlight = task
+        defer { inFlight = nil }
+        // `task` is unstructured, so the caller's cancellation is forwarded.
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    private func poll() async throws -> UsageMetrics {
         guard dependencies.isEnabled() else { throw ServiceError.notAuthenticated }
         guard let cookie = cookieStore.key(), !cookie.isEmpty else {
             let error = ServiceError.notAuthenticated
             lastError = error
             throw error
         }
-        let fetch = dependencies.fetch
-        let directory = dependencies.settingsDirectory
+        let permit = MuseAppPollPermit(isEnabled: dependencies.isEnabled)
+        self.permit = permit
+        let client = MuseAppClient(cookie: cookie, fetch: dependencies.fetch, permit: permit)
+        let remembered = MuseAppSharedSetting.loadActionID(directory: dependencies.settingsDirectory)
         let now = dependencies.now()
         let maySearch = searchBlockedUntil.map { now >= $0 } ?? true
         let generation = credentialGeneration
-        let result: Result<MuseAppParser.Reading, Error>
+        let result: Result<MuseAppClient.Answer, Error>
         do {
-            result = .success(try await ServiceSupport.detached {
-                try await MuseAppClient(cookie: cookie, fetch: fetch, settingsDirectory: directory)
-                    .reading(maySearch: maySearch, now: now)
+            result = .success(try await withTaskCancellationHandler {
+                try await ServiceSupport.detached {
+                    try await client.answer(remembered: remembered, maySearch: maySearch, now: now)
+                }
+            } onCancel: {
+                permit.revoke()
             })
         } catch {
             result = .failure(error)
         }
-        // The session changed mid-poll, so this result describes the previous one.
-        guard generation == credentialGeneration else { return try await fetchUsageMetrics() }
+        try Task.checkCancellation()
+        guard generation == credentialGeneration else {
+            // The session changed mid-poll, so this result describes the previous
+            // one. Removing it is not a failure to report.
+            guard hasCookie else { throw ServiceError.notAuthenticated }
+            return try await poll()
+        }
+        guard dependencies.isEnabled() else { throw ServiceError.notAuthenticated }
 
         switch result {
-        case .success(let reading):
-            lastError = nil
-            searchBlockedUntil = nil
-            support = reading.support
-            planName = reading.planName
-            usageNote = reading.tokensLeft
-            MuseAppSharedSetting.saveSupport(reading.support, directory: directory)
-            return reading.metrics
+        case .success(let answer):
+            apply(answer)
+            return answer.reading.metrics
         case .failure(let error):
-            if error is MuseAppClient.ActionNotFound {
-                if maySearch { searchBlockedUntil = now.addingTimeInterval(Self.failedSearchCooldown) }
-                lastError = .parsingError(nil)
-                throw ServiceError.parsingError(nil)
-            }
-            let serviceError = ServiceSupport.serviceError(from: error)
-            lastError = serviceError
-            throw serviceError
+            throw record(error, searched: maySearch, now: now)
         }
+    }
+
+    private func apply(_ answer: MuseAppClient.Answer) {
+        lastError = nil
+        searchBlockedUntil = nil
+        support = answer.reading.support
+        planName = answer.reading.planName
+        usageNote = answer.reading.tokensLeft
+        MuseAppSharedSetting.saveSupport(answer.reading.support, directory: dependencies.settingsDirectory)
+        // Kept only after it produced a reading.
+        MuseAppSharedSetting.saveActionID(answer.actionID, directory: dependencies.settingsDirectory)
+    }
+
+    private func record(_ error: Error, searched: Bool, now: Date) -> ServiceError {
+        let serviceError: ServiceError
+        if error is MuseAppClient.ActionNotFound {
+            if searched { searchBlockedUntil = now.addingTimeInterval(Self.failedSearchCooldown) }
+            serviceError = .parsingError(nil)
+        } else {
+            serviceError = ServiceSupport.serviceError(from: error)
+        }
+        if case .notAuthenticated = serviceError {
+            // `doctor` must not call an expired session readable.
+            MuseAppSharedSetting.saveSupport(nil, directory: dependencies.settingsDirectory)
+        }
+        lastError = serviceError
+        return serviceError
     }
 
     private func credentialChanged() {
         credentialGeneration += 1
+        permit?.revoke()
         accessCache.invalidate()
         objectWillChange.send()
         lastError = nil
@@ -195,32 +232,59 @@ final class MuseAppService: ObservableObject, SimpleUsageProviding {
     }
 }
 
+/// Whether a poll may still send. Revoked when the session changes or the
+/// refresh is cancelled; switching the provider off has the same effect.
+nonisolated final class MuseAppPollPermit: @unchecked Sendable {
+    private let isEnabled: @Sendable () -> Bool
+    private let lock = NSLock()
+    private var isRevoked = false
+
+    init(isEnabled: @escaping @Sendable () -> Bool) {
+        self.isEnabled = isEnabled
+    }
+
+    func revoke() {
+        lock.withLock { isRevoked = true }
+    }
+
+    func check() throws {
+        guard !lock.withLock({ isRevoked }), isEnabled() else { throw CancellationError() }
+    }
+}
+
 /// One poll: ask with the remembered action id, look the id up again when the
 /// site no longer accepts it, and ask once more.
 nonisolated struct MuseAppClient: Sendable {
     /// The site no longer exposes the action where MeterBar looks for it.
     struct ActionNotFound: Error {}
 
+    struct Answer {
+        let reading: MuseAppParser.Reading
+        let actionID: String
+    }
+
     let cookie: String
     let fetch: @Sendable (URLRequest) async throws -> MuseAppService.Response
-    let settingsDirectory: URL?
+    let permit: MuseAppPollPermit
 
-    func reading(maySearch: Bool, now: Date) async throws -> MuseAppParser.Reading {
-        if let remembered = MuseAppSharedSetting.loadActionID(directory: settingsDirectory) {
-            let response = try await fetch(actionRequest(id: remembered))
+    func answer(remembered: String?, maySearch: Bool, now: Date) async throws -> Answer {
+        if let remembered {
+            let response = try await send(actionRequest(id: remembered))
             if !Self.isStaleAction(response.statusCode) {
-                return try await parsed(response, now: now)
+                return Answer(reading: try await parsed(response, now: now), actionID: remembered)
             }
         }
         guard maySearch else { throw ActionNotFound() }
 
         let actionID = try await findActionID()
-        let response = try await fetch(actionRequest(id: actionID))
+        let response = try await send(actionRequest(id: actionID))
         if Self.isStaleAction(response.statusCode) { throw ActionNotFound() }
-        let reading = try await parsed(response, now: now)
-        // Kept only after it produced a reading.
-        MuseAppSharedSetting.saveActionID(actionID, directory: settingsDirectory)
-        return reading
+        return Answer(reading: try await parsed(response, now: now), actionID: actionID)
+    }
+
+    private func send(_ request: URLRequest) async throws -> MuseAppService.Response {
+        try permit.check()
+        return try await fetch(request)
     }
 
     /// A redeployed site answers an old id with one of these.
@@ -229,74 +293,96 @@ nonisolated struct MuseAppClient: Sendable {
     }
 
     private func parsed(_ response: MuseAppService.Response, now: Date) async throws -> MuseAppParser.Reading {
+        let failure: Error
         switch response.statusCode {
         case 200:
-            return try MuseAppParser.reading(response.data, now: now)
+            do {
+                return try MuseAppParser.reading(response.data, now: now)
+            } catch {
+                failure = error
+            }
         case 401:
             throw ServiceError.notAuthenticated
         case 300...399, 403:
-            // Also what the site answers to a request it does not like the look
-            // of. Only the page itself says whether the session has ended.
-            _ = try await signedInPage()
-            throw ServiceError.apiError("HTTP \(response.statusCode)")
+            failure = ServiceError.apiError("HTTP \(response.statusCode)")
         default:
             throw ServiceError.apiError("HTTP \(response.statusCode)")
         }
+        // An unreadable or refused answer can also mean the session ended. Only
+        // the page itself says so.
+        _ = try await signedInPage()
+        throw failure
     }
 
     private func signedInPage() async throws -> String {
-        let response = try await fetch(pageRequest())
+        let response = try await send(pageRequest())
         switch response.statusCode {
         case 200:
             let page = String(bytes: response.data, encoding: .utf8) ?? ""
             if MuseAppParser.isSignedOut(page: page) { throw ServiceError.notAuthenticated }
             return page
-        case 300...399, 401, 403:
+        case 300...399, 401:
             throw ServiceError.notAuthenticated
         default:
+            // 403 included: a sign-out stops polling, and a refusal can pass.
             throw ServiceError.apiError("HTTP \(response.statusCode)")
         }
     }
 
     private func findActionID() async throws -> String {
         let paths = MuseAppParser.chunkPaths(in: try await signedInPage())
-            .prefix(MuseAppService.maximumPageChunks)
-        var seen = ""
-        var settingsPaths: [String] = []
-        for batch in Self.batches(of: Array(paths)) {
-            let scripts = await scripts(at: batch)
-            if let id = scripts.lazy.compactMap(MuseAppParser.actionID(in:)).first { return id }
-            guard settingsPaths.isEmpty else { continue }
-            seen += scripts.joined(separator: "\n")
-            guard seen.utf8.count <= MuseAppService.maximumScriptCharacters else { throw ActionNotFound() }
-            settingsPaths = MuseAppParser.settingsChunkPaths(in: seen)
+        var search = Search()
+        if let id = try await actionID(at: paths.prefix(MuseAppService.maximumPageChunks), search: &search) {
+            return id
         }
-        for batch in Self.batches(of: Array(settingsPaths.prefix(MuseAppService.maximumSettingsChunks))) {
-            if let id = await scripts(at: batch).lazy.compactMap(MuseAppParser.actionID(in:)).first { return id }
-        }
-        throw ActionNotFound()
+        let settingsPaths = search.settings.chunkPaths.prefix(MuseAppService.maximumSettingsChunks)
+        if let id = try await actionID(at: settingsPaths, search: &search) { return id }
+        // A script that did not load may be the one, so the site has not
+        // necessarily changed.
+        throw search.isIncomplete ? ServiceError.apiError("Request failed") : ActionNotFound()
     }
 
-    private static func batches(of paths: [String]) -> [[String]] {
-        stride(from: 0, to: paths.count, by: MuseAppService.chunkBatchSize).map {
-            Array(paths[$0..<min($0 + MuseAppService.chunkBatchSize, paths.count)])
-        }
+    private struct Search {
+        var settings = MuseAppParser.SettingsModules()
+        var bytes = 0
+        var isIncomplete = false
     }
 
-    /// Public static files, in the order asked for. One that fails to load is
-    /// skipped: the action may be in another.
-    private func scripts(at paths: [String]) async -> [String] {
-        await withTaskGroup(of: (Int, String).self) { group in
+    private func actionID(at paths: ArraySlice<String>, search: inout Search) async throws -> String? {
+        var remaining = paths
+        while !remaining.isEmpty {
+            let batch = Array(remaining.prefix(MuseAppService.chunkBatchSize))
+            remaining = remaining.dropFirst(batch.count)
+            try permit.check()
+            for script in await scripts(at: batch) {
+                guard let script else {
+                    search.isIncomplete = true
+                    continue
+                }
+                if let id = MuseAppParser.actionID(in: script) { return id }
+                search.settings.scan(script)
+                search.bytes += script.utf8.count
+            }
+            guard search.bytes <= MuseAppService.maximumScriptBytes else { throw ActionNotFound() }
+        }
+        return nil
+    }
+
+    /// Public static files, in the order asked for, without the cookie. `nil`
+    /// is one that could not be loaded just now; a missing file is empty.
+    private func scripts(at paths: [String]) async -> [String?] {
+        await withTaskGroup(of: (Int, String?).self) { group in
             for (index, path) in paths.enumerated() {
                 group.addTask {
-                    guard let request = try? Self.request(path: path, accept: "*/*"),
-                          let response = try? await fetch(request), response.statusCode == 200 else {
-                        return (index, "")
+                    guard let response = try? await send(Self.request(path: path, accept: "*/*")),
+                          response.statusCode != 429, response.statusCode < 500 else {
+                        return (index, nil)
                     }
+                    guard response.statusCode == 200 else { return (index, "") }
                     return (index, String(bytes: response.data, encoding: .utf8) ?? "")
                 }
             }
-            var result = [String](repeating: "", count: paths.count)
+            var result = [String?](repeating: nil, count: paths.count)
             for await (index, script) in group { result[index] = script }
             return result
         }

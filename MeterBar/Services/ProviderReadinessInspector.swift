@@ -452,9 +452,12 @@ nonisolated public enum ProviderReadinessInspector {
         hasCookie: () -> Bool = { MuseAppService.shared.hasCookie },
         support: () -> MuseAppAccountSupport? = { MuseAppSharedSetting.loadSupport() }
     ) -> ProviderReadiness {
-        ProviderReadinessEvaluator.museApp(
+        var isRejected = false
+        if case .notAuthenticated? = refreshError { isRejected = true }
+        return ProviderReadinessEvaluator.museApp(
             MuseAppReadinessInput(
                 hasCookie: hasCookie(),
+                isRejected: isRejected,
                 support: support(),
                 refreshError: sanitize(refreshError)
             )

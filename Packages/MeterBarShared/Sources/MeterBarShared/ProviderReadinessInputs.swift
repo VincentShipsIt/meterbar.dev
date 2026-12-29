@@ -242,12 +242,20 @@ public struct ClaudePlatformReadinessInput: Sendable {
 /// Fixture-able facts for the Muse app provider (pasted muse.ai session).
 public struct MuseAppReadinessInput: Sendable {
     public var hasCookie: Bool
+    /// muse.ai refused the stored session on the last refresh.
+    public var isRejected: Bool
     /// The last classification the app persisted, or `nil` before the first refresh.
     public var support: MuseAppAccountSupport?
     public var refreshError: String?
 
-    public init(hasCookie: Bool, support: MuseAppAccountSupport? = nil, refreshError: String? = nil) {
+    public init(
+        hasCookie: Bool,
+        isRejected: Bool = false,
+        support: MuseAppAccountSupport? = nil,
+        refreshError: String? = nil
+    ) {
         self.hasCookie = hasCookie
+        self.isRejected = isRejected
         self.support = support
         self.refreshError = refreshError
     }

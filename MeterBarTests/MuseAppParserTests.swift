@@ -65,11 +65,13 @@ final class MuseAppParserTests: XCTestCase {
 
     func testOnlyANamedStateExplainsAMissingPercentage() throws {
         for (state, support) in [("UNLIMITED", MuseAppAccountSupport.unlimited), ("UNKNOWN", .notReported)] {
-            let result = try reading(
-                #"{"usage":{"state":"\#(state)","percentUsed":null},"topupBalance":5,"topupTotal":10}"#
-            )
-            XCTAssertEqual(result.support, support)
-            XCTAssertFalse(result.metrics.hasData, "\(state) must not read as 0%")
+            for percent in ["null", "0"] {
+                let result = try reading(
+                    #"{"usage":{"state":"\#(state)","percentUsed":\#(percent)},"topupBalance":5,"topupTotal":10}"#
+                )
+                XCTAssertEqual(result.support, support)
+                XCTAssertFalse(result.metrics.hasData, "\(state) with \(percent) must not read as 0%")
+            }
         }
         assertDrift(#"{"usage":{"state":"METERED"}}"#)
         assertDrift(#"{"usage":{"state":"BRAND_NEW"}}"#)
@@ -80,9 +82,10 @@ final class MuseAppParserTests: XCTestCase {
         assertDrift(#"{"usage":{"percentUsed":"3"}}"#)
         assertDrift(#"{"usage":{"percentUsed":true}}"#)
         assertDrift(#"{"usage":{"percentUsed":-1}}"#)
-        assertDrift(#"{"usage":{"state":"UNLIMITED","percentUsed":"3"}}"#)
         assertDrift(#"{"tier":{"name":"Maximum"}}"#)
-        XCTAssertThrowsError(try reading(#"{"usage":{"percentUsed":3}}"#, success: "false"))
+        for success in ["false", "1", "\"true\""] {
+            XCTAssertThrowsError(try reading(#"{"usage":{"percentUsed":3}}"#, success: success), success)
+        }
         for body in ["", "not a payload", "1:{\"success\":true", "<!doctype html><html></html>"] {
             XCTAssertThrowsError(try MuseAppParser.reading(Data(body.utf8), now: now), body)
         }
@@ -110,7 +113,10 @@ final class MuseAppParserTests: XCTestCase {
 
     func testNoOtherProviderTextReachesTheTokensLeftNote() {
         XCTAssertEqual(MuseAppParser.tokensLeft("3% used (914M tokens left)"), "914M tokens left")
-        for value: Any? in ["3% used", "someone@example.com", "lots of tokens left", nil, 3] {
+        let others: [Any?] = [
+            "3% used", "someone@example.com", "lots of tokens left", "12345 tokens left", "1,234 tokens left", nil, 3,
+        ]
+        for value in others {
             XCTAssertNil(MuseAppParser.tokensLeft(value))
         }
     }
@@ -143,13 +149,17 @@ final class MuseAppParserTests: XCTestCase {
     }
 
     func testSettingsModuleChunksAreFoundFromTheLazyLoader() {
-        let scripts = #"e.A(48213).then(({SettingsDialog:t})=>t);"#
-            + #"x={48213,e=>{e.v(t=>Promise.all(["static/chunks/s1.js","static/chunks/s2.js"].map(t=>e.l(t))))}}"#
+        // Another settings-like module comes first, and the loader is in a later script.
+        let preload = #"e.A(7).then(({AudioSettings:t})=>t);e.A(48213).then(({SettingsDialog:t})=>t);"#
+        let loader = #"x={48213,e=>{e.v(t=>Promise.all(["static/chunks/s1.js","static/chunks/s2.js"].map(t=>e.l(t))))}}"#
+        var modules = MuseAppParser.SettingsModules()
+        modules.scan(preload)
+        XCTAssertTrue(modules.chunkPaths.isEmpty)
+        modules.scan(loader)
         XCTAssertEqual(
-            MuseAppParser.settingsChunkPaths(in: scripts),
+            modules.chunkPaths,
             ["/_next/static/chunks/s1.js", "/_next/static/chunks/s2.js"]
         )
-        XCTAssertTrue(MuseAppParser.settingsChunkPaths(in: "e.A(48213).then(({SettingsDialog:t})=>t)").isEmpty)
     }
 
     // MARK: - Pasted cookie
@@ -157,6 +167,7 @@ final class MuseAppParserTests: XCTestCase {
     func testCookieHeaderIsNormalised() {
         XCTAssertEqual(MuseAppCookie.normalized("  Cookie: a=1;b=2 ; \n"), "a=1; b=2")
         XCTAssertEqual(MuseAppCookie.normalized("session=abc=="), "session=abc==")
+        XCTAssertEqual(MuseAppCookie.normalized("pref=; session=abc"), "pref=; session=abc")
     }
 
     func testAnythingThatIsNotACookieHeaderIsRefused() {

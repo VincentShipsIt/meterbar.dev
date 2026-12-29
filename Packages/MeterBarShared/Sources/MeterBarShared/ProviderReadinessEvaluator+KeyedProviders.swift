@@ -146,19 +146,20 @@ extension ProviderReadinessEvaluator {
             level: .pass,
             detail: "The Muse app is not read; only muse.ai is used."
         )
+        let hasSession = input.hasCookie && !input.isRejected
         let auth = ReadinessCheck(
             id: ReadinessCheckID.auth,
             title: "muse.ai session",
-            level: input.hasCookie ? .pass : .fail,
-            detail: input.hasCookie
+            level: hasSession ? .pass : .fail,
+            detail: hasSession
                 ? "A muse.ai session cookie is configured."
-                : "The muse.ai session cookie is missing.",
-            recovery: input.hasCookie
+                : input.hasCookie ? "The muse.ai session has expired." : "The muse.ai session cookie is missing.",
+            recovery: hasSession
                 ? nil
                 : "Paste the Cookie header from a signed-in muse.ai request in MeterBar Settings."
         )
         let data: ReadinessCheck
-        switch (input.hasCookie, input.support) {
+        switch (hasSession, input.support) {
         case (false, _):
             data = ReadinessCheck(
                 id: ReadinessCheckID.data,

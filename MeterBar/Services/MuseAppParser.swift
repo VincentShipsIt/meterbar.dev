@@ -41,9 +41,18 @@ nonisolated enum MuseAppParser {
         }
         let plan = text((subscription["tier"] as? [String: Any])?["name"], maximumLength: 40)
 
+        // The state decides first: a default 0 next to "UNLIMITED" is not 0% used.
         let weekly: UsageLimit?
         let support: MuseAppAccountSupport
-        if let percent = number(usage["percentUsed"]), percent >= 0 {
+        switch usage["state"] as? String {
+        case "UNLIMITED":
+            (weekly, support) = (nil, .unlimited)
+        case "UNKNOWN":
+            (weekly, support) = (nil, .notReported)
+        default:
+            guard let percent = number(usage["percentUsed"]), percent >= 0 else {
+                throw ServiceError.parsingError(nil)
+            }
             weekly = UsageLimit(
                 used: min(100, percent),
                 total: 100,
@@ -52,16 +61,6 @@ nonisolated enum MuseAppParser {
                 periodKind: .weekly
             )
             support = .readable
-        } else if hasNoValue(usage["percentUsed"]) {
-            // Only a state the site names explains a missing percentage.
-            weekly = nil
-            switch usage["state"] as? String {
-            case "UNLIMITED": support = .unlimited
-            case "UNKNOWN": support = .notReported
-            default: throw ServiceError.parsingError(nil)
-            }
-        } else {
-            throw ServiceError.parsingError(nil)
         }
 
         return Reading(
@@ -86,7 +85,7 @@ nonisolated enum MuseAppParser {
                   let row = try? JSONSerialization.jsonObject(
                       with: Data(line[line.index(after: colon)...].utf8)
                   ) as? [String: Any],
-                  row["success"] as? Bool == true,
+                  isTrue(row["success"]),
                   let subscription = row["subscription"] as? [String: Any] else {
                 continue
             }
@@ -117,7 +116,7 @@ nonisolated enum MuseAppParser {
     static func tokensLeft(_ value: Any?) -> String? {
         guard let label = value as? String,
               let range = label.range(
-                  of: #"\d{1,4}(\.\d{1,3})?[KMBT]? tokens left"#,
+                  of: #"(?<![\d.,])\d{1,4}(\.\d{1,3})?[KMBT]? tokens left"#,
                   options: .regularExpression
               ) else {
             return nil
@@ -147,7 +146,7 @@ nonisolated enum MuseAppParser {
     /// Script paths in page order, without duplicates.
     static func chunkPaths(in text: String) -> [String] {
         var seen: Set<String> = []
-        return matches(#"static/(?:immutable/)?chunks/[A-Za-z0-9_~.-]+\.js"#, in: text)
+        return matches(chunkPattern, in: text)
             .compactMap(\.first)
             .filter { seen.insert($0).inserted }
             .map { "/_next/\($0)" }
@@ -156,22 +155,36 @@ nonisolated enum MuseAppParser {
     /// `createServerReference("<id>",…,"fetchSubscriptionAction")`
     static func actionID(in script: String) -> String? {
         guard script.contains("\"fetchSubscriptionAction\"") else { return nil }
-        return matches(#""([0-9a-f]{40,128})",[^"]{0,200}"fetchSubscriptionAction""#, in: script).first?.last
+        return matches(actionPattern, in: script).first?.last
     }
 
     /// Some deploys keep the action in a settings module that loads on demand.
-    /// Returns that module's script paths once both halves have been seen: the
-    /// preload call that names the module and the loader that lists its files.
-    static func settingsChunkPaths(in scripts: String) -> [String] {
-        guard let module = matches(#"\.A\((\d{1,12})\)\.then\(\(\{[^}]{0,400}Settings"#, in: scripts).first?.last,
-              let files = matches(
-                  #"[,{\[]\#(module),\w+=>\{\w+\.v\(\w+=>Promise\.all\(\[([^\]]{0,20000})"#,
-                  in: scripts
-              ).first?.last else {
-            return []
+    /// One script names the module in a preload call, and one (often another)
+    /// lists the module's files, so both halves are collected as scripts load.
+    struct SettingsModules {
+        private var names: [String] = []
+        private var files: [String: [String]] = [:]
+
+        mutating func scan(_ script: String) {
+            names += MuseAppParser.matches(MuseAppParser.preloadPattern, in: script).compactMap(\.last)
+            for match in MuseAppParser.matches(MuseAppParser.loaderPattern, in: script) where match.count == 3 {
+                files[match[1], default: []] += MuseAppParser.chunkPaths(in: match[2])
+            }
         }
-        return chunkPaths(in: files)
+
+        /// Script paths of every module named like a settings module.
+        var chunkPaths: [String] {
+            var seen: Set<String> = []
+            return names.flatMap { files[$0] ?? [] }.filter { seen.insert($0).inserted }
+        }
     }
+
+    private static let chunkPattern = regex(#"static/(?:immutable/)?chunks/[A-Za-z0-9_~.-]+\.js"#)
+    private static let actionPattern = regex(#""([0-9a-f]{40,128})",[^"]{0,200}"fetchSubscriptionAction""#)
+    private static let preloadPattern = regex(#"\.A\((\d{1,12})\)\.then\(\(\{[^}]{0,400}Settings"#)
+    private static let loaderPattern = regex(
+        #"[,{\[](\d{1,12}),\w+=>\{\w+\.v\(\w+=>Promise\.all\(\[([^\]]{0,20000})"#
+    )
 
     static func isActionID(_ value: String) -> Bool {
         (40...128).contains(value.count) && value.allSatisfy { $0.isASCII && $0.isHexDigit }
@@ -179,9 +192,13 @@ nonisolated enum MuseAppParser {
 
     // MARK: - Scalars
 
+    private static func regex(_ pattern: String) -> NSRegularExpression? {
+        try? NSRegularExpression(pattern: pattern)
+    }
+
     /// Each match as its whole text followed by its capture groups.
-    private static func matches(_ pattern: String, in text: String) -> [[String]] {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+    private static func matches(_ regex: NSRegularExpression?, in text: String) -> [[String]] {
+        guard let regex else { return [] }
         let source = text as NSString
         return regex.matches(in: text, range: NSRange(location: 0, length: source.length)).map { match in
             (0..<match.numberOfRanges).compactMap { index in
@@ -191,8 +208,10 @@ nonisolated enum MuseAppParser {
         }
     }
 
-    private static func hasNoValue(_ value: Any?) -> Bool {
-        value == nil || value is NSNull
+    /// JSON `true` only; a numeric 1 is a different shape.
+    private static func isTrue(_ value: Any?) -> Bool {
+        guard let number = value as? NSNumber else { return false }
+        return CFGetTypeID(number) == CFBooleanGetTypeID() && number.boolValue
     }
 
     /// Finite JSON numbers only; a boolean or a string is unreadable.
@@ -214,8 +233,8 @@ nonisolated enum MuseAppParser {
 }
 
 /// Validates the `Cookie` header the user copies from a signed-in muse.ai
-/// request. At least one `name=value` pair is required, and a value that could
-/// break out of the header is refused.
+/// request. Browsers send empty cookies too, so one pair with a value is enough.
+/// A value that could break out of the header is refused.
 nonisolated enum MuseAppCookie {
     private static let maximumLength = 16_384
 
@@ -233,9 +252,8 @@ nonisolated enum MuseAppCookie {
             .filter { !$0.isEmpty }
         guard !pairs.isEmpty, pairs.allSatisfy({ pair in
             guard let equals = pair.firstIndex(of: "=") else { return false }
-            return equals != pair.startIndex && pair.index(after: equals) != pair.endIndex
-                && !pair[..<equals].contains(" ")
-        }) else {
+            return equals != pair.startIndex && !pair[..<equals].contains(" ")
+        }), pairs.contains(where: { !$0.hasSuffix("=") }) else {
             return nil
         }
         return pairs.joined(separator: "; ")

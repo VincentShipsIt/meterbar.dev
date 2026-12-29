@@ -43,8 +43,7 @@ struct MuseAppSettingsSection: View {
                 return saved
             },
             onRemoveKey: {
-                service.removeCookie()
-                onChange()
+                if service.removeCookie() { onChange() }
             },
             extra: {
                 if let note = service.statusNote ?? service.usageNote {
