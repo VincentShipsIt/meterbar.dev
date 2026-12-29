@@ -31,6 +31,122 @@ final class MuseCodeServiceTests: XCTestCase {
         assertNoSecrets(in: [encoded(metrics), harness.service.planName])
     }
 
+    // MARK: - Muse CLI
+
+    private static let cliQuota = MuseCodeCLI.Outcome.answered(.quota(
+        plan: "Muse Code High Usage",
+        session: UsageLimit(used: 12, total: 100, resetTime: nil, periodKind: .session),
+        weekly: nil
+    ))
+
+    /// Without Keychain access the fallback has nothing to say. A silent CLI is
+    /// then a failure, so the last good reading stays; an empty answer would
+    /// replace it and ask for access nobody needs.
+    func testABriefCLIFailureIsAnErrorNotAnEmptyAnswer() async throws {
+        let harness = ServiceHarness(now: origin, inlineToken: false)
+        harness.blockBackground = true
+        harness.cliOutcome = Self.cliQuota
+        _ = try await harness.service.fetchUsageMetrics()
+
+        harness.cliOutcome = .failed
+        harness.now = origin.addingTimeInterval(61)
+        for _ in 0..<2 {
+            do {
+                _ = try await harness.service.fetchUsageMetrics()
+                XCTFail("expected a failure")
+            } catch {
+                assertAPIError(error, "Request failed")
+            }
+        }
+        XCTAssertEqual(harness.cliReads, 2, "a command that failed waits out the interval")
+
+        // Reconnect with the prompt denied is no reason to blank the bars either.
+        harness.denyPrompt = true
+        do {
+            _ = try await harness.service.connect()
+            XCTFail("expected a failure")
+        } catch {
+            assertAPIError(error, "Request failed")
+        }
+        XCTAssertEqual(harness.service.credentialProbe(), .ready)
+
+        harness.cliOutcome = .unavailable
+        harness.now = origin.addingTimeInterval(200)
+        let metrics = try await harness.service.fetchUsageMetrics()
+        XCTAssertFalse(metrics.hasData)
+        XCTAssertEqual(harness.service.statusNote, MuseCodeCopy.needsKeychainAccess)
+        XCTAssertEqual(harness.service.credentialProbe(), .needsKeychainAccess)
+    }
+
+    func testTheSignInCheckLeavesTheKeychainAloneWhileTheCLIAnswers() async throws {
+        let harness = ServiceHarness(now: origin, inlineToken: false)
+        harness.cliOutcome = Self.cliQuota
+        _ = try await harness.service.fetchUsageMetrics()
+        XCTAssertEqual(harness.service.credentialProbe(), .ready)
+        XCTAssertEqual(harness.keychainReads, 0)
+    }
+
+    func testAnIdleAnswerKeepsTheKnownPlan() async throws {
+        let harness = ServiceHarness(now: origin)
+        harness.cliOutcome = Self.cliQuota
+        _ = try await harness.service.fetchUsageMetrics()
+        harness.cliOutcome = .answered(.idle(plan: nil))
+        harness.now = origin.addingTimeInterval(61)
+        _ = try await harness.service.fetchUsageMetrics()
+        XCTAssertEqual(harness.service.planName, "Muse Code High Usage")
+    }
+
+    func testAnAnswerFromTheCLINeedsNoKeychainAndNoRequest() async throws {
+        let harness = ServiceHarness(now: origin, inlineToken: false)
+        harness.cliOutcome = Self.cliQuota
+
+        for metrics in try await [harness.service.connect(), harness.service.fetchUsageMetrics()] {
+            XCTAssertEqual(metrics.sessionLimit?.used, 12)
+        }
+
+        XCTAssertEqual(harness.cliReads, 1, "the 60-second interval covers the CLI too")
+        XCTAssertEqual(harness.keychainReads, 0)
+        XCTAssertTrue(harness.requests.isEmpty)
+        XCTAssertEqual(harness.service.planName, "Muse Code High Usage")
+        XCTAssertNil(harness.service.lastError)
+    }
+
+    func testASilentCLIFallsBackToTheAccountEndpoint() async throws {
+        let harness = ServiceHarness(now: origin)
+        let metrics = try await harness.service.fetchUsageMetrics()
+        XCTAssertEqual(harness.cliReads, 1)
+        XCTAssertEqual(harness.requests.count, 1)
+        XCTAssertEqual(metrics.sessionLimit?.used, 22)
+    }
+
+    func testNoAllowanceFromTheCLIIsAnAnswer() async throws {
+        let harness = ServiceHarness(now: origin)
+        harness.cliOutcome = .answered(.inactive(plan: nil))
+        let metrics = try await harness.service.fetchUsageMetrics()
+        XCTAssertFalse(metrics.hasData)
+        XCTAssertEqual(harness.service.statusNote, MuseCodeCopy.noSubscription)
+        XCTAssertTrue(harness.requests.isEmpty)
+    }
+
+    func testADisabledProviderNeverRunsTheCLI() async {
+        let harness = ServiceHarness(now: origin)
+        harness.enabled = false
+        _ = try? await harness.service.fetchUsageMetrics()
+        XCTAssertEqual(harness.cliReads, 0)
+    }
+
+    func testKeychainAccessIsOnlyAskedForWhileTheCLIIsSilent() {
+        for probe in [MuseCodeCredentialProbe.needsConnect, .needsKeychainAccess] {
+            XCTAssertEqual(MuseCodeService.effective(probe, cliAnswers: true), .ready)
+            XCTAssertEqual(MuseCodeService.effective(probe, cliAnswers: false), probe)
+        }
+        for probe in [MuseCodeCredentialProbe.notSignedIn, .rejectedToken, .noSubscription, .disabled, .unreadable] {
+            XCTAssertEqual(MuseCodeService.effective(probe, cliAnswers: true), probe)
+        }
+    }
+
+    // MARK: - Account endpoint
+
     func testRateLimitCooldownSkipsTheNextSendAndTheKeychain() async throws {
         let harness = ServiceHarness(now: origin, inlineToken: false)
         _ = try await harness.service.fetchUsageMetrics()
@@ -312,6 +428,7 @@ private nonisolated final class ServiceHarness: @unchecked Sendable {
     let gate = MuseCodeSuspendGate()
     var suspend = false
     var blockBackground = false
+    var denyPrompt = false
 
     private let lock = NSLock()
     private var instant: Date
@@ -323,14 +440,21 @@ private nonisolated final class ServiceHarness: @unchecked Sendable {
     private var reads = 0
     private var loads = 0
     private var exists = 0
+    private var cliAnswer = MuseCodeCLI.Outcome.unavailable
+    let settingsDirectory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("muse-code-\(UUID().uuidString)")
+    private var cliAsks = 0
 
     init(now: Date, inlineToken: Bool = true) {
         instant = now
         usesInlineToken = inlineToken
-        let box = Box()
+        try? FileManager.default.createDirectory(at: settingsDirectory, withIntermediateDirectories: true)
+        let box = Box(settingsDirectory: settingsDirectory)
         service = MuseCodeService(dependencies: box.dependencies)
         box.harness = self
     }
+
+    deinit { try? FileManager.default.removeItem(at: settingsDirectory) }
 
     var now: Date {
         get { locked { instant } }
@@ -347,6 +471,19 @@ private nonisolated final class ServiceHarness: @unchecked Sendable {
     var keychainReads: Int { locked { reads } }
     var authLoads: Int { locked { loads } }
     var fileExistsCalls: Int { locked { exists } }
+    var cliReads: Int { locked { cliAsks } }
+
+    var cliOutcome: MuseCodeCLI.Outcome {
+        get { locked { cliAnswer } }
+        set { locked { cliAnswer = newValue } }
+    }
+
+    fileprivate func noteCLI() -> MuseCodeCLI.Outcome {
+        locked {
+            cliAsks += 1
+            return cliAnswer
+        }
+    }
 
     func enqueue(_ response: MuseCodeHTTPResponse) {
         locked { queued.append(response) }
@@ -409,7 +546,7 @@ private nonisolated final class ServiceHarness: @unchecked Sendable {
             reads += 1
             modes.append(mode)
         }
-        if blockBackground, mode == .background {
+        if mode == .background ? blockBackground : denyPrompt {
             return .interactionRequired
         }
         let secret = #"{"access_token":"\#(Self.token)","api_key":"\#(Self.inferenceKey)"}"#
@@ -442,6 +579,12 @@ private nonisolated final class ServiceHarness: @unchecked Sendable {
     /// service has to exist before those closures run.
     private nonisolated final class Box: @unchecked Sendable {
         weak var harness: ServiceHarness?
+        let settingsDirectory: URL
+
+        init(settingsDirectory: URL) {
+            self.settingsDirectory = settingsDirectory
+        }
+
         var dependencies: MuseCodeServiceDependencies {
             MuseCodeServiceDependencies(
                 isEnabled: { self.harness?.enabled ?? false },
@@ -458,7 +601,9 @@ private nonisolated final class ServiceHarness: @unchecked Sendable {
                         return MuseCodeHTTPResponse(status: 500, retryAfter: nil, body: Data())
                     }
                     return await harness.respond(request)
-                }
+                },
+                askCLI: { self.harness?.noteCLI() ?? .unavailable },
+                settingsDirectory: settingsDirectory
             )
         }
     }
