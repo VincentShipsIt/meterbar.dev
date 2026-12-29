@@ -4,9 +4,8 @@ import MeterBarShared
 /// Reads Muse Code quota from Meta's own command, `muse usage --json`.
 ///
 /// The Muse CLI uses its own sign-in, so MeterBar needs no Keychain access when
-/// this answers. Every other outcome (no CLI, an older one, a failure, a shape
-/// MeterBar does not know) is `nil`, and the caller asks the account endpoint
-/// as before. The output is parsed at once and never stored or logged.
+/// this answers. Without a usable answer the caller asks the account
+/// endpoint as before. The output is parsed at once and never stored or logged.
 ///
 /// Meta documents the command but not its JSON. The field names come from the
 /// CLI's own schema text (1.5.5, read 2026-12-29); only the no-allowance answer
@@ -22,23 +21,35 @@ nonisolated enum MuseCodeCLI {
     static let versionTimeout: TimeInterval = 5
     static let usageTimeout: TimeInterval = 15
     private static let maxCaptureBytes = 256 * 1_024
-    private static let supportedSchemaVersion = 1
+    private static let supportedSchemaVersion: Double = 1
+
+    enum Outcome: Equatable, Sendable {
+        case answered(MuseCodeUsageReading)
+        /// `muse usage` ran without an answer MeterBar can read.
+        case failed
+        /// No CLI that can be asked, or one that runs on an API key and so
+        /// knows nothing about the subscription.
+        case unavailable
+    }
 
     typealias Run = @Sendable (_ binary: String, _ arguments: [String], _ timeout: TimeInterval) async -> Data?
 
-    static func liveReading() async -> MuseCodeUsageReading? {
-        await reading(
+    static func ask(isEnabled: @Sendable () -> Bool) async -> Outcome {
+        await ask(
             binary: CLIBinaryLocator.resolve(command: "muse", overrideEnvVar: "MUSE_CLI_PATH"),
+            isEnabled: isEnabled,
             run: standardOutput
         )
     }
 
-    static func reading(binary: String?, run: Run) async -> MuseCodeUsageReading? {
+    static func ask(binary: String?, isEnabled: @Sendable () -> Bool, run: Run) async -> Outcome {
         guard let binary,
               let version = await run(binary, versionArguments, versionTimeout), isSupported(version: version),
-              let answer = await run(binary, usageArguments, usageTimeout) else {
-            return nil
+              // Switched off while the version was checked.
+              isEnabled() else {
+            return .unavailable
         }
+        guard let answer = await run(binary, usageArguments, usageTimeout) else { return .failed }
         return parse(answer)
     }
 
@@ -57,22 +68,23 @@ nonisolated enum MuseCodeCLI {
     // MARK: - Payload
 
     /// `{"schemaVersion":1,"allowance":{…}|null,"reason":…,"hint":…}`
-    static func parse(_ data: Data) -> MuseCodeUsageReading? {
+    static func parse(_ data: Data) -> Outcome {
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              root["schemaVersion"] as? Int == supportedSchemaVersion else {
-            return nil
+              number(root["schemaVersion"]) == supportedSchemaVersion else {
+            return .failed
         }
         if let allowance = root["allowance"] as? [String: Any] {
             let session = limit(allowance["window"], period: .session)
             let weekly = limit(allowance["weekly"], period: .weekly)
-            guard session != nil || weekly != nil else { return nil }
-            return .quota(plan: plan(allowance["tier"]), session: session, weekly: weekly)
+            guard session != nil || weekly != nil else { return .failed }
+            return .answered(.quota(plan: plan(allowance["tier"]), session: session, weekly: weekly))
         }
-        guard root["allowance"] is NSNull else { return nil }
+        guard root["allowance"] is NSNull else { return .failed }
         switch root["reason"] as? String {
-        case "no_allowance", "api_key": return .inactive(plan: nil)
-        case "server_sent_no_usage": return .idle(plan: nil)
-        default: return nil
+        case "no_allowance": return .answered(.inactive(plan: nil))
+        case "server_sent_no_usage": return .answered(.idle(plan: nil))
+        case "api_key": return .unavailable
+        default: return .failed
         }
     }
 
@@ -138,8 +150,9 @@ nonisolated enum MuseCodeCLI {
     }
 }
 
-/// Whether the Muse CLI answered the last refresh. Not secret; shared so the
-/// settings panel and `meterbar doctor` do not ask for Keychain access that the
+/// Whether the Muse CLI is the working source: set when it answers, cleared when
+/// it cannot be asked. Not secret; shared so the settings
+/// panel and `meterbar doctor` do not ask for Keychain access that the
 /// CLI makes unnecessary.
 nonisolated enum MuseCodeSharedSetting {
     private static let key = "museCodeCLIAnswers"

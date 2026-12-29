@@ -22,8 +22,8 @@ struct MuseCodeServiceDependencies: Sendable {
     var loadAuth: @Sendable (String) -> MuseCodeAuthLoad
     var keychain: @Sendable (ClaudeKeychainAccessMode) -> ClaudeKeychainReadOutcome<Data>
     var transport: @Sendable (URLRequest) async throws -> MuseCodeHTTPResponse
-    /// Meta's own command, or `nil` when it cannot answer.
-    var cliReading: @Sendable () async -> MuseCodeUsageReading?
+    /// Meta's own command.
+    var askCLI: @Sendable () async -> MuseCodeCLI.Outcome
     var settingsDirectory: URL?
 
     static let live = MuseCodeServiceDependencies(
@@ -39,7 +39,11 @@ struct MuseCodeServiceDependencies: Sendable {
         loadAuth: { MuseCodeCredentialReader.loadAuthFile(at: $0) },
         keychain: { MuseCodeKeychainQuery.read(mode: $0) },
         transport: MuseCodeLiveTransport.send,
-        cliReading: MuseCodeCLI.liveReading,
+        askCLI: {
+            await MuseCodeCLI.ask(isEnabled: {
+                ProviderEnablement.isEnabled(.museCode, preferenceKey: StorageKeys.museCodeProviderEnabled)
+            })
+        },
         settingsDirectory: SharedMetricsStore.containerURL
     )
 }
@@ -64,8 +68,9 @@ nonisolated enum MuseCodeLiveTransport {
 /// `POST https://api.meta.ai/muse-code/key` when that command cannot answer.
 ///
 /// Meta's CLI uses this endpoint for `/usage`. It is not a versioned public
-/// API. Either way, each call mints an inference key server-side, so refreshes coalesce and
-/// wait at least 60 seconds per account after a request is sent. A disabled
+/// API. Each call mints an inference key server-side, whichever way it is made,
+/// so refreshes coalesce and wait at least 60 seconds per account after an
+/// answer, and a command that fails is not run again for as long. A disabled
 /// provider never reads the login file, the Keychain, or the network.
 ///
 /// The response's minted `api_key`, payment details, and account identity are
@@ -89,6 +94,7 @@ final class MuseCodeService: ObservableObject, SimpleUsageProviding {
     private var lastGood: UsageMetrics?
     private var replay: Replay?
     private var blockedUntil: Date?
+    private var cliBlockedUntil: Date?
     private var inFlight: Flight?
     private let accessCache = BriefAccessCache()
 
@@ -103,6 +109,7 @@ final class MuseCodeService: ObservableObject, SimpleUsageProviding {
             .museCode,
             preferenceKey: StorageKeys.museCodeProviderEnabled
         )
+        let cliAnswers = MuseCodeSharedSetting.loadCLIAnswers()
         let probe = MuseCodeCredentialReader.read(
             MuseCodeCredentialReader.Context(
                 enabled: enabled,
@@ -110,10 +117,11 @@ final class MuseCodeService: ObservableObject, SimpleUsageProviding {
                 realHomeDirectory: ServiceSupport.realHomeDirectory(),
                 accessMode: .background,
                 loadAuth: { MuseCodeCredentialReader.loadAuthFile(at: $0) },
-                keychain: { MuseCodeKeychainQuery.read(mode: $0) }
+                // Not read while the CLI makes it unnecessary.
+                keychain: { cliAnswers ? .interactionRequired : MuseCodeKeychainQuery.read(mode: $0) }
             )
         ).probe
-        return effective(probe, cliAnswers: MuseCodeSharedSetting.loadCLIAnswers())
+        return effective(probe, cliAnswers: cliAnswers)
     }
 
     /// The Keychain only matters while the Muse CLI is not answering.
@@ -143,10 +151,10 @@ final class MuseCodeService: ObservableObject, SimpleUsageProviding {
     }
 
     func credentialProbe() -> MuseCodeCredentialProbe {
-        Self.effective(
-            MuseCodeCredentialReader.read(credentialContext(interactive: false)).probe,
-            cliAnswers: MuseCodeSharedSetting.loadCLIAnswers(directory: dependencies.settingsDirectory)
-        )
+        let cliAnswers = MuseCodeSharedSetting.loadCLIAnswers(directory: dependencies.settingsDirectory)
+        var context = credentialContext(interactive: false)
+        if cliAnswers { context.keychain = { _ in .interactionRequired } }
+        return Self.effective(MuseCodeCredentialReader.read(context).probe, cliAnswers: cliAnswers)
     }
 
     /// Muse publishes a quota percentage and no cumulative counter or spend, so
@@ -204,17 +212,23 @@ final class MuseCodeService: ObservableObject, SimpleUsageProviding {
         if honorInterval, let replay, dependencies.now() < replay.until {
             return try materialize(replay)
         }
-        if let metrics = await readFromCLI() { return metrics }
-        guard dependencies.isEnabled() else {
-            lastError = .notAuthenticated
-            throw ServiceError.notAuthenticated
-        }
+        if let metrics = try await readFromCLI() { return metrics }
         // Off the main actor so a blocking Keychain copy cannot deadlock it.
         let context = credentialContext(interactive: interactive)
         let credential = try await ServiceSupport.detached {
             MuseCodeCredentialReader.read(context)
         }
+        guard dependencies.isEnabled() else {
+            lastError = .notAuthenticated
+            throw ServiceError.notAuthenticated
+        }
         switch credential {
+        case .needsConnect where !interactive && cliAnswers, .needsKeychainAccess where !interactive && cliAnswers:
+            // The CLI is the working source and only failed this time. An empty
+            // answer here would replace the last good reading.
+            let error = ServiceError.apiError("Request failed")
+            lastError = error
+            throw error
         case .disabled:
             lastError = .notAuthenticated
             throw ServiceError.notAuthenticated
@@ -235,19 +249,35 @@ final class MuseCodeService: ObservableObject, SimpleUsageProviding {
         }
     }
 
+    private var cliAnswers: Bool {
+        MuseCodeSharedSetting.loadCLIAnswers(directory: dependencies.settingsDirectory)
+    }
+
     /// Asks the Muse CLI, without touching the Keychain. Not asked when nobody
-    /// has signed in to it: the sign-in message below is the answer then.
-    private func readFromCLI() async -> UsageMetrics? {
-        guard dependencies.fileExists(authPath) else { return nil }
+    /// has signed in to it: the sign-in message is the answer then.
+    private func readFromCLI() async throws -> UsageMetrics? {
         let sentAt = dependencies.now()
-        let reading = await dependencies.cliReading()
+        guard dependencies.fileExists(authPath), cliBlockedUntil.map({ sentAt >= $0 }) ?? true else { return nil }
+        let ask = dependencies.askCLI
+        let outcome = try await ServiceSupport.detached { await ask() }
         guard dependencies.isEnabled() else { return nil }
-        MuseCodeSharedSetting.saveCLIAnswers(reading != nil, directory: dependencies.settingsDirectory)
-        guard let reading else { return nil }
-        blockedUntil = nil
-        let metrics = apply(reading)
-        remember(at: sentAt, metrics: metrics, error: nil)
-        return metrics
+        switch outcome {
+        case .unavailable:
+            MuseCodeSharedSetting.saveCLIAnswers(false, directory: dependencies.settingsDirectory)
+            return nil
+        case .failed:
+            cliBlockedUntil = sentAt.addingTimeInterval(dependencies.minimumInterval)
+            return nil
+        case let .answered(reading):
+            MuseCodeSharedSetting.saveCLIAnswers(true, directory: dependencies.settingsDirectory)
+            blockedUntil = nil
+            // The CLI names no plan while the window is idle.
+            var known = reading
+            if case .idle(nil) = reading { known = .idle(plan: planName) }
+            let metrics = apply(known)
+            remember(at: sentAt, metrics: metrics, error: nil)
+            return metrics
+        }
     }
 
     /// An answer with no bars. Clears the retained reading so a later idle

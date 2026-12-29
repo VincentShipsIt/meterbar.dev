@@ -6,7 +6,7 @@ import XCTest
 /// `muse usage --json`. The no-allowance payload is a live capture (1.5.5); the
 /// populated ones are synthetic, from the field names in the CLI's own schema.
 final class MuseCodeCLITests: XCTestCase {
-    private func parse(_ json: String) -> MuseCodeUsageReading? {
+    private func parse(_ json: String) -> MuseCodeCLI.Outcome {
         MuseCodeCLI.parse(Data(json.utf8))
     }
 
@@ -16,7 +16,7 @@ final class MuseCodeCLITests: XCTestCase {
          "window":{"usedPercent":22,"windowDurationMins":300,"resetsAtMs":1800018000000},
          "weekly":{"usedPercent":104,"resetsAtMs":1900000000000}}}
         """#)
-        guard case let .quota(plan, session, weekly) = reading else { return XCTFail("\(String(describing: reading))") }
+        guard case let .answered(.quota(plan, session, weekly)) = reading else { return XCTFail("\(reading)") }
         XCTAssertEqual(plan, "High")
         XCTAssertEqual(session?.used, 22)
         XCTAssertEqual(session?.windowSeconds, 18_000)
@@ -29,15 +29,21 @@ final class MuseCodeCLITests: XCTestCase {
 
     func testReasonsWithoutAnAllowance() {
         XCTAssertEqual(
-            parse(#"{"schemaVersion":1,"allowance":null,"reason":"no_allowance","hint":null}"#), .inactive(plan: nil)
+            parse(#"{"schemaVersion":1,"allowance":null,"reason":"no_allowance","hint":null}"#),
+            .answered(.inactive(plan: nil))
         )
-        XCTAssertEqual(parse(#"{"schemaVersion":1,"allowance":null,"reason":"api_key"}"#), .inactive(plan: nil))
-        XCTAssertEqual(parse(#"{"schemaVersion":1,"allowance":null,"reason":"server_sent_no_usage"}"#), .idle(plan: nil))
+        XCTAssertEqual(
+            parse(#"{"schemaVersion":1,"allowance":null,"reason":"server_sent_no_usage"}"#),
+            .answered(.idle(plan: nil))
+        )
+        // The CLI runs on an API key; the saved sign-in may still have a plan.
+        XCTAssertEqual(parse(#"{"schemaVersion":1,"allowance":null,"reason":"api_key"}"#), .unavailable)
     }
 
     func testAnythingUnknownIsLeftToTheFallback() {
         for json in [
             "", "not logged in: run `muse login` first", "[]",
+            #"{"schemaVersion":true,"allowance":null,"reason":"no_allowance"}"#,
             #"{"schemaVersion":2,"allowance":null,"reason":"no_allowance"}"#,
             #"{"allowance":null,"reason":"no_allowance"}"#,
             #"{"schemaVersion":1,"reason":"no_allowance"}"#,
@@ -47,7 +53,7 @@ final class MuseCodeCLITests: XCTestCase {
             #"{"schemaVersion":1,"allowance":{"window":{"usedPercent":true}}}"#,
             #"{"schemaVersion":1,"allowance":{"weekly":{"usedPercent":-1}}}"#,
         ] {
-            XCTAssertNil(parse(json), json)
+            XCTAssertEqual(parse(json), .failed, json)
         }
     }
 
@@ -62,19 +68,32 @@ final class MuseCodeCLITests: XCTestCase {
 
     func testAnOlderCLIIsNeverSentUsage() async {
         let sent = Calls()
-        let reading = await MuseCodeCLI.reading(binary: "/bin/muse") { _, arguments, _ in
+        let older = await MuseCodeCLI.ask(binary: "/bin/muse", isEnabled: { true }) { _, arguments, _ in
             sent.append(arguments)
             return Data("Muse Code 1.4.0".utf8)
         }
-        XCTAssertNil(reading)
+        XCTAssertEqual(older, .unavailable)
         XCTAssertEqual(sent.all, [["--version"]])
 
-        let missing = await MuseCodeCLI.reading(binary: nil) { _, arguments, _ in
+        // Switched off while the version was checked.
+        let disabled = await MuseCodeCLI.ask(binary: "/bin/muse", isEnabled: { false }) { _, arguments, _ in
+            sent.append(arguments)
+            return Data("Muse Code 1.5.5".utf8)
+        }
+        XCTAssertEqual(disabled, .unavailable)
+        XCTAssertEqual(sent.all.count, 2)
+
+        let missing = await MuseCodeCLI.ask(binary: nil, isEnabled: { true }) { _, arguments, _ in
             sent.append(arguments)
             return nil
         }
-        XCTAssertNil(missing)
-        XCTAssertEqual(sent.all.count, 1)
+        XCTAssertEqual(missing, .unavailable)
+        XCTAssertEqual(sent.all.count, 2)
+
+        let silent = await MuseCodeCLI.ask(binary: "/bin/muse", isEnabled: { true }) { _, arguments, _ in
+            arguments == ["--version"] ? Data("Muse Code 1.5.5".utf8) : nil
+        }
+        XCTAssertEqual(silent, .failed)
     }
 
     func testOnlyACleanExitIsRead() async {
