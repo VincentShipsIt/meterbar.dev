@@ -72,7 +72,7 @@ struct ProviderSettingsFacts {
         case .githubCopilot:
             "GitHub billing REST API (fine-grained token)"
         case .museCode:
-            "Muse CLI sign-in + api.meta.ai account endpoint"
+            "muse usage (Muse CLI), then the api.meta.ai account endpoint"
         case .museApp:
             "muse.ai settings action (session cookie)"
         case .claudePlatform:

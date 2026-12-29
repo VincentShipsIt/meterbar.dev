@@ -26,7 +26,7 @@ extension ProviderReadinessEvaluator {
             title: "Usage readable",
             level: readable ? .pass : .warn,
             detail: readable
-                ? "Quota is read from the Muse account endpoint when the window reports usage."
+                ? "Quota is read from the Muse CLI or the Muse account endpoint when the window reports usage."
                 : museDataDetail(input.probe)
         )
         return ProviderReadiness(
@@ -93,7 +93,7 @@ extension ProviderReadinessEvaluator {
         case .needsConnect:
             return MuseCodeCopy.needsConnect
         case .ready:
-            return "Quota is read from the Muse account endpoint when the window reports usage."
+            return "Quota is read from the Muse CLI or the Muse account endpoint when the window reports usage."
         case .notSignedIn, .rejectedToken, .unreadable, .disabled:
             return "Usage becomes readable once Muse Code is signed in and the token can be read."
         }
