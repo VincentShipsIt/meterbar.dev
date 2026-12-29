@@ -25,7 +25,8 @@ struct Guard: AsyncParsableCommand {
         name: .shortAndLong,
         help: """
         Provider to check \
-        (claude, codex, xai, openrouter, kimi, zai, copilot, muse-code, claude-platform, antigravity; \
+        (claude, codex, xai, openrouter, kimi, zai, copilot, muse-code, muse-app, claude-platform, \
+        antigravity; \
         grok and cursor are still accepted as aliases of xai).
         """
     )
