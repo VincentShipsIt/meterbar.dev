@@ -16,10 +16,11 @@ struct MuseCodeSettingsSection: View {
                 text: String(
                     localized: "settings.muse.notice",
                     defaultValue: """
-                    MeterBar reads the Muse CLI sign-in read-only and asks api.meta.ai for the Muse Code \
-                    quota. The Muse CLI owns login and refresh. The first Connect may show a Keychain \
-                    prompt — choose Always Allow. Background refresh never prompts. A fresh `muse login` \
-                    can require allowing access again.
+                    MeterBar asks the Muse CLI for the quota (`muse usage`, version 1.5.5 or later). When \
+                    the CLI cannot answer, MeterBar reads its sign-in read-only and asks api.meta.ai for \
+                    the Muse Code quota. Only then can Connect show a Keychain prompt — choose Always \
+                    Allow. The Muse CLI owns login and refresh. Background refresh never prompts. A \
+                    fresh `muse login` can require allowing access again.
                     """
                 ),
                 color: .secondary

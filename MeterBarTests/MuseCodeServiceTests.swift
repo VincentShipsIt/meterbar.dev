@@ -31,6 +31,63 @@ final class MuseCodeServiceTests: XCTestCase {
         assertNoSecrets(in: [encoded(metrics), harness.service.planName])
     }
 
+    // MARK: - Muse CLI
+
+    func testAnAnswerFromTheCLINeedsNoKeychainAndNoRequest() async throws {
+        let harness = ServiceHarness(now: origin, inlineToken: false)
+        harness.cliReading = .quota(
+            plan: "Muse Code High Usage",
+            session: UsageLimit(used: 12, total: 100, resetTime: nil, periodKind: .session),
+            weekly: nil
+        )
+
+        for metrics in try await [harness.service.connect(), harness.service.fetchUsageMetrics()] {
+            XCTAssertEqual(metrics.sessionLimit?.used, 12)
+        }
+
+        XCTAssertEqual(harness.cliReads, 1, "the 60-second interval covers the CLI too")
+        XCTAssertEqual(harness.keychainReads, 0)
+        XCTAssertTrue(harness.requests.isEmpty)
+        XCTAssertEqual(harness.service.planName, "Muse Code High Usage")
+        XCTAssertNil(harness.service.lastError)
+    }
+
+    func testASilentCLIFallsBackToTheAccountEndpoint() async throws {
+        let harness = ServiceHarness(now: origin)
+        let metrics = try await harness.service.fetchUsageMetrics()
+        XCTAssertEqual(harness.cliReads, 1)
+        XCTAssertEqual(harness.requests.count, 1)
+        XCTAssertEqual(metrics.sessionLimit?.used, 22)
+    }
+
+    func testNoAllowanceFromTheCLIIsAnAnswer() async throws {
+        let harness = ServiceHarness(now: origin)
+        harness.cliReading = .inactive(plan: nil)
+        let metrics = try await harness.service.fetchUsageMetrics()
+        XCTAssertFalse(metrics.hasData)
+        XCTAssertEqual(harness.service.statusNote, MuseCodeCopy.noSubscription)
+        XCTAssertTrue(harness.requests.isEmpty)
+    }
+
+    func testADisabledProviderNeverRunsTheCLI() async {
+        let harness = ServiceHarness(now: origin)
+        harness.enabled = false
+        _ = try? await harness.service.fetchUsageMetrics()
+        XCTAssertEqual(harness.cliReads, 0)
+    }
+
+    func testKeychainAccessIsOnlyAskedForWhileTheCLIIsSilent() {
+        for probe in [MuseCodeCredentialProbe.needsConnect, .needsKeychainAccess] {
+            XCTAssertEqual(MuseCodeService.effective(probe, cliAnswers: true), .ready)
+            XCTAssertEqual(MuseCodeService.effective(probe, cliAnswers: false), probe)
+        }
+        for probe in [MuseCodeCredentialProbe.notSignedIn, .rejectedToken, .noSubscription, .disabled, .unreadable] {
+            XCTAssertEqual(MuseCodeService.effective(probe, cliAnswers: true), probe)
+        }
+    }
+
+    // MARK: - Account endpoint
+
     func testRateLimitCooldownSkipsTheNextSendAndTheKeychain() async throws {
         let harness = ServiceHarness(now: origin, inlineToken: false)
         _ = try await harness.service.fetchUsageMetrics()
@@ -323,6 +380,8 @@ private nonisolated final class ServiceHarness: @unchecked Sendable {
     private var reads = 0
     private var loads = 0
     private var exists = 0
+    private var cliAnswer: MuseCodeUsageReading?
+    private var cliAsks = 0
 
     init(now: Date, inlineToken: Bool = true) {
         instant = now
@@ -347,6 +406,19 @@ private nonisolated final class ServiceHarness: @unchecked Sendable {
     var keychainReads: Int { locked { reads } }
     var authLoads: Int { locked { loads } }
     var fileExistsCalls: Int { locked { exists } }
+    var cliReads: Int { locked { cliAsks } }
+
+    var cliReading: MuseCodeUsageReading? {
+        get { locked { cliAnswer } }
+        set { locked { cliAnswer = newValue } }
+    }
+
+    fileprivate func noteCLI() -> MuseCodeUsageReading? {
+        locked {
+            cliAsks += 1
+            return cliAnswer
+        }
+    }
 
     func enqueue(_ response: MuseCodeHTTPResponse) {
         locked { queued.append(response) }
@@ -458,7 +530,9 @@ private nonisolated final class ServiceHarness: @unchecked Sendable {
                         return MuseCodeHTTPResponse(status: 500, retryAfter: nil, body: Data())
                     }
                     return await harness.respond(request)
-                }
+                },
+                cliReading: { self.harness?.noteCLI() },
+                settingsDirectory: nil
             )
         }
     }
