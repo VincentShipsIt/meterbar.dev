@@ -79,7 +79,7 @@ final class ServiceTypeTests: XCTestCase {
     }
 
     func testAllCasesCount() {
-        XCTAssertEqual(ServiceType.allCases.count, 10)
+        XCTAssertEqual(ServiceType.allCases.count, 11)
     }
 
     func testCodable() throws {

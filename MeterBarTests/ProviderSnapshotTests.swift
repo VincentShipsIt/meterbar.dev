@@ -275,7 +275,7 @@ final class ProviderSnapshotTests: ProviderSnapshotTestCase {
         ))
 
         // Popover shows every enabled provider, including empty-state cards.
-        XCTAssertEqual(snapshots.count, 10)
+        XCTAssertEqual(snapshots.count, 11)
         XCTAssertFalse(snapshots[0].hasMetrics)
         // …the dashboard filters to providers with data.
         XCTAssertEqual(snapshots.filter(\.hasMetrics).map(\.service), [.xai])

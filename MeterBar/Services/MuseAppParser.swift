@@ -253,7 +253,7 @@ nonisolated enum MuseAppCookie {
         guard !pairs.isEmpty, pairs.allSatisfy({ pair in
             guard let equals = pair.firstIndex(of: "=") else { return false }
             return equals != pair.startIndex && !pair[..<equals].contains(" ")
-        }), pairs.contains(where: { !$0.hasSuffix("=") }) else {
+        }), pairs.contains(where: { $0.firstIndex(of: "=") != $0.index(before: $0.endIndex) }) else {
             return nil
         }
         return pairs.joined(separator: "; ")

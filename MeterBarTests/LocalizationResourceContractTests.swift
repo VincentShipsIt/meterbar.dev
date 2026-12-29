@@ -245,7 +245,10 @@ final class LocalizationResourceContractTests: XCTestCase {
     func testCLIMachineTokensRemainStableAndOutsideTheCatalogs() throws {
         XCTAssertEqual(
             ServiceType.allCases.sorted { $0.sortOrder < $1.sortOrder }.map(\.cliIdentifier),
-            ["claude", "codex", "xai", "openrouter", "kimi", "zai", "copilot", "muse-code", "claude-platform", "antigravity"]
+            [
+                "claude", "codex", "xai", "openrouter", "kimi", "zai", "copilot", "muse-code", "muse-app",
+                "claude-platform", "antigravity",
+            ]
         )
 
         let reservedTokens: Set<String> = [

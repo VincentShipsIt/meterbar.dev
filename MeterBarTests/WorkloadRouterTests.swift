@@ -22,7 +22,7 @@ final class WorkloadRouterTests: XCTestCase {
     }
 
     func testWorkloadRoutingCapabilityIsExplicitForEveryTrackedProvider() {
-        XCTAssertEqual(ServiceType.allCases.count, 10)
+        XCTAssertEqual(ServiceType.allCases.count, 11)
         for service in ServiceType.allCases {
             XCTAssertTrue(service.supportsWorkloadRouting, service.rawValue)
         }
