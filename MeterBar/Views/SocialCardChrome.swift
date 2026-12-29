@@ -41,6 +41,7 @@ enum SocialCardPalette {
         case .zaiCodingPlan: return Color(nsColor: MeterBarTheme.BrandAccentDark.zaiCodingPlan)
         case .githubCopilot: return Color(nsColor: MeterBarTheme.BrandAccentDark.githubCopilot)
         case .museCode: return Color(nsColor: MeterBarTheme.BrandAccentDark.museCode)
+        case .museApp: return Color(nsColor: MeterBarTheme.BrandAccentDark.museApp)
         case .claudePlatform: return Color(nsColor: MeterBarTheme.BrandAccentDark.claudePlatform)
         case .antigravity: return Color(nsColor: MeterBarTheme.BrandAccentDark.antigravity)
         }

@@ -19,7 +19,7 @@ nonisolated enum ProviderEnablement {
     nonisolated static let isAppProcess: Bool = Bundle.main.bundleIdentifier != nil
 
     /// Providers whose CLI enablement needs the app's positive opt-in record.
-    nonisolated static let explicitOptInServices: Set<ServiceType> = [.museCode, .antigravity]
+    nonisolated static let explicitOptInServices: Set<ServiceType> = [.museCode, .museApp, .antigravity]
 
     /// `sharedDirectory` is an autoclosure so the app path never resolves the
     /// App Group container.

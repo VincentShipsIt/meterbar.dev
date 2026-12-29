@@ -23,6 +23,7 @@ enum MetricsFixtures {
         case .zaiCodingPlan: return zaiCodingPlan()
         case .githubCopilot: return githubCopilot()
         case .museCode: return museCode()
+        case .museApp: return museApp()
         case .claudePlatform: return claudePlatform()
         case .antigravity: return antigravity()
         }
@@ -196,6 +197,21 @@ enum MetricsFixtures {
                 used: 44,
                 total: 100,
                 resetTime: referenceDate.addingTimeInterval(3 * 24 * 3_600),
+                windowSeconds: 7 * 24 * 3_600,
+                periodKind: .weekly
+            ),
+            lastUpdated: referenceDate
+        )
+    }
+
+    /// Synthetic muse.ai weekly window. The percentage is not a live capture.
+    static func museApp() -> UsageMetrics {
+        UsageMetrics(
+            service: .museApp,
+            weeklyLimit: UsageLimit(
+                used: 3,
+                total: 100,
+                resetTime: referenceDate.addingTimeInterval(6 * 24 * 3_600),
                 windowSeconds: 7 * 24 * 3_600,
                 periodKind: .weekly
             ),

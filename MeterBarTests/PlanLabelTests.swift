@@ -34,6 +34,8 @@ final class PlanLabelTests: XCTestCase {
         XCTAssertEqual(PlanLabel.make(service: .museCode, token: "Muse Code High Usage"), "High")
         XCTAssertEqual(PlanLabel.make(service: .museCode, token: "Muse Code Power Usage"), "Power")
         XCTAssertEqual(PlanLabel.make(service: .museCode, token: "Muse Code Maximum Usage"), "Maximum")
+        XCTAssertEqual(PlanLabel.make(service: .museApp, token: "Maximum"), "Maximum")
+        XCTAssertEqual(PlanLabel.make(service: .museApp, token: "Muse Free"), "Free")
     }
 
     func testUltraCardShowsWhateverWindowsTheServerReports() {

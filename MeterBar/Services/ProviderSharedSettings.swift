@@ -131,3 +131,31 @@ nonisolated enum ClaudePlatformSupportSetting {
         ProviderSharedSettings.set(support?.rawValue, for: key, directory: directory)
     }
 }
+
+/// Two secret-free facts about the muse.ai provider: the last account
+/// classification, for the CLI's `doctor`, and the id of the site action that
+/// answered last, so neither process searches the page for it again until the
+/// site changes. The session cookie stays in the Keychain.
+nonisolated enum MuseAppSharedSetting {
+    private static let supportKey = "museAppSupport"
+    private static let actionKey = "museAppActionID"
+
+    static func loadSupport(directory: URL? = SharedMetricsStore.containerURL) -> MuseAppAccountSupport? {
+        ProviderSharedSettings.value(for: supportKey, directory: directory)
+            .flatMap(MuseAppAccountSupport.init(rawValue:))
+    }
+
+    static func saveSupport(_ support: MuseAppAccountSupport?, directory: URL? = SharedMetricsStore.containerURL) {
+        ProviderSharedSettings.set(support?.rawValue, for: supportKey, directory: directory)
+    }
+
+    /// The value becomes a request header, so anything but a plain id is ignored.
+    static func loadActionID(directory: URL? = SharedMetricsStore.containerURL) -> String? {
+        ProviderSharedSettings.value(for: actionKey, directory: directory)
+            .flatMap { MuseAppParser.isActionID($0) ? $0 : nil }
+    }
+
+    static func saveActionID(_ id: String, directory: URL? = SharedMetricsStore.containerURL) {
+        ProviderSharedSettings.set(id, for: actionKey, directory: directory)
+    }
+}

@@ -12,11 +12,11 @@ final class RouteCLITests: XCTestCase {
     func testEveryProviderIdentifierUsesTheSharedCanonicalMapping() {
         let services: [ServiceType] = [
             .claudeCode, .codexCli, .xai, .openRouter, .kimiCode, .zaiCodingPlan, .githubCopilot,
-            .museCode, .claudePlatform, .antigravity,
+            .museCode, .museApp, .claudePlatform, .antigravity,
         ]
         let tokens = [
-            "claude", "codex", "xai", "openrouter", "kimi", "zai", "copilot", "muse-code", "claude-platform",
-            "antigravity",
+            "claude", "codex", "xai", "openrouter", "kimi", "zai", "copilot", "muse-code", "muse-app",
+            "claude-platform", "antigravity",
         ]
         XCTAssertEqual(services.map(\.cliIdentifier), tokens)
         XCTAssertEqual(ServiceType.cliIdentifiers, tokens.joined(separator: ", "))
@@ -32,7 +32,9 @@ final class RouteCLITests: XCTestCase {
     }
 
     func testNewProviderCachesCannotOptInWithoutAuthoritativeVisibility() {
-        let services: [ServiceType] = [.kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform, .antigravity]
+        let services: [ServiceType] = [
+            .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .museApp, .claudePlatform, .antigravity,
+        ]
         let metrics = Dictionary(uniqueKeysWithValues: services.map {
             ($0, Fixtures.metrics($0, session: Fixtures.limit(used: 0)))
         })
@@ -46,9 +48,9 @@ final class RouteCLITests: XCTestCase {
         let candidates = RoutingCandidateAssembler.assemble(
             metrics: metrics, accounts: accounts, configuration: nil, health: [:]
         ).filter { services.contains($0.service) }
-        XCTAssertEqual(candidates.count, 6)
+        XCTAssertEqual(candidates.count, 7)
         XCTAssertTrue(candidates.allSatisfy { !$0.isEnabled && $0.accountID == nil && $0.accountName == nil })
-        XCTAssertEqual(Fixtures.route(candidates).rejectionCodes, Array(repeating: .providerDisabled, count: 6))
+        XCTAssertEqual(Fixtures.route(candidates).rejectionCodes, Array(repeating: .providerDisabled, count: 7))
     }
 
     func testMalformedVisibilityCannotEnableCachedNewProviders() throws {
@@ -72,7 +74,9 @@ final class RouteCLITests: XCTestCase {
     }
 
     func testVisibleNewProvidersAreRoutableAndAccountlessInCLIOutput() throws {
-        let services: [ServiceType] = [.kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform, .antigravity]
+        let services: [ServiceType] = [
+            .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .museApp, .claudePlatform, .antigravity,
+        ]
         let metrics = Dictionary(uniqueKeysWithValues: services.map {
             ($0, Fixtures.metrics($0, session: Fixtures.limit(used: 20)))
         })
@@ -89,7 +93,7 @@ final class RouteCLITests: XCTestCase {
                 hiddenServices: [.claudeCode, .codexCli, .xai, .openRouter, .xai],
                 claudeAccounts: [], codexAccounts: []
             ),
-            optedInServices: [.museCode, .antigravity],
+            optedInServices: [.museCode, .museApp, .antigravity],
             health: [:]
         )
         XCTAssertEqual(candidates.map(\.service), services)
@@ -112,7 +116,9 @@ final class RouteCLITests: XCTestCase {
         let configuration = UsageRefreshConfigurationStore.Snapshot(
             hiddenServices: [], claudeAccounts: [], codexAccounts: []
         )
-        let services: [ServiceType] = [.kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform, .antigravity]
+        let services: [ServiceType] = [
+            .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .museApp, .claudePlatform, .antigravity,
+        ]
         let metrics = Dictionary(uniqueKeysWithValues: services.map {
             ($0, Fixtures.metrics($0, session: Fixtures.limit(used: 0)))
         })
@@ -128,7 +134,7 @@ final class RouteCLITests: XCTestCase {
             enabled(optedIn: [.museCode]),
             [.kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform]
         )
-        XCTAssertEqual(enabled(optedIn: [.museCode, .antigravity]), services)
+        XCTAssertEqual(enabled(optedIn: [.museCode, .museApp, .antigravity]), services)
     }
 
     func testAHiddenProviderIsOmittedEvenWithAnOptInRecord() {

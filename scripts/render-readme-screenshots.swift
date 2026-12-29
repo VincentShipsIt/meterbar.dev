@@ -27,6 +27,7 @@ struct ScreenshotProviderMark: View {
         case .zaiCodingPlan: return "ProviderIcon-zai"
         case .githubCopilot: return "ProviderIcon-copilot"
         case .museCode: return "ProviderIcon-muse"
+        case .museApp: return "ProviderIcon-museapp"
         case .claudePlatform: return "ProviderIcon-claudeplatform"
         case .antigravity: return "ProviderIcon-antigravity"
         }

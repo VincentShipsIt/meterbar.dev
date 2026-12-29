@@ -227,6 +227,8 @@ extension ServiceType {
             return "GitHub"
         case .museCode:
             return "Muse Code"
+        case .museApp:
+            return "Muse"
         case .claudePlatform:
             return "Claude Platform"
         case .antigravity:
@@ -247,7 +249,7 @@ extension ServiceType {
         case .githubCopilot:
             // Copilot is a component of GitHub's own Statuspage.
             return "https://www.githubstatus.com/"
-        case .kimiCode, .zaiCodingPlan, .museCode, .claudePlatform, .antigravity:
+        case .kimiCode, .zaiCodingPlan, .museCode, .museApp, .claudePlatform, .antigravity:
             // No verified first-party status page; `hasStatusPage` keeps this
             // out of every status surface and the monitor never polls it.
             return ""

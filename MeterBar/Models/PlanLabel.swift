@@ -26,6 +26,9 @@ enum PlanLabel {
         case .museCode:
             let name = words(token).replacingOccurrences(of: "Muse Code ", with: "", options: .anchored)
             return name.hasSuffix(" Usage") ? String(name.dropLast(" Usage".count)) : name
+        case .museApp:
+            // The free tier is "Muse Free"; the card already says Muse.
+            return words(token).replacingOccurrences(of: "Muse ", with: "", options: .anchored)
         case .zaiCodingPlan, .openRouter, .kimiCode, .githubCopilot, .claudePlatform, .antigravity:
             return words(token)
         }

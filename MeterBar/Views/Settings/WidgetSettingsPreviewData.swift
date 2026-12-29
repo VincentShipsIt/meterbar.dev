@@ -36,6 +36,7 @@ struct WidgetSettingsPreviewData {
                  .zaiCodingPlan,
                  .githubCopilot,
                  .museCode,
+                 .museApp,
                  .claudePlatform,
                  .antigravity:
                 accountMetrics = nil

@@ -42,6 +42,11 @@ nonisolated enum ServiceSupport {
             referer: "https://chatgpt.com/"
         )
 
+        static let muse = BrowserSite(
+            origin: "https://muse.ai",
+            referer: "https://muse.ai/"
+        )
+
         static let claudePlatform = BrowserSite(
             origin: "https://platform.claude.com",
             referer: "https://platform.claude.com/settings/billing"

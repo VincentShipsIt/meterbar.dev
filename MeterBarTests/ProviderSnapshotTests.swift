@@ -182,6 +182,7 @@ final class ProviderSnapshotTests: ProviderSnapshotTestCase {
                 .zaiCodingPlan: makeMetrics(service: .zaiCodingPlan, weekly: 70),
                 .githubCopilot: makeMetrics(service: .githubCopilot, weekly: 80),
                 .museCode: makeMetrics(service: .museCode, weekly: 85),
+                .museApp: makeMetrics(service: .museApp, weekly: 3),
                 .claudePlatform: makeMetrics(service: .claudePlatform, weekly: 15)
             ]
         ))
@@ -190,14 +191,14 @@ final class ProviderSnapshotTests: ProviderSnapshotTestCase {
             snapshots.map(\.service),
             [
                 .antigravity, .claudeCode, .claudePlatform, .codexCli, .githubCopilot, .zaiCodingPlan,
-                .kimiCode, .museCode, .openRouter, .xai
+                .kimiCode, .museApp, .museCode, .openRouter, .xai
             ]
         )
         XCTAssertEqual(
             snapshots.map(\.title),
             [
                 "Antigravity", "Claude", "Claude Platform", "Codex", "Copilot", "GLM",
-                "Kimi", "Muse", "OpenRouter", "xAI"
+                "Kimi", "Muse", "Muse Code", "OpenRouter", "xAI"
             ]
         )
     }

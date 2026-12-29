@@ -175,6 +175,9 @@ nonisolated public enum ProviderReadinessInspector {
         museCodeReport: (ServiceError?, Date) -> [ProviderReadiness] = { error, _ in
             [ProviderReadinessInspector.museCodeReport(refreshError: error)]
         },
+        museAppReport: (ServiceError?, Date) -> [ProviderReadiness] = { error, _ in
+            [ProviderReadinessInspector.museAppReport(refreshError: error)]
+        },
         claudePlatformReport: (ServiceError?, Date) -> [ProviderReadiness] = { error, _ in
             [ProviderReadinessInspector.claudePlatformReport(refreshError: error)]
         },
@@ -203,6 +206,8 @@ nonisolated public enum ProviderReadinessInspector {
                 return githubCopilotReport(refreshErrors[provider], now)
             case .museCode:
                 return museCodeReport(refreshErrors[provider], now)
+            case .museApp:
+                return museAppReport(refreshErrors[provider], now)
             case .claudePlatform:
                 return claudePlatformReport(refreshErrors[provider], now)
             case .antigravity:
@@ -436,6 +441,20 @@ nonisolated public enum ProviderReadinessInspector {
                 hasUsername: config.username != nil,
                 scope: config.scope,
                 hasOrganization: config.organization != nil,
+                support: support(),
+                refreshError: sanitize(refreshError)
+            )
+        )
+    }
+
+    static func museAppReport(
+        refreshError: ServiceError? = nil,
+        hasCookie: () -> Bool = { MuseAppService.shared.hasCookie },
+        support: () -> MuseAppAccountSupport? = { MuseAppSharedSetting.loadSupport() }
+    ) -> ProviderReadiness {
+        ProviderReadinessEvaluator.museApp(
+            MuseAppReadinessInput(
+                hasCookie: hasCookie(),
                 support: support(),
                 refreshError: sanitize(refreshError)
             )

@@ -23,6 +23,7 @@ final class UsageCLISelectionTests: XCTestCase {
         .zaiCodingPlan: MetricsFixtures.zaiCodingPlan(),
         .githubCopilot: MetricsFixtures.githubCopilot(),
         .museCode: MetricsFixtures.museCode(),
+        .museApp: MetricsFixtures.museApp(),
         .claudePlatform: MetricsFixtures.claudePlatform(),
         .antigravity: MetricsFixtures.antigravity(),
     ]
@@ -71,6 +72,7 @@ final class UsageCLISelectionTests: XCTestCase {
         XCTAssertFalse(selection.accounts.contains { $0.metrics.service == .zaiCodingPlan })
         XCTAssertFalse(selection.accounts.contains { $0.metrics.service == .githubCopilot })
         XCTAssertFalse(selection.accounts.contains { $0.metrics.service == .museCode })
+        XCTAssertFalse(selection.accounts.contains { $0.metrics.service == .museApp })
         XCTAssertFalse(selection.accounts.contains { $0.metrics.service == .claudePlatform })
         XCTAssertNotNil(selection.metrics[.xai])
         XCTAssertNotNil(selection.metrics[.openRouter])

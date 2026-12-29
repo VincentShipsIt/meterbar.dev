@@ -136,6 +136,7 @@ struct DashboardDiagnosticsSection: View {
             zaiCodingPlanError: ZaiCodingPlanService.shared.lastError,
             githubCopilotError: GitHubCopilotService.shared.lastError,
             museCodeError: MuseCodeService.shared.lastError,
+            museAppError: MuseAppService.shared.lastError,
             claudePlatformError: ClaudePlatformService.shared.lastError,
             antigravityError: AntigravityService.shared.lastError
         )

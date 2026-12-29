@@ -351,6 +351,10 @@ struct ProviderSettingsView: View {
             MuseCodeSettingsSection {
                 Task { await dataManager.refresh(service: .museCode) }
             }
+        case .museApp:
+            MuseAppSettingsSection {
+                Task { await dataManager.refresh(service: .museApp) }
+            }
         case .claudePlatform:
             ClaudePlatformSettingsSection {
                 Task { await dataManager.refresh(service: .claudePlatform) }
@@ -397,6 +401,7 @@ struct ProviderSettingsView: View {
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
+             .museApp,
              .claudePlatform,
              .antigravity:
             // Kimi's booster wallet is shown inside its own panel; the Z.ai plan has none.
@@ -452,6 +457,7 @@ struct ProviderSettingsView: View {
                      .zaiCodingPlan,
                      .githubCopilot,
                      .museCode,
+                     .museApp,
                      .claudePlatform,
                      .antigravity:
                     break

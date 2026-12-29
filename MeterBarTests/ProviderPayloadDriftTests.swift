@@ -218,6 +218,24 @@ final class ProviderPayloadDriftTests: XCTestCase {
                 return UsageMetrics(service: .museCode, sessionLimit: session, weeklyLimit: weekly,
                                     lastUpdated: now).hasData
             }]
+        case .museApp:
+            return [Fixture(
+                name: "Muse (muse.ai)",
+                json: #"""
+                {
+                  "success": true,
+                  "subscription": {
+                    "tier": { "name": "Maximum" },
+                    "usage": { "state": "METERED", "percentUsed": 25 }
+                  }
+                }
+                """#,
+                field: "subscription"
+            ) { data in
+                // The site answers one flight row per line.
+                let row = try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: data))
+                return try MuseAppParser.reading(Data("1:".utf8) + row, now: now).metrics.hasData
+            }]
         case .antigravity:
             return [Fixture(
                 name: "Antigravity",

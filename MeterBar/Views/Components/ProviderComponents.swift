@@ -17,6 +17,7 @@ enum ProviderLogoKind: Equatable {
     case zaiCodingPlan
     case githubCopilot
     case museCode
+    case museApp
     case claudePlatform
     case antigravity
 
@@ -38,6 +39,8 @@ enum ProviderLogoKind: Equatable {
             return .githubCopilot
         case .museCode:
             return .museCode
+        case .museApp:
+            return .museApp
         case .claudePlatform:
             return .claudePlatform
         case .antigravity:
@@ -76,6 +79,8 @@ enum ProviderLogoKind: Equatable {
             return "ProviderIcon-copilot"
         case .museCode:
             return "ProviderIcon-muse"
+        case .museApp:
+            return "ProviderIcon-museapp"
         case .claudePlatform:
             return "ProviderIcon-claudeplatform"
         case .antigravity:
@@ -105,6 +110,8 @@ enum ProviderLogoKind: Equatable {
             return ServiceType.githubCopilot.iconName
         case .museCode:
             return ServiceType.museCode.iconName
+        case .museApp:
+            return ServiceType.museApp.iconName
         case .claudePlatform:
             return ServiceType.claudePlatform.iconName
         case .antigravity:

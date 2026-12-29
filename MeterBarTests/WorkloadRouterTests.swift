@@ -12,7 +12,7 @@ final class WorkloadRouterTests: XCTestCase {
     /// The providers that have no per-account identity: one provider-wide
     /// snapshot each, enabled by visibility alone.
     private static let accountlessProviders: [ServiceType] = [
-        .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .claudePlatform, .antigravity,
+        .kimiCode, .zaiCodingPlan, .githubCopilot, .museCode, .museApp, .claudePlatform, .antigravity,
     ]
 
     /// A balance with no depleting quota behind it: the shape a Claude Platform

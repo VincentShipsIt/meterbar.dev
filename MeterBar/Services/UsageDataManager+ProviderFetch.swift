@@ -538,6 +538,7 @@ extension UsageDataManager {
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
+             .museApp,
              .claudePlatform,
              .antigravity:
             // xAI's simple leg is the Cursor dashboard; Grok accounts are
@@ -562,6 +563,7 @@ extension UsageDataManager {
                  .zaiCodingPlan,
                  .githubCopilot,
                  .museCode,
+                 .museApp,
                  .claudePlatform,
                  .antigravity:
                 guard let provider = simpleProviders[service] else { throw ServiceError.notAuthenticated }

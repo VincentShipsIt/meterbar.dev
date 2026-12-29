@@ -22,6 +22,7 @@ nonisolated enum AccountFailoverProvider: String, CaseIterable, Codable, Sendabl
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
+             .museApp,
              .claudePlatform,
              .antigravity: return nil
         }

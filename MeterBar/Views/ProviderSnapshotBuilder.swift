@@ -75,6 +75,7 @@ enum ProviderSnapshotBuilder {
             var zaiCodingPlanService: ZaiCodingPlanService = .shared
             var githubCopilotService: GitHubCopilotService = .shared
             var museCodeService: MuseCodeService = .shared
+            var museAppService: MuseAppService = .shared
             var claudePlatformService: ClaudePlatformService = .shared
             var antigravityService: AntigravityService = .shared
         }
@@ -111,6 +112,9 @@ enum ProviderSnapshotBuilder {
             if enabled.contains(.museCode) {
                 simpleProviderAccess[.museCode] = stores.museCodeService.cachedHasAccess
             }
+            if enabled.contains(.museApp) {
+                simpleProviderAccess[.museApp] = stores.museAppService.cachedHasAccess
+            }
             if enabled.contains(.claudePlatform) {
                 simpleProviderAccess[.claudePlatform] = stores.claudePlatformService.cachedHasAccess
             }
@@ -144,11 +148,13 @@ enum ProviderSnapshotBuilder {
                 simpleProviderNotes: [
                     .githubCopilot: stores.githubCopilotService.supportNote,
                     .museCode: stores.museCodeService.statusNote,
+                    .museApp: stores.museAppService.statusNote,
                     .claudePlatform: stores.claudePlatformService.statusNote,
                     .antigravity: stores.antigravityService.statusNote
                 ].compactMapValues { $0 },
                 simpleProviderFreshness: [
                     .museCode: stores.museCodeService.asOfNote,
+                    .museApp: stores.museAppService.usageNote,
                     .claudePlatform: stores.claudePlatformService.balanceNote
                 ].compactMapValues { $0 },
                 lastErrors: ProviderPresentationHealth.LastErrors(
@@ -161,6 +167,7 @@ enum ProviderSnapshotBuilder {
                         .zaiCodingPlan: stores.zaiCodingPlanService.lastError,
                         .githubCopilot: stores.githubCopilotService.lastError,
                         .museCode: stores.museCodeService.lastError,
+                        .museApp: stores.museAppService.lastError,
                         .claudePlatform: stores.claudePlatformService.lastError,
                         .antigravity: stores.antigravityService.lastError
                     ].compactMapValues { $0 }
@@ -178,7 +185,8 @@ enum ProviderSnapshotBuilder {
                         service: .zaiCodingPlan,
                         token: stores.zaiCodingPlanService.planName
                     ),
-                    .museCode: PlanLabel.make(service: .museCode, token: stores.museCodeService.planName)
+                    .museCode: PlanLabel.make(service: .museCode, token: stores.museCodeService.planName),
+                    .museApp: PlanLabel.make(service: .museApp, token: stores.museAppService.planName)
                 ].compactMapValues { $0 },
                 accountPlanLabels: stores.openRouterService.accountIsFreeTier.compactMapValues {
                     PlanLabel.openRouterTier(isFreeTier: $0)
@@ -463,6 +471,7 @@ enum ProviderSnapshotBuilder {
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
+             .museApp,
              .claudePlatform,
              .antigravity:
             lastError = input.lastErrors.simpleProviders[service]

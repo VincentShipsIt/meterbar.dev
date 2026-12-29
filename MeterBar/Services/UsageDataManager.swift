@@ -160,6 +160,7 @@ class UsageDataManager: ObservableObject {
             .zaiCodingPlan: ZaiCodingPlanService.shared,
             .githubCopilot: GitHubCopilotService.shared,
             .museCode: MuseCodeService.shared,
+            .museApp: MuseAppService.shared,
             .claudePlatform: ClaudePlatformService.shared,
             .antigravity: AntigravityService.shared,
         ]
@@ -519,6 +520,7 @@ class UsageDataManager: ObservableObject {
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
+             .museApp,
              .claudePlatform,
              .antigravity:
             break
@@ -544,6 +546,7 @@ class UsageDataManager: ObservableObject {
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
+             .museApp,
              .claudePlatform,
              .antigravity:
             return nil
@@ -696,6 +699,7 @@ class UsageDataManager: ObservableObject {
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
+             .museApp,
              .claudePlatform,
              .antigravity:
             return try await refreshedSimpleMetrics(for: service)
@@ -798,6 +802,7 @@ class UsageDataManager: ObservableObject {
              .zaiCodingPlan,
              .githubCopilot,
              .museCode,
+             .museApp,
              .claudePlatform,
              .antigravity:
             preconditionFailure("Single-account providers use refreshedSimpleMetrics")
