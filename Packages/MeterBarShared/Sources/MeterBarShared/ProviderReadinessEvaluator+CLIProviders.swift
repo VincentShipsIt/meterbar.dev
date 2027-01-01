@@ -216,7 +216,8 @@ extension ProviderReadinessEvaluator {
                 grokDataCheck(input, failure: failure),
                 refreshCheck(input.refreshError, recovery: failure?.recovery)
             ],
-            neverSetUp: !input.isCLIInstalled && input.brokenCLILink == nil && !input.authFileExists
+            // Like Cursor: installed but never signed in is not a choice to use it.
+            neverSetUp: input.brokenCLILink == nil && !input.authFileExists
         )
     }
 
