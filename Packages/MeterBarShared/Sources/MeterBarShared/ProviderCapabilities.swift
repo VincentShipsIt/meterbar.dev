@@ -122,7 +122,7 @@ public struct ProviderCapabilities: Equatable, Sendable {
                 hasAccountScopedQuotaEvents: false
             )
         case .museApp:
-            // One pasted muse.ai session and one account. Purchased tokens are a
+            // One muse.ai session and one account. Purchased tokens are a
             // balance beside the weekly window, not an overage switch.
             return ProviderCapabilities(
                 isMultiAccount: false,

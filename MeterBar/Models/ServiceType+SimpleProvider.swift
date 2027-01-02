@@ -34,7 +34,7 @@ extension ServiceType {
         case .museApp:
             return String(
                 localized: "provider.muse_app.setup_prompt",
-                defaultValue: "Add your muse.ai session to see your weekly limit"
+                defaultValue: "Connect Muse to see your weekly limit"
             )
         case .claudePlatform:
             return String(
