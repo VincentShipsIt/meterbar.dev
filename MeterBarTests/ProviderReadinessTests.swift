@@ -228,7 +228,10 @@ final class ProviderReadinessTests: XCTestCase {
         let report = grokReport(failure: .unsupportedVersion)
 
         XCTAssertEqual(report.check("installed")?.level, .fail)
-        XCTAssertTrue((report.check("installed")?.detail ?? "").contains("too old"))
+        // Older and newer builds both lack the request, so neither is blamed.
+        let detail = report.check("installed")?.detail ?? ""
+        XCTAssertTrue(detail.contains("billing request MeterBar uses"), detail)
+        XCTAssertFalse(detail.contains("too old"), detail)
         XCTAssertTrue((report.check("installed")?.recovery ?? "").lowercased().contains("update"))
     }
 

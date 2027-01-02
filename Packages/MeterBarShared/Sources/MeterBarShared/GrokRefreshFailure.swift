@@ -22,7 +22,8 @@ public enum GrokRefreshFailure: String, Sendable, Equatable, CaseIterable {
     case agentTimedOut
     /// The agent answered with something MeterBar could not decode.
     case unparseableResponse
-    /// The agent does not implement the billing method (predates it).
+    /// The agent does not implement the billing method: it predates it, or is a
+    /// newer build that dropped it (2.0.31 did).
     case unsupportedVersion
     /// The agent failed the request for a reason it did not qualify further.
     case requestFailed
@@ -55,7 +56,7 @@ public enum GrokRefreshFailure: String, Sendable, Equatable, CaseIterable {
         case .unparseableResponse:
             return "Refresh once more, then copy this Diagnostics report if it persists."
         case .unsupportedVersion:
-            return "Update Grok Build to a version that reports billing, then refresh."
+            return "Update Grok Build and MeterBar, then refresh."
         case .requestFailed:
             return "Run `grok login` to confirm the CLI works, then refresh MeterBar."
         }
