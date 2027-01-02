@@ -481,6 +481,12 @@ nonisolated struct GrokBillingResult: Decodable, Sendable {
     /// config, which is what lets an omitted percent be read as zero.
     let hasBillingConfigContainer: Bool
 
+    init(accountUsage: GrokAccountUsage) {
+        config = GrokBillingConfig(accountUsage: accountUsage)
+        subscriptionTier = accountUsage.plan
+        hasBillingConfigContainer = false
+    }
+
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: GrokCodingKey.self)
         // If the config moves or is inlined at the top level, decode the outer
@@ -612,8 +618,27 @@ nonisolated struct GrokBillingConfig: Decodable, Sendable {
     let isUnifiedBillingUser: Bool?
     let billingPeriodStart: String?
     let billingPeriodEnd: String?
+    /// Extra usage the agent stated outright, instead of a cap to derive it from.
+    private let statedExtraUsage: ExtraUsageStatus?
+
+    init(accountUsage: GrokAccountUsage) {
+        usagePeriods = [accountUsage.quotaPeriod]
+        statedExtraUsage = accountUsage.extraUsageStatus
+        creditUsagePercent = nil
+        currentPeriod = nil
+        monthlyLimit = nil
+        totalUsed = nil
+        includedUsed = nil
+        onDemandCap = nil
+        onDemandUsed = nil
+        prepaidBalance = nil
+        isUnifiedBillingUser = nil
+        billingPeriodStart = nil
+        billingPeriodEnd = nil
+    }
 
     init(from decoder: Decoder) throws {
+        statedExtraUsage = nil
         let container = try decoder.container(keyedBy: GrokCodingKey.self)
         creditUsagePercent = GrokDecoding.number(
             container,
@@ -679,6 +704,7 @@ nonisolated struct GrokBillingConfig: Decodable, Sendable {
     }
 
     var extraUsageStatus: ExtraUsageStatus {
+        if let statedExtraUsage { return statedExtraUsage }
         guard onDemandCap != nil || onDemandUsed != nil || prepaidBalance != nil else {
             return .unknown
         }
@@ -700,6 +726,54 @@ nonisolated struct GrokBillingConfig: Decodable, Sendable {
             )
         }
         return ExtraUsageStatus(state: .on, detail: details.joined(separator: " · "))
+    }
+}
+
+// MARK: - Account usage response
+
+/// The `_x.ai/account/usage` answer. Its fields match the ones Grok documents
+/// for `grok usage --json`; any of them is `null` when Grok does not know it.
+nonisolated struct GrokAccountUsage: Decodable, Sendable {
+    struct OnDemand: Decodable, Sendable {
+        let mode: String?
+        let usedCents: Double?
+        let limitCents: Double?
+    }
+
+    /// `planUsage` carries a quota. Every other kind (a team-managed plan, an
+    /// API key, a custom model endpoint) has no personal quota to show.
+    let kind: String
+    let plan: String?
+    let period: String?
+    let usedPercent: Double?
+    let resetsAtMs: Double?
+    let onDemand: OnDemand?
+
+    var quotaPeriod: GrokBillingConfig.Period {
+        let end = resetsAtMs.map { Date(timeIntervalSince1970: $0 / 1_000) }
+        // A week has one length. A month does not, so its start stays unknown.
+        let start = period == "weekly" ? end?.addingTimeInterval(-7 * 24 * 60 * 60) : nil
+        let style = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        return GrokBillingConfig.Period(
+            type: period,
+            start: start?.formatted(style),
+            end: end?.formatted(style),
+            usagePercent: usedPercent
+        )
+    }
+
+    var extraUsageStatus: ExtraUsageStatus {
+        switch onDemand?.mode {
+        case "disabled":
+            return ExtraUsageStatus(state: .off)
+        case "limited", "unlimited", "noPersonalLimit":
+            let amounts = [onDemand?.usedCents, onDemand?.limitCents]
+                .compactMap { $0.map { ExtraUsageStatus.formatAmount($0 / 100) } }
+            guard onDemand?.usedCents != nil else { return ExtraUsageStatus(state: .on) }
+            return ExtraUsageStatus(state: .on, detail: amounts.joined(separator: " / ") + " on demand")
+        default:
+            return .unknown
+        }
     }
 }
 
@@ -748,12 +822,12 @@ nonisolated enum GrokBillingRPC {
         case timedOut
         case launchFailed
         case commandFailed
-        /// The agent does not implement the billing method (JSON-RPC -32601).
+        /// The agent implements neither usage method (JSON-RPC -32601).
         case unsupportedVersion
     }
 
     /// JSON-RPC's "method not found" — the one piece of evidence that separates
-    /// "this build is too old" from "the request failed".
+    /// "this build has no such request" from "the request failed".
     private static let methodNotFoundCode = -32_601
     /// Deliberately shorter than the refresh interval: refreshes run in sequence,
     /// so a hung agent must not hold up every other provider.
@@ -781,6 +855,10 @@ nonisolated enum GrokBillingRPC {
             Request(id: 3, method: "_x.ai/billing", parameters: [:])
         ]
     }
+
+    /// Newer Grok builds dropped `_x.ai/billing` and report plan usage here.
+    /// Asked only after the agent says it does not know the billing method.
+    static let accountUsageRequest = Request(id: 4, method: "_x.ai/account/usage", parameters: [:])
 
     static func fetch(binaryPath: String, grokHome: String) async throws -> GrokBillingResult {
         try await withCheckedThrowingContinuation { continuation in
@@ -810,7 +888,28 @@ nonisolated enum GrokBillingRPC {
         let deadline = Date().addingTimeInterval(timeout)
         _ = try reader.response(id: 1, deadline: deadline)
         _ = try reader.response(id: 2, deadline: deadline, authenticationResponse: true)
-        return try decodeBillingResult(from: reader.response(id: 3, deadline: deadline))
+        return try usageResult(from: reader, deadline: deadline)
+    }
+
+    /// Reads the billing answer, or the account usage one when the agent does
+    /// not know the billing method. Only "method not found" falls through, so a
+    /// real billing failure is still reported as itself.
+    private static func usageResult(
+        from reader: TranscriptReader,
+        deadline: Date,
+        requestAccountUsage: () throws -> Void = {}
+    ) throws -> GrokBillingResult {
+        do {
+            return try decode(GrokBillingResult.self, from: reader.response(id: 3, deadline: deadline))
+        } catch Error.unsupportedVersion {
+            try requestAccountUsage()
+            let usage = try decode(
+                GrokAccountUsage.self,
+                from: reader.response(id: accountUsageRequest.id, deadline: deadline)
+            )
+            guard usage.kind == "planUsage" else { throw Error.commandFailed }
+            return GrokBillingResult(accountUsage: usage)
+        }
     }
 
     static func processEnvironment(
@@ -856,7 +955,9 @@ nonisolated enum GrokBillingRPC {
         _ = try reader.response(id: 2, deadline: deadline, authenticationResponse: true)
 
         try send(requestSequence[2], to: agent)
-        return try decodeBillingResult(from: reader.response(id: 3, deadline: deadline))
+        return try usageResult(from: reader, deadline: deadline) {
+            try send(accountUsageRequest, to: agent)
+        }
     }
 
     private static func send(_ request: Request, to agent: GrokAgentProcess) throws {
@@ -870,12 +971,13 @@ nonisolated enum GrokBillingRPC {
         }
     }
 
-    private static func decodeBillingResult(from line: Data) throws -> GrokBillingResult {
-        struct Envelope: Decodable {
-            let result: GrokBillingResult
-        }
+    private struct Envelope<Result: Decodable>: Decodable {
+        let result: Result
+    }
+
+    private static func decode<Result: Decodable>(_ type: Result.Type, from line: Data) throws -> Result {
         do {
-            return try JSONDecoder().decode(Envelope.self, from: line).result
+            return try JSONDecoder().decode(Envelope<Result>.self, from: line).result
         } catch {
             throw Error.invalidResponse
         }

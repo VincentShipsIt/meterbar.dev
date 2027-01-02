@@ -3,7 +3,7 @@ import MeterBarShared
 
 /// Banked Grok usage-limit resets — the Redeem row in grok.com Settings → Usage.
 ///
-/// Weekly percent still comes from official `_x.ai/billing`. This RPC is the
+/// Weekly percent still comes from the official Grok CLI. This RPC is the
 /// same class of unofficial HTTP Codex uses for reset credits: grok.com
 /// `prod_mc_billing.ConsumerUiSvc/GetRemainingResets`, authenticated with the
 /// cached OIDC access token from `$GROK_HOME/auth.json`. The token is held only

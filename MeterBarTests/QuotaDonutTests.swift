@@ -344,4 +344,26 @@ final class QuotaDonutTests: XCTestCase {
             PopoverOverviewPanel.cardStateKey([before])
         )
     }
+
+    /// Signing in to a CLI changes no card text while another source already
+    /// fills the card, so a fresh reading has to re-run the sign-in checks.
+    func testCardStateKeyChangesWhenANewReadingLands() {
+        func card(updated: TimeInterval) -> ProviderSnapshot {
+            ProviderSnapshotBuilder.snapshot(
+                title: "xAI",
+                service: .xai,
+                metrics: UsageMetrics(
+                    service: .xai,
+                    weeklyLimit: UsageLimit(used: 20, total: 100, resetTime: nil),
+                    lastUpdated: Date(timeIntervalSince1970: updated)
+                ),
+                emptyDetail: ""
+            )
+        }
+
+        XCTAssertNotEqual(
+            PopoverOverviewPanel.cardStateKey([card(updated: 1_000)]),
+            PopoverOverviewPanel.cardStateKey([card(updated: 2_000)])
+        )
+    }
 }

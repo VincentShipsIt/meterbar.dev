@@ -97,12 +97,17 @@ struct PopoverOverviewPanel: View {
         }
     }
 
+    /// Changes when a card says something else or gets a new reading. The
+    /// reading matters because signing in to a CLI can change no card text, and
+    /// the popover would keep showing the old sign-in failure.
     static func cardStateKey(_ snapshots: [ProviderSnapshot]) -> [String] {
-        snapshots.map { "\($0.id)|\($0.hasMetrics)|\($0.emptyDetail)|\($0.emptyStatusLabel ?? "")" }
+        snapshots.map {
+            let updated = $0.updatedAt?.timeIntervalSince1970 ?? 0
+            return "\($0.id)|\($0.hasMetrics)|\(updated)|\($0.emptyDetail)|\($0.emptyStatusLabel ?? "")"
+        }
     }
 
     /// The cards the stack draws, each carrying its readiness issues.
-
     private var visibleSnapshots: [ProviderSnapshot] {
         Self.attachingIssues(to: snapshots, from: setupReports)
     }
