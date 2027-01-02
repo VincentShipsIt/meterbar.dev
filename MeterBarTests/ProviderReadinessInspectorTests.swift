@@ -321,8 +321,8 @@ final class ProviderReadinessInspectorTests: XCTestCase {
     }
 
     /// xAI is one subscription read through Grok or Cursor. A source the user
-    /// never set up is not a problem while the other one works.
-    func testXAILeavesOutASourceThatWasNeverSetUpWhileTheOtherWorks() {
+    /// never set up is not a problem once the other one is, working or broken.
+    func testXAILeavesOutASourceThatWasNeverSetUpWhenTheOtherWasSetUp() {
         func grok(installed: Bool, login: (exists: Bool, readable: Bool)) -> [ProviderReadiness] {
             [ProviderReadinessEvaluator.grok(GrokReadinessInput(
                 isCLIInstalled: installed, authFileExists: login.exists, authFileReadable: login.readable
@@ -361,16 +361,28 @@ final class ProviderReadinessInspectorTests: XCTestCase {
         XCTAssertEqual(unopenedCursor.check(ReadinessCheckID.installed)?.level, .pass)
         XCTAssertEqual(names(workingGrok, [unopenedCursor]), ["Grok"], "Cursor installed but never opened")
 
-        // Neither source works.
+        // The source in use broke: only its own problem is reported.
+        for probe: CursorDatabaseProbe in [.expiredToken, .needsKeychainAccess, .unreadable] {
+            XCTAssertEqual(names(noGrok, cursor(probe)), ["Cursor"], "\(probe)")
+            XCTAssertEqual(names(disabledGrok, cursor(probe)), ["Cursor"], "\(probe)")
+        }
+        XCTAssertEqual(names(noGrok, cursor(.tokenPresent, refreshError: "Not authenticated")), ["Cursor"])
+        XCTAssertEqual(names(grok(installed: false, login: (true, true)), cursor(.notFound)), ["Grok"])
+
+        // The CLI is installed, but nobody signed in to it.
+        let signedOutGrok = grok(installed: true, login: (false, false))
+        XCTAssertEqual(names(signedOutGrok, cursor(.tokenPresent)), ["Cursor"])
+        XCTAssertEqual(names(signedOutGrok, cursor(.expiredToken)), ["Cursor"])
+
+        // Neither source was set up, so either one can be.
         XCTAssertEqual(names(noGrok, cursor(.notFound)), ["Grok", "Cursor"])
-        XCTAssertEqual(names(noGrok, cursor(.needsKeychainAccess)), ["Grok", "Cursor"])
-        XCTAssertEqual(names(noGrok, cursor(.tokenPresent, refreshError: "Not authenticated")), ["Grok", "Cursor"])
+        XCTAssertEqual(names(noGrok, cursor(.missingToken)), ["Grok", "Cursor"])
+        XCTAssertEqual(names(signedOutGrok, cursor(.notFound)), ["Grok", "Cursor"])
 
         // A source that was set up and then broke stays visible.
         for login in [(true, true), (true, false)] {
             XCTAssertEqual(names(grok(installed: false, login: login), cursor(.tokenPresent)), ["Grok", "Cursor"])
         }
-        XCTAssertEqual(names(grok(installed: true, login: (false, false)), cursor(.tokenPresent)), ["Grok", "Cursor"])
         XCTAssertEqual(names(brokenLinkGrok, cursor(.tokenPresent)), ["Grok", "Cursor"])
         XCTAssertEqual(names(workingGrok, cursor(.unreadable)), ["Grok", "Cursor"])
         XCTAssertEqual(
@@ -378,8 +390,33 @@ final class ProviderReadinessInspectorTests: XCTestCase {
         )
     }
 
-    /// The recorded refresh outcome decides whether Cursor works, not only its sign-in.
-    func testRecordedRefreshFailureKeepsTheUnusedGrokRow() {
+    /// Several Grok profiles add a provider-wide row, which must not make a
+    /// Grok that nobody signed in to look set up.
+    func testSeveralSignedOutGrokProfilesStillCountAsNeverSetUp() {
+        func names(_ database: CursorDatabaseProbe, signedInProfiles: Int = 0) -> [String?] {
+            let accounts = ["One", "Two"].map { GrokAccount(id: UUID(), name: $0, homeDirectory: "/tmp/\($0)") }
+            let signedIn = Set(accounts.prefix(signedInProfiles).map(\.id))
+            return ProviderReadinessInspector.reports(
+                providers: [.xai],
+                now: Date(timeIntervalSince1970: 40_000),
+                grokAccounts: accounts,
+                grokIsCLIInstalled: true,
+                grokAuthProbe: { (signedIn.contains($0.id), signedIn.contains($0.id)) },
+                cursorDatabase: database,
+                parseHealth: [:],
+                cachedMetrics: [:],
+                cachedAccountMetrics: []
+            ).map(\.identity.accountName)
+        }
+
+        XCTAssertEqual(names(.expiredToken), ["Cursor"])
+        XCTAssertEqual(names(.missingToken), [nil, "One", "Two", "Cursor"])
+        XCTAssertEqual(names(.expiredToken, signedInProfiles: 1), [nil, "One", "Two", "Cursor"])
+        XCTAssertEqual(names(.missingToken, signedInProfiles: 1), [nil, "One", "Two"])
+    }
+
+    /// A failed Cursor refresh is Cursor's problem, not a reason to install Grok.
+    func testRecordedRefreshFailureLeavesOutTheUnusedGrokRow() {
         let now = Date(timeIntervalSince1970: 40_000)
         func names(shapeMismatch: Bool) -> [String?] {
             ProviderReadinessInspector.reports(
@@ -404,7 +441,7 @@ final class ProviderReadinessInspectorTests: XCTestCase {
         }
 
         XCTAssertEqual(names(shapeMismatch: false), ["Cursor"])
-        XCTAssertEqual(names(shapeMismatch: true), ["Grok", "Cursor"])
+        XCTAssertEqual(names(shapeMismatch: true), ["Cursor"])
     }
 
     func testUnrelatedProvidersAreNotProbedWhenFiltered() {

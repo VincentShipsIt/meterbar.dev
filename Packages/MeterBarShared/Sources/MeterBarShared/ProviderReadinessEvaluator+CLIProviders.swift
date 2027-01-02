@@ -216,7 +216,8 @@ extension ProviderReadinessEvaluator {
                 grokDataCheck(input, failure: failure),
                 refreshCheck(input.refreshError, recovery: failure?.recovery)
             ],
-            neverSetUp: !input.isCLIInstalled && input.brokenCLILink == nil && !input.authFileExists
+            // Like Cursor: installed but never signed in is not a choice to use it.
+            neverSetUp: input.brokenCLILink == nil && !input.authFileExists
         )
     }
 
@@ -267,7 +268,7 @@ extension ProviderReadinessEvaluator {
                 id: ReadinessCheckID.installed,
                 title: title,
                 level: .fail,
-                detail: "This Grok Build is too old to report billing.",
+                detail: "This Grok Build version does not support the billing request MeterBar uses.",
                 recovery: failure?.recovery
             )
         default:

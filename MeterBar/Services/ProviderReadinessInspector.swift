@@ -217,22 +217,18 @@ nonisolated public enum ProviderReadinessInspector {
     }
 
     /// One provider, two sources: the Grok CLI profiles and the Cursor
-    /// subscription each keep their own readiness rows. One working source is
-    /// enough, as on the xAI card, so a source that was never set up is left out
-    /// while the other one works. A source that broke always stays.
+    /// subscription each keep their own readiness rows. One source is enough, as
+    /// on the xAI card, so a source that was never set up is left out once the
+    /// other one was, even if that one is broken: the fix is to repair the source
+    /// in use, not to install the other. Both stay when neither was set up.
     static func leavingOutUnusedXAISource(_ reports: [ProviderReadiness]) -> [ProviderReadiness] {
         let sources = reports.filter { $0.provider == .xai }
-        let cursor = sources.filter { $0.identity == .cursorSubscription }
-        let grok = sources.filter { $0.identity != .cursorSubscription }
-        func works(_ report: ProviderReadiness) -> Bool { report.overall != .fail }
-
-        if grok.allSatisfy(\.neverSetUp), cursor.contains(where: works) {
-            return reports.filter { $0.provider != .xai || $0.identity == .cursorSubscription }
+        let cursorIsUnused = sources.filter { $0.identity == .cursorSubscription }.allSatisfy(\.neverSetUp)
+        let grokIsUnused = sources.filter { $0.identity != .cursorSubscription }.allSatisfy(\.neverSetUp)
+        guard cursorIsUnused != grokIsUnused else { return reports }
+        return reports.filter { report in
+            report.provider != .xai || (report.identity == .cursorSubscription) == grokIsUnused
         }
-        if cursor.allSatisfy(\.neverSetUp), grok.contains(where: works) {
-            return reports.filter { $0.identity != .cursorSubscription }
-        }
-        return reports
     }
 
     // MARK: - Per-provider gathering

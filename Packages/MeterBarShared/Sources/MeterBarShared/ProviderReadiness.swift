@@ -260,7 +260,8 @@ public struct ProviderReadiness: Codable, Sendable, Equatable, Identifiable {
         }
         return ProviderReadiness(
             identity: .provider(provider),
-            checks: rolled + [parseHealth]
+            checks: rolled + [parseHealth],
+            neverSetUp: accountReports.allSatisfy(\.neverSetUp)
         )
     }
 
