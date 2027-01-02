@@ -345,25 +345,21 @@ final class QuotaDonutTests: XCTestCase {
         )
     }
 
-    /// Signing in to a CLI changes no card text while another source already
-    /// fills the card, so a fresh reading has to re-run the sign-in checks.
-    func testCardStateKeyChangesWhenANewReadingLands() {
-        func card(updated: TimeInterval) -> ProviderSnapshot {
-            ProviderSnapshotBuilder.snapshot(
-                title: "xAI",
-                service: .xai,
-                metrics: UsageMetrics(
-                    service: .xai,
-                    weeklyLimit: UsageLimit(used: 20, total: 100, resetTime: nil),
-                    lastUpdated: Date(timeIntervalSince1970: updated)
-                ),
-                emptyDetail: ""
-            )
+    /// Signing in to a CLI can leave the card's text and date unchanged while
+    /// another source still fills it, so a refresh alone re-runs the checks.
+    func testReadinessChecksRunAgainAfterARefreshThatLeavesTheCardUnchanged() {
+        let card = offline(.xai, title: "xAI")
+        func key(generation: UInt64) -> PopoverOverviewPanel.ReadinessInputKey {
+            PopoverOverviewPanel(
+                snapshots: [card],
+                openDashboard: {},
+                openStatusDetail: {},
+                openProviderOverview: { _ in },
+                refreshGeneration: generation
+            ).readinessInputKey
         }
 
-        XCTAssertNotEqual(
-            PopoverOverviewPanel.cardStateKey([card(updated: 1_000)]),
-            PopoverOverviewPanel.cardStateKey([card(updated: 2_000)])
-        )
+        XCTAssertEqual(key(generation: 1), key(generation: 1))
+        XCTAssertNotEqual(key(generation: 1), key(generation: 2))
     }
 }

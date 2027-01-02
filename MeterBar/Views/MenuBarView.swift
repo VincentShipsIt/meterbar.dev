@@ -183,6 +183,7 @@ struct MenuBarView: View {
           claudeAccountMetrics: dataManager.claudeCodeAccountMetrics,
           codexAccounts: codexAccountStore.accounts,
           grokAccounts: grokAccountStore.accounts,
+          refreshGeneration: dataManager.refreshGeneration,
           showsRecommendationHint: menuBarDisplayPreferences.showsRecommendationHint,
           showsRoutingLine: true
         )

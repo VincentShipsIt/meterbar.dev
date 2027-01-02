@@ -27,6 +27,10 @@ struct PopoverOverviewPanel: View {
     let claudeAccountMetrics: [UUID: UsageMetrics]
     let codexAccounts: [CodexAccount]
     let grokAccounts: [GrokAccount]
+    /// The data manager's `refreshGeneration`. Signing in to a CLI can leave
+    /// every card's text and date as they were, so each committed refresh
+    /// re-runs the sign-in checks.
+    let refreshGeneration: UInt64
     /// Opt-in one-line "what to use next" hint. Defaults to off so the popover
     /// keeps its pre-feature layout; the full ranking lives in the dashboard.
     let showsRecommendationHint: Bool
@@ -59,6 +63,7 @@ struct PopoverOverviewPanel: View {
         claudeAccountMetrics: [UUID: UsageMetrics] = [:],
         codexAccounts: [CodexAccount] = [.defaultAccount],
         grokAccounts: [GrokAccount] = [.defaultAccount],
+        refreshGeneration: UInt64 = 0,
         showsRecommendationHint: Bool = false,
         showsRoutingLine: Bool = false
     ) {
@@ -78,6 +83,7 @@ struct PopoverOverviewPanel: View {
         self.claudeAccountMetrics = claudeAccountMetrics
         self.codexAccounts = codexAccounts
         self.grokAccounts = grokAccounts
+        self.refreshGeneration = refreshGeneration
         self.showsRecommendationHint = showsRecommendationHint
         self.showsRoutingLine = showsRoutingLine
     }
@@ -97,14 +103,8 @@ struct PopoverOverviewPanel: View {
         }
     }
 
-    /// Changes when a card says something else or gets a new reading. The
-    /// reading matters because signing in to a CLI can change no card text, and
-    /// the popover would keep showing the old sign-in failure.
     static func cardStateKey(_ snapshots: [ProviderSnapshot]) -> [String] {
-        snapshots.map {
-            let updated = $0.updatedAt?.timeIntervalSince1970 ?? 0
-            return "\($0.id)|\($0.hasMetrics)|\(updated)|\($0.emptyDetail)|\($0.emptyStatusLabel ?? "")"
-        }
+        snapshots.map { "\($0.id)|\($0.hasMetrics)|\($0.emptyDetail)|\($0.emptyStatusLabel ?? "")" }
     }
 
     /// The cards the stack draws, each carrying its readiness issues.
@@ -164,7 +164,7 @@ struct PopoverOverviewPanel: View {
         let snapshotIDs: [String]
     }
 
-    private struct ReadinessInputKey: Equatable {
+    struct ReadinessInputKey: Equatable {
         let providers: [ServiceType]
         let defaultClaudeAccountEnabled: Bool
         let enabledClaudeCustomAccountIDs: [UUID]
@@ -172,6 +172,7 @@ struct PopoverOverviewPanel: View {
         let enabledCodexAccountIDs: [UUID]
         let enabledGrokAccountIDs: [UUID]
         let cardStates: [String]
+        let refreshGeneration: UInt64
     }
 
     private var structuralKey: StructuralKey {
@@ -184,7 +185,7 @@ struct PopoverOverviewPanel: View {
         )
     }
 
-    private var readinessInputKey: ReadinessInputKey {
+    var readinessInputKey: ReadinessInputKey {
         let now = Date()
         return ReadinessInputKey(
             providers: ServiceType.allCases.filter { enabledProviders.contains($0) },
@@ -195,7 +196,8 @@ struct PopoverOverviewPanel: View {
             },
             enabledCodexAccountIDs: codexAccounts.filter(\.isEnabled).map(\.id),
             enabledGrokAccountIDs: grokAccounts.filter(\.isEnabled).map(\.id),
-            cardStates: Self.cardStateKey(snapshots)
+            cardStates: Self.cardStateKey(snapshots),
+            refreshGeneration: refreshGeneration
         )
     }
 
