@@ -9,7 +9,7 @@ Live ADRs only.
 
 ## Muse and Muse Code are two providers
 
-**Accepted 2026-12-29 (#768).** Meta sells the Muse app plan and Muse Code separately, so `.museApp` ("Muse") sits next to `.museCode` ("Muse Code", whose short name was "Muse" until now). The CLI token is `muse-app`; `muse` stays a substring filter that matches both. Muse has no public usage API and its app's sign-in is unreadable, so the user pastes the muse.ai `Cookie` header, as for Claude Platform; browser cookie stores are not read. Accepted cost: the site's request id changes with its deploys, so this provider will need occasional repairs. Rejected: folding it into Muse Code (different limits) and guessing a percentage when the site gives none.
+**Accepted 2026-12-29 (#768).** Meta sells the Muse app plan and Muse Code separately, so `.museApp` ("Muse") sits next to `.museCode` ("Muse Code", whose short name was "Muse" until now). The CLI token is `muse-app`; `muse` stays a substring filter that matches both. Muse has no public usage API and its app's sign-in is unreadable, so MeterBar uses the muse.ai browser session. **Changed 2027-01-02:** Connect Muse copies it from the browser on a click (`muse.ai` cookies only), because pasting a `Cookie` header was too clumsy; pasting stays as the fallback. This is an exception for Muse: Claude Platform still takes a pasted cookie. Accepted cost: the site's request id changes with its deploys, so this provider will need occasional repairs. Rejected: folding it into Muse Code (different limits) and guessing a percentage when the site gives none.
 
 ## Provider names are product names
 

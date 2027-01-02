@@ -152,11 +152,11 @@ extension ProviderReadinessEvaluator {
             title: "muse.ai session",
             level: hasSession ? .pass : .fail,
             detail: hasSession
-                ? "A muse.ai session cookie is configured."
-                : input.hasCookie ? "The muse.ai session has expired." : "The muse.ai session cookie is missing.",
+                ? "A muse.ai sign-in is connected."
+                : input.hasCookie ? "The muse.ai session has expired." : "No muse.ai sign-in is connected.",
             recovery: hasSession
                 ? nil
-                : "Paste the Cookie header from a signed-in muse.ai request in MeterBar Settings."
+                : "Sign in at muse.ai in your browser, then click Connect Muse in MeterBar Settings."
         )
         let data: ReadinessCheck
         switch (hasSession, input.support) {
@@ -165,7 +165,7 @@ extension ProviderReadinessEvaluator {
                 id: ReadinessCheckID.data,
                 title: "Usage readable",
                 level: .warn,
-                detail: "Weekly usage becomes readable once a muse.ai session is configured."
+                detail: "Weekly usage becomes readable once a muse.ai sign-in is connected."
             )
         case (true, nil):
             data = ReadinessCheck(

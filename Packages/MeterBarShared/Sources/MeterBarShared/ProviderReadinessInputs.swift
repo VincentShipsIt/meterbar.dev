@@ -239,7 +239,7 @@ public struct ClaudePlatformReadinessInput: Sendable {
     }
 }
 
-/// Fixture-able facts for the Muse app provider (pasted muse.ai session).
+/// Fixture-able facts for the Muse app provider (a muse.ai session).
 public struct MuseAppReadinessInput: Sendable {
     public var hasCookie: Bool
     /// muse.ai refused the stored session on the last refresh.

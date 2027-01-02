@@ -43,10 +43,15 @@ final class MuseAppServiceTests: XCTestCase {
         var inSettingsModule = false
         var answer: String?
         var scriptStatus = 200
+        /// Sessions muse.ai no longer accepts.
+        var expiredCookies: Set<String> = []
 
         func respond(_ request: URLRequest) -> MuseAppService.Response {
             func reply(_ text: String, _ status: Int = 200) -> MuseAppService.Response {
                 MuseAppService.Response(data: Data(text.utf8), statusCode: status)
+            }
+            if let cookie = request.value(forHTTPHeaderField: "Cookie"), expiredCookies.contains(cookie) {
+                return reply(#"{"user":{"kind":"loggedOut"}}"#)
             }
             if let id = request.value(forHTTPHeaderField: "Next-Action") {
                 guard id == MuseAppServiceTests.currentID else { return reply("Server action not found", staleStatus) }
@@ -72,12 +77,21 @@ final class MuseAppServiceTests: XCTestCase {
         }
     }
 
+    /// Browser profiles and the sign-in each holds. No real profile is opened.
+    private nonisolated struct FakeBrowser: Sendable {
+        var sources: [MuseAppBrowserSource] = []
+        var cookies: [String: String] = [:]
+        var deniedIDs: Set<String> = []
+        var reads: [String] = []
+    }
+
     private struct Harness {
         let service: MuseAppService
         let site: Box<Site>
         let requests: Box<[URLRequest]>
         let clock: Box<Date>
         let enabled: Box<Bool>
+        let browser: Box<FakeBrowser>
 
         var actionIDs: [String] {
             requests.value.compactMap { $0.value(forHTTPHeaderField: "Next-Action") }
@@ -102,6 +116,7 @@ final class MuseAppServiceTests: XCTestCase {
         let requests = Box<[URLRequest]>([])
         let clock = Box(start)
         let enabled = Box(true)
+        let browser = Box(FakeBrowser())
         let service = MuseAppService(keychain: keychain, dependencies: MuseAppServiceDependencies(
             isEnabled: { enabled.value },
             fetch: { request in
@@ -110,9 +125,24 @@ final class MuseAppServiceTests: XCTestCase {
                 return site.value.respond(request)
             },
             settingsDirectory: settingsDirectory,
-            now: { clock.value }
+            now: { clock.value },
+            browser: MuseAppBrowserReader(
+                sources: { browser.value.sources },
+                cookie: { id, interactive in
+                    browser.update { $0.reads.append("\(id) \(interactive ? "prompt" : "silent")") }
+                    if browser.value.deniedIDs.contains(id) { throw MuseAppBrowserReader.AccessDenied() }
+                    return browser.value.cookies[id]
+                }
+            )
         ))
-        return Harness(service: service, site: site, requests: requests, clock: clock, enabled: enabled)
+        return Harness(
+            service: service,
+            site: site,
+            requests: requests,
+            clock: clock,
+            enabled: enabled,
+            browser: browser
+        )
     }
 
     private func failure(_ service: MuseAppService) async -> ServiceError? {
@@ -440,5 +470,174 @@ final class MuseAppServiceTests: XCTestCase {
             let text = try String(decoding: Data(contentsOf: file), as: UTF8.self)
             XCTAssertFalse(text.contains("secretvalue"), file.lastPathComponent)
         }
+    }
+
+    // MARK: - Connect from the browser
+
+    private nonisolated static func source(_ id: String, _ name: String = "Brave", blocked: Bool = false) -> MuseAppBrowserSource {
+        MuseAppBrowserSource(id: id, browserName: name, isBlocked: blocked)
+    }
+
+    func testConnectCopiesTheBrowserSignInAndReadsTheWeeklyLimit() async throws {
+        let harness = makeHarness(cookie: nil)
+        harness.browser.update {
+            $0.sources = [Self.source("empty"), Self.source("main")]
+            $0.cookies = ["main": "hatch_sess=browser"]
+        }
+
+        let connected = await harness.service.connect()
+
+        XCTAssertTrue(connected)
+        XCTAssertTrue(harness.service.hasAccess)
+        XCTAssertNil(harness.service.connectProblem)
+        XCTAssertFalse(harness.service.isConnecting)
+        XCTAssertEqual(harness.browser.value.reads, ["empty prompt", "main prompt"])
+        let metrics = try await harness.service.fetchUsageMetrics()
+        XCTAssertEqual(metrics.weeklyLimit?.used, 3)
+        XCTAssertEqual(
+            harness.requests.value.last?.value(forHTTPHeaderField: "Cookie"),
+            "hatch_sess=browser"
+        )
+    }
+
+    func testConnectSkipsAProfileThatIsSignedOut() async {
+        let harness = makeHarness(cookie: nil)
+        harness.site.update { $0.expiredCookies = ["hatch_sess=old"] }
+        harness.browser.update {
+            $0.sources = [Self.source("one"), Self.source("two")]
+            $0.cookies = ["one": "hatch_sess=old", "two": "hatch_sess=good"]
+        }
+
+        let connected = await harness.service.connect()
+
+        XCTAssertTrue(connected)
+        XCTAssertEqual(MuseAppSharedSetting.loadBrowserSource(directory: settingsDirectory), "two")
+    }
+
+    func testAnOutageDoesNotHideABrowserSignIn() async {
+        let harness = makeHarness(cookie: nil)
+        harness.site.update { $0.pageStatus = 503 }
+        harness.browser.update {
+            $0.sources = [Self.source("main")]
+            $0.cookies = ["main": "hatch_sess=browser"]
+        }
+        let connected = await harness.service.connect()
+        XCTAssertTrue(connected)
+    }
+
+    func testAFailedConnectSaysWhyAndKeepsTheStoredSession() async {
+        let cases: [([MuseAppBrowserSource], Set<String>, MuseAppConnectProblem, [String])] = [
+            ([], [], .notSignedIn, []),
+            ([Self.source("main")], [], .notSignedIn, ["main prompt"]),
+            ([Self.source("brave", blocked: true)], [], .browserBlocked("Brave"), []),
+            // The default browser comes first; another blocked one is not the story.
+            (
+                [Self.source("main"), Self.source("chrome", "Chrome", blocked: true)],
+                [], .notSignedIn, ["main prompt"]
+            ),
+            // One refusal must not raise the same prompt for the next profile.
+            (
+                [Self.source("one"), Self.source("two"), Self.source("fox", "Firefox")],
+                ["one", "two"], .keychainDenied("Brave"), ["one prompt", "fox prompt"]
+            ),
+        ]
+        for (sources, denied, problem, reads) in cases {
+            let harness = makeHarness()
+            harness.browser.update {
+                $0.sources = sources
+                $0.deniedIDs = denied
+            }
+
+            let connected = await harness.service.connect()
+
+            XCTAssertFalse(connected)
+            XCTAssertEqual(harness.service.connectProblem, problem)
+            XCTAssertEqual(harness.browser.value.reads, reads)
+            XCTAssertTrue(harness.service.hasCookie)
+            XCTAssertFalse(MuseAppSettingsSection.message(for: problem).isEmpty)
+        }
+    }
+
+    func testTheProblemCopyNamesTheBrowserAndTheWayOut() {
+        let blocked = MuseAppSettingsSection.message(for: .browserBlocked("Brave"))
+        XCTAssertTrue(blocked.contains("turn on Brave under MeterBar"), blocked)
+        let denied = MuseAppSettingsSection.message(for: .keychainDenied("Brave"))
+        XCTAssertTrue(denied.contains("Always Allow"), denied)
+    }
+
+    func testADisabledProviderNeverOpensABrowser() async {
+        let harness = makeHarness(cookie: nil)
+        harness.enabled.value = false
+        harness.browser.update { $0.sources = [Self.source("main")] }
+        let connected = await harness.service.connect()
+        XCTAssertFalse(connected)
+        XCTAssertTrue(harness.browser.value.reads.isEmpty)
+    }
+
+    func testRemovingTheSessionDuringConnectWins() async {
+        let hook = Box<(@Sendable () async -> Void)?>(nil)
+        let harness = makeHarness(onRequest: { _ in await hook.value?() })
+        let service = harness.service
+        hook.value = { await MainActor.run { _ = service.removeCookie() } }
+        harness.browser.update {
+            $0.sources = [Self.source("main")]
+            $0.cookies = ["main": "hatch_sess=browser"]
+        }
+
+        let connected = await service.connect()
+
+        XCTAssertFalse(connected)
+        XCTAssertFalse(service.hasCookie)
+    }
+
+    func testAnExpiredBrowserSessionIsReadAgainWithoutAPrompt() async throws {
+        let harness = makeHarness(cookie: nil)
+        harness.browser.update {
+            $0.sources = [Self.source("main")]
+            $0.cookies = ["main": "hatch_sess=first"]
+        }
+        _ = await harness.service.connect()
+        harness.site.update { $0.expiredCookies = ["hatch_sess=first"] }
+        harness.browser.update { $0.cookies = ["main": "hatch_sess=second"] }
+
+        let metrics = try await harness.service.fetchUsageMetrics()
+
+        XCTAssertEqual(metrics.weeklyLimit?.used, 3)
+        XCTAssertNil(harness.service.lastError)
+        XCTAssertEqual(harness.browser.value.reads, ["main prompt", "main silent"])
+    }
+
+    func testARejectedSessionIsRenewedAtMostOnce() async {
+        let harness = makeHarness(cookie: nil)
+        harness.browser.update {
+            $0.sources = [Self.source("main")]
+            $0.cookies = ["main": "hatch_sess=first"]
+        }
+        _ = await harness.service.connect()
+        harness.site.update { $0.expiredCookies = ["hatch_sess=first", "hatch_sess=second"] }
+        harness.browser.update { $0.cookies = ["main": "hatch_sess=second"] }
+
+        let error = await failure(harness.service)
+
+        XCTAssertTrue(isAuthFailure(error))
+        XCTAssertFalse(harness.service.hasAccess)
+        XCTAssertEqual(harness.browser.value.reads, ["main prompt", "main silent"])
+    }
+
+    func testAPastedSessionNeverOpensABrowser() async {
+        let harness = makeHarness(cookie: nil)
+        harness.browser.update {
+            $0.sources = [Self.source("main")]
+            $0.cookies = ["main": "hatch_sess=browser"]
+        }
+        _ = await harness.service.connect()
+        XCTAssertTrue(harness.service.saveCookie("hatch_sess=pasted"))
+        harness.browser.update { $0.reads = [] }
+        harness.site.update { $0.expiredCookies = ["hatch_sess=pasted"] }
+
+        let error = await failure(harness.service)
+
+        XCTAssertTrue(isAuthFailure(error))
+        XCTAssertTrue(harness.browser.value.reads.isEmpty)
     }
 }

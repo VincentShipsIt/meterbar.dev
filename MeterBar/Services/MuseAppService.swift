@@ -8,6 +8,7 @@ struct MuseAppServiceDependencies: Sendable {
     var fetch: @Sendable (URLRequest) async throws -> MuseAppService.Response
     var settingsDirectory: URL?
     var now: @Sendable () -> Date
+    var browser = MuseAppBrowserReader.live
 
     static let live = MuseAppServiceDependencies(
         isEnabled: {
@@ -34,15 +35,29 @@ nonisolated enum MuseAppLiveTransport {
     }
 }
 
+/// Why Connect did not find a muse.ai sign-in to use.
+nonisolated enum MuseAppConnectProblem: Equatable, Sendable {
+    /// No browser MeterBar can read is signed in to muse.ai.
+    case notSignedIn
+    /// macOS blocks MeterBar from this browser's profile.
+    case browserBlocked(String)
+    /// The Keychain refused this browser's key.
+    case keychainDenied(String)
+    /// MeterBar could not store the session in its own Keychain item.
+    case notSaved
+}
+
 /// Reads the weekly usage of a Muse plan (the muse.ai app and website) the way
 /// the site's own settings dialog does (`MuseAppParser`). Muse Code is a
 /// separate subscription with its own provider.
 ///
 /// Meta publishes no usage API for Muse, and the macOS app keeps its sign-in in
-/// a Keychain group only Meta's apps can read. The user therefore pastes the
-/// `Cookie` header from a signed-in request. It stays in MeterBar's Keychain and
-/// is sent to `https://muse.ai/` only: never to script chunks, never through a
-/// redirect. No browser cookie store is opened.
+/// a Keychain group only Meta's apps can read. Connect therefore copies the
+/// muse.ai sign-in from the user's browser (`MuseAppBrowserReader`); pasting the
+/// `Cookie` header is the fallback. It stays in MeterBar's Keychain and is sent
+/// to `https://muse.ai/` only: never to script chunks, never through a redirect.
+/// When the site rejects a browser session, the same profile is read once more
+/// without a prompt before the user is asked to connect again.
 ///
 /// The action id is not a secret. It is shared with the CLI so a refresh does
 /// not search the page again until the site changes.
@@ -64,6 +79,8 @@ final class MuseAppService: ObservableObject, SimpleUsageProviding {
     @Published private(set) var planName: String?
     /// "2.8B tokens left", memory only.
     @Published private(set) var usageNote: String?
+    @Published private(set) var isConnecting = false
+    @Published private(set) var connectProblem: MuseAppConnectProblem?
 
     struct Response: Sendable {
         let data: Data
@@ -125,11 +142,77 @@ final class MuseAppService: ObservableObject, SimpleUsageProviding {
     /// muse.ai reports percentages and no running token or dollar counter.
     var latestUsageObservation: ProviderUsageObservation? { nil }
 
+    /// Looks through the user's browsers for a signed-in muse.ai session and
+    /// keeps the first one the site accepts. Only ever called from a click: it
+    /// may show a Keychain prompt.
+    @discardableResult
+    func connect() async -> Bool {
+        guard dependencies.isEnabled(), !isConnecting else { return false }
+        isConnecting = true
+        connectProblem = nil
+        defer { isConnecting = false }
+        let generation = credentialGeneration
+        let browser = dependencies.browser
+        let sources = await Self.offMain { browser.sources() }
+        var refused: [String] = []
+
+        for source in sources where !source.isBlocked && !refused.contains(source.browserName) {
+            let cookie: String?
+            do {
+                cookie = try await Self.offMain { Result { try browser.cookie(source.id, true) } }.get()
+            } catch {
+                // One refusal covers every profile of that browser.
+                if error is MuseAppBrowserReader.AccessDenied { refused.append(source.browserName) }
+                continue
+            }
+            guard let cookie, await !isSignedOut(cookie) else { continue }
+            // Removed, replaced or switched off while the prompt was up.
+            guard generation == credentialGeneration, dependencies.isEnabled() else { return false }
+            guard cookieStore.save(cookie) else {
+                connectProblem = .notSaved
+                return false
+            }
+            credentialChanged()
+            MuseAppSharedSetting.saveBrowserSource(source.id, directory: dependencies.settingsDirectory)
+            return true
+        }
+
+        guard generation == credentialGeneration else { return false }
+        if let name = refused.first {
+            connectProblem = .keychainDenied(name)
+        } else if let first = sources.first, first.isBlocked {
+            connectProblem = .browserBlocked(first.browserName)
+        } else {
+            connectProblem = .notSignedIn
+        }
+        return false
+    }
+
+    /// Only the site's own word counts: an outage says nothing about a session.
+    private func isSignedOut(_ cookie: String) async -> Bool {
+        let permit = MuseAppPollPermit(isEnabled: dependencies.isEnabled)
+        let client = MuseAppClient(cookie: cookie, fetch: dependencies.fetch, permit: permit)
+        do {
+            try await client.checkSignedIn()
+            return false
+        } catch ServiceError.notAuthenticated {
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Browser files and the Keychain can block for as long as a prompt is up.
+    nonisolated private static func offMain<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        await Task.detached(priority: .userInitiated) { work() }.value
+    }
+
     /// Returns false when nothing in `pasted` can be used as a Cookie header.
     @discardableResult
     func saveCookie(_ pasted: String) -> Bool {
         guard let cookie = MuseAppCookie.normalized(pasted), cookieStore.save(cookie) else { return false }
         credentialChanged()
+        MuseAppSharedSetting.saveBrowserSource(nil, directory: dependencies.settingsDirectory)
         return true
     }
 
@@ -137,6 +220,7 @@ final class MuseAppService: ObservableObject, SimpleUsageProviding {
     func removeCookie() -> Bool {
         guard cookieStore.remove() else { return false }
         credentialChanged()
+        MuseAppSharedSetting.saveBrowserSource(nil, directory: dependencies.settingsDirectory)
         return true
     }
 
@@ -156,7 +240,7 @@ final class MuseAppService: ObservableObject, SimpleUsageProviding {
         }
     }
 
-    private func poll() async throws -> UsageMetrics {
+    private func poll(renewed: Bool = false) async throws -> UsageMetrics {
         guard dependencies.isEnabled() else { throw ServiceError.notAuthenticated }
         guard let cookie = cookieStore.key(), !cookie.isEmpty else {
             let error = ServiceError.notAuthenticated
@@ -196,8 +280,27 @@ final class MuseAppService: ObservableObject, SimpleUsageProviding {
             apply(answer)
             return answer.reading.metrics
         case .failure(let error):
+            if !renewed, case ServiceError.notAuthenticated = error, await renewFromBrowser(replacing: cookie) {
+                return try await poll(renewed: true)
+            }
+            try Task.checkCancellation()
+            guard generation == credentialGeneration else { throw ServiceError.notAuthenticated }
             throw record(error, searched: maySearch, now: now)
         }
+    }
+
+    /// A browser keeps its session fresh, so a rejected copy is often just old.
+    /// Never prompts.
+    private func renewFromBrowser(replacing old: String) async -> Bool {
+        let directory = dependencies.settingsDirectory
+        guard let source = MuseAppSharedSetting.loadBrowserSource(directory: directory) else { return false }
+        let generation = credentialGeneration
+        let browser = dependencies.browser
+        let fresh = await Self.offMain { try? browser.cookie(source, false) }
+        guard let fresh, fresh != old, generation == credentialGeneration, dependencies.isEnabled() else {
+            return false
+        }
+        return cookieStore.save(fresh)
     }
 
     private func apply(_ answer: MuseAppClient.Answer) {
@@ -236,6 +339,7 @@ final class MuseAppService: ObservableObject, SimpleUsageProviding {
         accessCache.invalidate()
         objectWillChange.send()
         lastError = nil
+        connectProblem = nil
         searchBlockedUntil = nil
         forgetAccount()
         MuseAppSharedSetting.saveIsRejected(false, directory: dependencies.settingsDirectory)
@@ -297,6 +401,11 @@ nonisolated struct MuseAppClient: Sendable {
         let response = try await send(actionRequest(id: actionID))
         if Self.isStaleAction(response.statusCode) { throw ActionNotFound() }
         return Answer(reading: try await parsed(response, now: now), actionID: actionID)
+    }
+
+    /// Throws `notAuthenticated` when the site says this session is signed out.
+    func checkSignedIn() async throws {
+        _ = try await signedInPage()
     }
 
     private func send(_ request: URLRequest) async throws -> MuseAppService.Response {

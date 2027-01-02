@@ -1279,7 +1279,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add your muse.ai session to see your weekly limit"
+            "value": "Connect Muse to see your weekly limit"
           }
         }
       }
@@ -1301,7 +1301,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reads the weekly limit of your Muse plan, the one the Muse app and muse.ai share. Muse Code is a separate plan with its own provider. Meta has no usage API for Muse, so sign in at muse.ai in your browser, copy the Cookie header from any request there, and paste it below. MeterBar keeps it in macOS Keychain and sends it to muse.ai only. Paste a fresh one when the session expires. This can stop working when Meta changes the site."
+            "value": "Reads the weekly limit of your Muse plan, the one the Muse app and muse.ai share. Muse Code is a separate plan with its own provider. Sign in at muse.ai in your browser, then click Connect Muse. macOS asks for the browser's Keychain key (choose Always Allow), and may ask you to allow the browser in Files & Folders. MeterBar reads only the muse.ai sign-in, keeps it in macOS Keychain and sends it to muse.ai only. This can stop working when Meta changes the site."
           }
         }
       }
@@ -1334,7 +1334,128 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The muse.ai session is missing or has expired. Sign in at muse.ai and paste a fresh Cookie header."
+            "value": "The muse.ai session is missing or has expired. Sign in at muse.ai in your browser, then click Connect Muse."
+          }
+        }
+      }
+    },
+    "settings.muse_app.connect": {
+      "comment": "Button that copies the muse.ai sign-in from the user's browser. Muse is a product name.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect Muse"
+          }
+        }
+      }
+    },
+    "settings.muse_app.reconnect": {
+      "comment": "The same button once a muse.ai session is saved.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnect"
+          }
+        }
+      }
+    },
+    "settings.muse_app.connecting": {
+      "comment": "The same button while MeterBar looks through the browsers.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecting…"
+          }
+        }
+      }
+    },
+    "settings.muse_app.sign_in": {
+      "comment": "Row label for the button that connects muse.ai through the browser.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browser sign-in"
+          }
+        }
+      }
+    },
+    "settings.muse_app.paste_title": {
+      "comment": "Title of the folded section with the manual Cookie header field.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste a cookie instead"
+          }
+        }
+      }
+    },
+    "settings.muse_app.problem_title": {
+      "comment": "Title of the card shown when Connect found no usable sign-in.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not connect"
+          }
+        }
+      }
+    },
+    "settings.muse_app.problem.not_signed_in": {
+      "comment": "Connect found no signed-in muse.ai session. Cookie is an HTTP header name.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No muse.ai sign-in was found in your browsers. Sign in at muse.ai, then click Connect Muse again. Safari is not supported: paste the Cookie header instead."
+          }
+        }
+      }
+    },
+    "settings.muse_app.problem.blocked": {
+      "comment": "macOS blocks access to the browser's profile. The placeholder is a browser name, twice. Files & Folders is a macOS settings page.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS is blocking MeterBar from reading %1$@. In System Settings → Privacy & Security → Files & Folders, turn on %2$@ under MeterBar, then reopen MeterBar and click Connect Muse again."
+          }
+        }
+      }
+    },
+    "settings.muse_app.problem.keychain": {
+      "comment": "The user declined the Keychain prompt. The placeholder is a browser name.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MeterBar was not allowed to use the %@ key in your Keychain. Click Connect Muse again and choose Always Allow."
+          }
+        }
+      }
+    },
+    "settings.muse_app.problem.not_saved": {
+      "comment": "MeterBar's own Keychain item could not be written.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The sign-in could not be saved in macOS Keychain. Click Connect Muse again."
+          }
+        }
+      }
+    },
+    "settings.muse_app.open_privacy": {
+      "comment": "Button that opens the Files & Folders page of System Settings.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Files & Folders"
           }
         }
       }

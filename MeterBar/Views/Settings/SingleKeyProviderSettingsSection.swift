@@ -23,6 +23,9 @@ struct SingleKeyProviderSettingsSection<Extra: View>: View {
     let unauthenticatedDetail: String
     let onSaveKey: (String) -> Bool
     let onRemoveKey: () -> Void
+    /// Set when the provider has an easier way to connect: the empty key field
+    /// then folds away under this title.
+    var foldedKeyTitle: String?
     @ViewBuilder let extra: () -> Extra
 
     var body: some View {
@@ -58,24 +61,18 @@ struct SingleKeyProviderSettingsSection<Extra: View>: View {
 
             SettingsDivider()
 
-            HStack(spacing: 8) {
+            Group {
                 if hasKey {
-                    SettingsReadonlyField(text: "••••••••••••••••")
+                    HStack(spacing: 8) {
+                        SettingsReadonlyField(text: "••••••••••••••••")
 
-                    Button("Remove", role: .destructive, action: onRemoveKey)
-                        .buttonStyle(.bordered)
-                } else {
-                    SecureField(keyPlaceholder, text: $draft)
-                        .settingsInput()
-                        .frame(minWidth: 220, maxWidth: 340)
-
-                    Button("Save") {
-                        if onSaveKey(draft) {
-                            draft = ""
-                        }
+                        Button("Remove", role: .destructive, action: onRemoveKey)
+                            .buttonStyle(.bordered)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                } else if let foldedKeyTitle {
+                    DisclosureGroup(foldedKeyTitle) { keyField }
+                } else {
+                    keyField
                 }
             }
             .padding(.vertical, MeterBarTheme.Spacing.sm)
@@ -83,6 +80,22 @@ struct SingleKeyProviderSettingsSection<Extra: View>: View {
     }
 
     @State private var draft = ""
+
+    private var keyField: some View {
+        HStack(spacing: 8) {
+            SecureField(keyPlaceholder, text: $draft)
+                .settingsInput()
+                .frame(minWidth: 220, maxWidth: 340)
+
+            Button("Save") {
+                if onSaveKey(draft) {
+                    draft = ""
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
 
     private func errorDetail(_ error: ServiceError) -> String {
         switch error {

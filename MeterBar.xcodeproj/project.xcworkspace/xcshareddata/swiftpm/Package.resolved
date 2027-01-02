@@ -1,5 +1,5 @@
 {
-  "originHash" : "f3cee4d5706decc7a44194a51ee825677d3a8dedbd1a5e481858477f2b02be3c",
+  "originHash" : "592868551edbd96dad24cf70110d3e1d74bc3e384e19a6eb2de629fc86f1ac37",
   "pins" : [
     {
       "identity" : "sparkle",
@@ -8,6 +8,15 @@
       "state" : {
         "revision" : "b6496a74a087257ef5e6da1c5b29a447a60f5bd7",
         "version" : "2.9.4"
+      }
+    },
+    {
+      "identity" : "sweetcookiekit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/steipete/SweetCookieKit.git",
+      "state" : {
+        "revision" : "52799e7dca6bba01b9092affeb7ef808c323120c",
+        "version" : "0.6.3"
       }
     },
     {

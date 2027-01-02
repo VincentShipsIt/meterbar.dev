@@ -132,15 +132,25 @@ nonisolated enum ClaudePlatformSupportSetting {
     }
 }
 
-/// Two secret-free facts about the muse.ai provider: the last account
-/// classification, for the CLI's `doctor`, and the id of the site action that
-/// answered last, so neither process searches the page for it again until the
+/// Secret-free facts about the muse.ai provider: the last account
+/// classification, for the CLI's `doctor`, the browser profile the session came
+/// from, and the id of the site action that answered last, so neither process searches the page for it again until the
 /// site changes. The session cookie stays in the Keychain.
 nonisolated enum MuseAppSharedSetting {
     private static let supportKey = "museAppSupport"
     private static let actionKey = "museAppActionID"
     private static let rejectedKey = "museAppSessionRejected"
     private static let searchBlockedKey = "museAppSearchBlockedUntil"
+    private static let browserSourceKey = "museAppBrowserSource"
+
+    /// Which browser profile the session was copied from; nil when pasted.
+    static func loadBrowserSource(directory: URL? = SharedMetricsStore.containerURL) -> String? {
+        ProviderSharedSettings.value(for: browserSourceKey, directory: directory)
+    }
+
+    static func saveBrowserSource(_ id: String?, directory: URL? = SharedMetricsStore.containerURL) {
+        ProviderSharedSettings.set(id, for: browserSourceKey, directory: directory)
+    }
 
     static func loadSupport(directory: URL? = SharedMetricsStore.containerURL) -> MuseAppAccountSupport? {
         ProviderSharedSettings.value(for: supportKey, directory: directory)
