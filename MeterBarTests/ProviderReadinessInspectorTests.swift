@@ -390,6 +390,31 @@ final class ProviderReadinessInspectorTests: XCTestCase {
         )
     }
 
+    /// Several Grok profiles add a provider-wide row, which must not make a
+    /// Grok that nobody signed in to look set up.
+    func testSeveralSignedOutGrokProfilesStillCountAsNeverSetUp() {
+        func names(_ database: CursorDatabaseProbe, signedInProfiles: Int = 0) -> [String?] {
+            let accounts = ["One", "Two"].map { GrokAccount(id: UUID(), name: $0, homeDirectory: "/tmp/\($0)") }
+            let signedIn = Set(accounts.prefix(signedInProfiles).map(\.id))
+            return ProviderReadinessInspector.reports(
+                providers: [.xai],
+                now: Date(timeIntervalSince1970: 40_000),
+                grokAccounts: accounts,
+                grokIsCLIInstalled: true,
+                grokAuthProbe: { (signedIn.contains($0.id), signedIn.contains($0.id)) },
+                cursorDatabase: database,
+                parseHealth: [:],
+                cachedMetrics: [:],
+                cachedAccountMetrics: []
+            ).map(\.identity.accountName)
+        }
+
+        XCTAssertEqual(names(.expiredToken), ["Cursor"])
+        XCTAssertEqual(names(.missingToken), [nil, "One", "Two", "Cursor"])
+        XCTAssertEqual(names(.expiredToken, signedInProfiles: 1), [nil, "One", "Two", "Cursor"])
+        XCTAssertEqual(names(.missingToken, signedInProfiles: 1), [nil, "One", "Two"])
+    }
+
     /// A failed Cursor refresh is Cursor's problem, not a reason to install Grok.
     func testRecordedRefreshFailureLeavesOutTheUnusedGrokRow() {
         let now = Date(timeIntervalSince1970: 40_000)
