@@ -655,6 +655,8 @@ final class GrokCLIUsageServiceTests: XCTestCase {
 
         XCTAssertEqual(requests.map(\.id), [1, 2, 3])
         XCTAssertEqual(requests.map(\.method), ["initialize", "authenticate", "_x.ai/billing"])
+        XCTAssertEqual(GrokBillingRPC.accountUsageRequest.id, 4)
+        XCTAssertEqual(GrokBillingRPC.accountUsageRequest.method, "_x.ai/account/usage")
         XCTAssertEqual(requests[1].stringParameter("methodId"), "cached_token")
         XCTAssertEqual(requests[0].nestedStringParameter("clientInfo", key: "version"), "1.2.3")
     }
@@ -846,12 +848,89 @@ final class GrokCLIUsageServiceTests: XCTestCase {
         assertReplayFails(with: .notAuthenticated, loggedOut)
     }
 
-    func testMethodNotFoundIsReportedAsAnUnsupportedVersion() {
-        let tooOld = transcript(
-            billing: #"{"jsonrpc":"2.0","id":3,"error":{"code":-32601,"message":"Method not found"}}"#
+    /// Captured live from Grok 2.0.31, which answers `_x.ai/billing` with
+    /// "method not found" and reports plan usage here instead.
+    func testAgentWithoutBillingReadsAccountUsageInstead() throws {
+        let result = try GrokBillingRPC.result(
+            replaying: accountUsageTranscript(
+                #"{"kind":"planUsage","plan":"Premium","period":"weekly","usedPercent":20.36836403033586,"#
+                    + #""resetsAtMs":1799405226910,"onDemand":{"mode":"unlimited","usedCents":0},"partialFailure":null}"#
+            )
+        )
+        let metrics = try GrokCLIUsageService.map(result)
+        let weekly = try XCTUnwrap(metrics.weeklyLimit)
+
+        XCTAssertEqual(result.planName, "Premium")
+        XCTAssertEqual(weekly.used, 20.368, accuracy: 0.001)
+        XCTAssertEqual(weekly.periodKind, .weekly)
+        XCTAssertEqual(weekly.windowSeconds ?? 0, 7 * 24 * 60 * 60, accuracy: 1)
+        XCTAssertEqual(weekly.resetTime?.timeIntervalSince1970 ?? 0, 1_799_405_226.910, accuracy: 0.01)
+        XCTAssertEqual(metrics.extraUsage, ExtraUsageStatus(state: .on, detail: "$0.00 on demand"))
+    }
+
+    func testAccountUsageMonthlyPeriodKeepsItsKindWithoutAnInventedWindow() throws {
+        let result = try GrokBillingRPC.result(
+            replaying: accountUsageTranscript(
+                #"{"kind":"planUsage","period":"monthly","usedPercent":40,"resetsAtMs":1799405226910}"#
+            )
+        )
+        let limit = try XCTUnwrap(try GrokCLIUsageService.map(result).weeklyLimit)
+
+        XCTAssertEqual(limit.periodKind, .monthly)
+        XCTAssertNil(limit.windowSeconds)
+        XCTAssertNotNil(limit.resetTime)
+    }
+
+    func testAccountUsageOnDemandModes() throws {
+        let expected: [(String, ExtraUsageStatus)] = [
+            (#"{"mode":"limited","usedCents":250,"limitCents":2000}"#,
+             ExtraUsageStatus(state: .on, detail: "$2.50 / $20.00 on demand")),
+            (#"{"mode":"noPersonalLimit","usedCents":1234}"#,
+             ExtraUsageStatus(state: .on, detail: "$12.34 on demand")),
+            (#"{"mode":"unlimited"}"#, ExtraUsageStatus(state: .on)),
+            (#"{"mode":"disabled"}"#, ExtraUsageStatus(state: .off)),
+            (#"{"mode":"unknown"}"#, .unknown),
+            (#"{"mode":"somethingNew","usedCents":5}"#, .unknown),
+            ("null", .unknown)
+        ]
+
+        for (onDemand, status) in expected {
+            let result = try GrokBillingRPC.result(
+                replaying: accountUsageTranscript(
+                    #"{"kind":"planUsage","period":"weekly","usedPercent":1,"onDemand":\#(onDemand)}"#
+                )
+            )
+            XCTAssertEqual(try GrokCLIUsageService.map(result).extraUsage, status, onDemand)
+        }
+    }
+
+    /// Grok sends `null` for a percent it does not know. That must never draw
+    /// as an untouched allowance.
+    func testAccountUsageWithoutAPercentIsUnknownRatherThanZero() throws {
+        let result = try GrokBillingRPC.result(
+            replaying: accountUsageTranscript(
+                #"{"kind":"planUsage","period":"weekly","usedPercent":null,"resetsAtMs":1799405226910,"#
+                    + #""onDemand":{"mode":"unlimited","usedCents":0},"partialFailure":"plan"}"#
+            )
         )
 
-        assertReplayFails(with: .unsupportedVersion, tooOld)
+        XCTAssertThrowsError(try GrokCLIUsageService.map(result)) { error in
+            XCTAssertEqual(error as? GrokBillingRPC.Error, .invalidResponse)
+        }
+    }
+
+    func testAccountUsageWithoutPlanUsageIsReportedAsAFailedRequest() {
+        for kind in ["managedByTeam", "apiKey", "modelEndpoint", "noBillingData"] {
+            assertReplayFails(with: .commandFailed, accountUsageTranscript(#"{"kind":"\#(kind)"}"#))
+        }
+    }
+
+    func testAgentWithNeitherUsageMethodIsReportedAsAnUnsupportedVersion() {
+        let neither = transcript(billing: Self.billingNotFound) + [
+            #"{"jsonrpc":"2.0","id":4,"error":{"code":-32601,"message":"Method not found"}}"#
+        ]
+
+        assertReplayFails(with: .unsupportedVersion, neither)
     }
 
     func testOtherBillingErrorsAreReportedAsAFailedRequest() {
@@ -913,6 +992,13 @@ final class GrokCLIUsageServiceTests: XCTestCase {
             #"{"jsonrpc":"2.0","id":2,"result":{}}"#,
             billing
         ]
+    }
+
+    private static let billingNotFound =
+        #"{"jsonrpc":"2.0","id":3,"error":{"code":-32601,"message":"Method not found"}}"#
+
+    private func accountUsageTranscript(_ result: String) -> [String] {
+        transcript(billing: Self.billingNotFound) + [#"{"jsonrpc":"2.0","id":4,"result":\#(result)}"#]
     }
 
     private func assertReplayFails(

@@ -489,7 +489,7 @@ $GROK_HOME/auth.json     # Grok CLI login (xAI weekly quota via ACP; resets via 
 It then uses the respective local source or API to fetch current usage data:
 - Claude Code (primary): `https://api.anthropic.com/api/oauth/usage`, using the `Claude Code-credentials` Keychain OAuth token
 - Codex: `https://chatgpt.com/backend-api/wham/usage`
-- xAI (Grok source): official `grok agent` ACP `_x.ai/billing` for the weekly gauge; grok.com `ConsumerUiSvc/GetRemainingResets` for usage-limit resets
+- xAI (Grok source): official `grok agent` ACP `_x.ai/billing`, or `_x.ai/account/usage` on newer builds, for the weekly gauge; grok.com `ConsumerUiSvc/GetRemainingResets` for usage-limit resets
 - Claude Platform (opt-in): read-only `GET`s to `platform.claude.com/api/organizations`, `…/prepaid/credits` and `…/current_spend` with the pasted `sessionKey` cookie
 - Muse (opt-in): the settings page's own request to `https://muse.ai/` with the pasted cookie, plus the site's public script files (without the cookie) to find that request after the site changes
 

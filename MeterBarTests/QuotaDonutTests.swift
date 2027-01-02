@@ -344,4 +344,22 @@ final class QuotaDonutTests: XCTestCase {
             PopoverOverviewPanel.cardStateKey([before])
         )
     }
+
+    /// Signing in to a CLI can leave the card's text and date unchanged while
+    /// another source still fills it, so a refresh alone re-runs the checks.
+    func testReadinessChecksRunAgainAfterARefreshThatLeavesTheCardUnchanged() {
+        let card = offline(.xai, title: "xAI")
+        func key(generation: UInt64) -> PopoverOverviewPanel.ReadinessInputKey {
+            PopoverOverviewPanel(
+                snapshots: [card],
+                openDashboard: {},
+                openStatusDetail: {},
+                openProviderOverview: { _ in },
+                refreshGeneration: generation
+            ).readinessInputKey
+        }
+
+        XCTAssertEqual(key(generation: 1), key(generation: 1))
+        XCTAssertNotEqual(key(generation: 1), key(generation: 2))
+    }
 }
